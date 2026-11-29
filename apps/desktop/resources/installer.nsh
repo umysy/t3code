@@ -35,10 +35,10 @@
 !macro customInit
   Push $0
   Push $1
-  ${If} $IsPowerShellAvailable == 0
+  ${If} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   ${AndIf} $INSTDIR != ""
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'
-    nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -C "$$dir = ($$env:T3CODE_INSTALL_DIR).TrimEnd('\') + '\'; $$self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $$PID); $$skip = @($$PID, $$self.ParentProcessId); for ($$i = 0; $$i -lt 10; $$i++) { $$procs = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$dir, [StringComparison]::OrdinalIgnoreCase) -and ($$skip -notcontains $$_.ProcessId) }); if ($$procs.Count -eq 0) { break }; foreach ($$p in $$procs) { Stop-Process -Id $$p.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }"`
+    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "$$dir = ($$env:T3CODE_INSTALL_DIR).TrimEnd('\') + '\'; $$self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $$PID); $$skip = @($$PID, $$self.ParentProcessId); for ($$i = 0; $$i -lt 10; $$i++) { $$procs = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$dir, [StringComparison]::OrdinalIgnoreCase) -and ($$skip -notcontains $$_.ProcessId) }); if ($$procs.Count -eq 0) { break }; foreach ($$p in $$procs) { Stop-Process -Id $$p.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }"`
     Pop $0
     Pop $1
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", p 0)'
