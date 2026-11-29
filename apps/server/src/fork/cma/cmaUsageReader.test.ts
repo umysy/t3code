@@ -18,15 +18,23 @@ const output = (stdout: string, code = 0, stderr = "") =>
     stderrInvalidUtf8: false,
   }) satisfies ProcessRunner.ProcessRunOutput;
 
-const readerWith = (status: string, subscription = JSON.stringify({ accounts: [] })) =>
+const readerWith = (
+  status: string,
+  subscription = JSON.stringify({ accounts: [] }),
+  limits: ProcessRunner.ProcessRunOutput | string = JSON.stringify({ accounts: [] }),
+) =>
   CmaUsageReader.layer.pipe(
     Layer.provide(
       Layer.succeed(ProcessRunner.ProcessRunner, {
-        run: (() => {
-          let call = 0;
-          return (_input: ProcessRunner.ProcessRunInput) =>
-            Effect.succeed(output(call++ === 0 ? status : subscription));
-        })(),
+        run: (input: ProcessRunner.ProcessRunInput) => {
+          if (input.args.includes("limits")) {
+            return Effect.succeed(typeof limits === "string" ? output(limits) : limits);
+          }
+          if (input.args.includes("subscription")) {
+            return Effect.succeed(output(subscription));
+          }
+          return Effect.succeed(output(status));
+        },
       }),
     ),
   );
@@ -279,4 +287,137 @@ describe("CMA usage reader", () => {
       },
     });
   });
+
+  it.effect("prefers refreshed limits --json --refresh quota over stale status cache", () =>
+    Effect.gen(function* () {
+      const invokedArgs: Array<ReadonlyArray<string>> = [];
+      const layer = CmaUsageReader.layer.pipe(
+        Layer.provide(
+          Layer.succeed(ProcessRunner.ProcessRunner, {
+            run: (input: ProcessRunner.ProcessRunInput) => {
+              invokedArgs.push(input.args);
+              if (input.args.includes("limits")) {
+                return Effect.succeed(
+                  output(
+                    JSON.stringify({
+                      mode: "live",
+                      accounts: [
+                        {
+                          index: 0,
+                          label: "Account 1 (Token account [id:89bbe3], pe***@***.com, id:89bbe3)",
+                          enabled: true,
+                          current: true,
+                          quota: {
+                            updatedAt: 1_700_005_000_000,
+                            primary: {
+                              usedPercent: 4,
+                              windowMinutes: 300,
+                              resetAtMs: 1_700_023_000_000,
+                            },
+                            secondary: {
+                              usedPercent: 95,
+                              windowMinutes: 10_080,
+                              resetAtMs: 1_700_609_800_000,
+                            },
+                          },
+                        },
+                      ],
+                    }),
+                  ),
+                );
+              }
+              if (input.args.includes("subscription")) {
+                return Effect.succeed(
+                  output(
+                    JSON.stringify({
+                      accounts: [
+                        {
+                          index: 0,
+                          label: "Account 1 (Token account [id:89bbe3], pe***@***.com, id:89bbe3)",
+                          planType: "plus",
+                          planDisplayName: "Plus",
+                        },
+                      ],
+                    }),
+                  ),
+                );
+              }
+              return Effect.succeed(
+                output(
+                  JSON.stringify({
+                    accounts: [
+                      {
+                        label:
+                          "Account 1 (Token account [id:89bbe3], person@example.com, id:89bbe3)",
+                        enabled: true,
+                        current: true,
+                        quota: {
+                          updatedAt: 1_700_000_000_000,
+                          primary: {},
+                          secondary: {
+                            usedPercent: 75,
+                            windowMinutes: 10_080,
+                            resetAtMs: 1_700_604_800_000,
+                          },
+                        },
+                      },
+                    ],
+                  }),
+                ),
+              );
+            },
+          }),
+        ),
+      );
+      const reader = yield* CmaUsageReader.CmaUsageReader.pipe(Effect.provide(layer));
+      const accounts = yield* reader.read;
+      expect(
+        invokedArgs.some((args) => args.includes("limits") && args.includes("--refresh")),
+      ).toBe(true);
+      expect(accounts[0]).toMatchObject({
+        id: "89bbe3",
+        email: "person@example.com",
+        plan: "Plus",
+        quota: {
+          checkedAt: "2023-11-14T23:36:40.000Z",
+          windows: [
+            { id: "primary", label: "5-hour", usedPercent: 4, windowMinutes: 300 },
+            { id: "secondary", label: "7-day", usedPercent: 95, windowMinutes: 10_080 },
+          ],
+        },
+      });
+    }),
+  );
+
+  it.effect("falls back to status cache when limits --json --refresh fails", () =>
+    Effect.gen(function* () {
+      const reader = yield* CmaUsageReader.CmaUsageReader;
+      const accounts = yield* reader.read;
+      expect(accounts[0]).toMatchObject({
+        id: "acct-a",
+        quota: {
+          checkedAt: "2023-11-14T22:13:20.000Z",
+          windows: [{ id: "secondary", label: "7-day", usedPercent: 75, windowMinutes: 10_080 }],
+        },
+      });
+    }).pipe(
+      Effect.provide(
+        readerWith(
+          JSON.stringify({
+            accounts: [
+              {
+                id: "acct-a",
+                quota: {
+                  updatedAt: 1_700_000_000_000,
+                  secondary: { usedPercent: 75, windowMinutes: 10_080 },
+                },
+              },
+            ],
+          }),
+          JSON.stringify({ accounts: [] }),
+          output("", 1, "unknown command: limits"),
+        ),
+      ),
+    ),
+  );
 });

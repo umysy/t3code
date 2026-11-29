@@ -45,8 +45,10 @@ export interface CmaUsageAccount {
 
 export type CmaProbeFailureKind = "notInstalled" | "commandFailed" | "timedOut" | "invalidJson";
 
+export type CmaCommand = "status" | "limits" | "subscription";
+
 export class CmaProbeFailure extends Schema.TaggedError<CmaProbeFailure>()("CmaProbeFailure", {
-  command: Schema.Literals(["status", "subscription"]),
+  command: Schema.Literals(["status", "limits", "subscription"]),
   kind: Schema.Literals(["notInstalled", "commandFailed", "timedOut", "invalidJson"]),
 }) {
   override get message(): string {
@@ -147,10 +149,7 @@ const identityCandidates = (record: JsonRecord, index: number): ReadonlyArray<st
   ),
 ];
 
-const accountList = (
-  value: unknown,
-  command: "status" | "subscription",
-): ReadonlyArray<JsonRecord> => {
+const accountList = (value: unknown, command: CmaCommand): ReadonlyArray<JsonRecord> => {
   const accounts = Array.isArray(value) ? value : isRecord(value) ? value.accounts : undefined;
   if (!Array.isArray(accounts)) {
     throw new CmaProbeFailure({ command, kind: "invalidJson" });
@@ -187,30 +186,31 @@ const subscriptionRecord = (record: JsonRecord): CmaUsageSubscription | undefine
 const quotaWindow = (
   record: JsonRecord,
   key: "primary" | "secondary",
+  command: "status" | "limits" = "status",
 ): CmaUsageWindow | undefined => {
   const value = record[key];
   if (value === null || value === undefined) return undefined;
   if (!isRecord(value)) {
-    throw new CmaProbeFailure({ command: "status", kind: "invalidJson" });
+    throw new CmaProbeFailure({ command, kind: "invalidJson" });
   }
   const usedPercent = optionalNumber(value, "usedPercent");
   if (usedPercent === undefined) return undefined;
   if (usedPercent < 0 || usedPercent > 100) {
-    throw new CmaProbeFailure({ command: "status", kind: "invalidJson" });
+    throw new CmaProbeFailure({ command, kind: "invalidJson" });
   }
   const windowMinutes = optionalNumber(value, "windowMinutes");
   if (
     ("windowMinutes" in value && windowMinutes === undefined) ||
     (windowMinutes !== undefined && windowMinutes < 0)
   ) {
-    throw new CmaProbeFailure({ command: "status", kind: "invalidJson" });
+    throw new CmaProbeFailure({ command, kind: "invalidJson" });
   }
   const resetAtMs = optionalNumber(value, "resetAtMs");
   if (
     ("resetAtMs" in value && resetAtMs === undefined) ||
     (resetAtMs !== undefined && resetAtMs < 0)
   ) {
-    throw new CmaProbeFailure({ command: "status", kind: "invalidJson" });
+    throw new CmaProbeFailure({ command, kind: "invalidJson" });
   }
   const resetsAt = isoFromMillis(resetAtMs);
   return {
@@ -222,36 +222,86 @@ const quotaWindow = (
   };
 };
 
+const parseQuotaWindows = (
+  quota: JsonRecord,
+  command: "status" | "limits",
+): ReadonlyArray<CmaUsageWindow> =>
+  [quotaWindow(quota, "primary", command), quotaWindow(quota, "secondary", command)].filter(
+    (window): window is CmaUsageWindow => window !== undefined,
+  );
+
+const tryParseLimitsQuota = (
+  quota: JsonRecord | undefined,
+):
+  | { readonly windows: ReadonlyArray<CmaUsageWindow>; readonly updatedAt: number | undefined }
+  | undefined => {
+  if (!quota) return undefined;
+  try {
+    return {
+      windows: parseQuotaWindows(quota, "limits"),
+      updatedAt: optionalNumber(quota, "updatedAt"),
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const indexByCandidate = (records: ReadonlyArray<JsonRecord>): ReadonlyMap<string, JsonRecord> => {
+  const map = new Map<string, JsonRecord>();
+  records.forEach((record, index) => {
+    for (const candidate of identityCandidates(record, index)) {
+      if (!map.has(candidate)) map.set(candidate, record);
+    }
+  });
+  return map;
+};
+
+const matchByIdentity = (
+  map: ReadonlyMap<string, JsonRecord>,
+  record: JsonRecord,
+  index: number,
+): JsonRecord | undefined =>
+  map.get(accountIdentity(record, index)) ??
+  identityCandidates(record, index)
+    .map((candidate) => map.get(candidate))
+    .find((candidate): candidate is JsonRecord => candidate !== undefined);
+
 const normalizeAccounts = (
   status: ReadonlyArray<JsonRecord>,
   subscriptions: ReadonlyArray<JsonRecord>,
   observedAt: string,
+  limits: ReadonlyArray<JsonRecord> = [],
 ): ReadonlyArray<CmaUsageAccount> => {
-  const subscriptionByCandidate = new Map<string, JsonRecord>();
-  subscriptions.forEach((record, index) => {
-    for (const candidate of identityCandidates(record, index)) {
-      if (!subscriptionByCandidate.has(candidate)) subscriptionByCandidate.set(candidate, record);
-    }
-  });
+  const subscriptionByCandidate = indexByCandidate(subscriptions);
+  const limitsByCandidate = indexByCandidate(limits);
 
   return status.map((record, index) => {
     const nestedSubscription = isRecord(record.subscription) ? record.subscription : undefined;
-    const subscription =
-      subscriptionByCandidate.get(accountIdentity(record, index)) ??
-      identityCandidates(record, index)
-        .map((candidate) => subscriptionByCandidate.get(candidate))
-        .find((candidate): candidate is JsonRecord => candidate !== undefined);
+    const subscription = matchByIdentity(subscriptionByCandidate, record, index);
+    const limitsRecord = matchByIdentity(limitsByCandidate, record, index);
     const subscriptionData = subscriptionRecord({
       ...nestedSubscription,
       ...subscription,
     });
-    const quota = isRecord(record.quota) ? record.quota : {};
+    const statusQuota = isRecord(record.quota) ? record.quota : {};
+    const statusUpdatedAt = optionalNumber(statusQuota, "updatedAt");
+    const statusWindows = parseQuotaWindows(statusQuota, "status");
+    const parsedLimits = tryParseLimitsQuota(
+      limitsRecord && isRecord(limitsRecord.quota) ? limitsRecord.quota : undefined,
+    );
+    const useLimitsQuota =
+      parsedLimits !== undefined &&
+      parsedLimits.windows.length > 0 &&
+      (statusUpdatedAt === undefined ||
+        parsedLimits.updatedAt === undefined ||
+        parsedLimits.updatedAt >= statusUpdatedAt);
+    const windows = useLimitsQuota ? parsedLimits.windows : statusWindows;
     const checkedAt =
-      isoFromMillis(optionalNumber(quota, "updatedAt")) ??
+      isoFromMillis(useLimitsQuota ? parsedLimits.updatedAt : undefined) ??
+      isoFromMillis(statusUpdatedAt) ??
+      isoFromMillis(parsedLimits?.updatedAt) ??
       isoFromMillis(optionalNumber(record, "observedAt")) ??
       observedAt;
-    const primary = quotaWindow(quota, "primary");
-    const secondary = quotaWindow(quota, "secondary");
     const plan =
       subscriptionData?.planDisplayName ??
       subscriptionData?.planType ??
@@ -262,7 +312,10 @@ const normalizeAccounts = (
 
     const email = optionalString(record, "email") ?? labelEmail(record);
     const current = optionalBoolean(record, "current");
-    const error = optionalString(subscription ?? {}, "error") ?? optionalString(record, "error");
+    const error =
+      optionalString(limitsRecord ?? {}, "error") ??
+      optionalString(subscription ?? {}, "error") ??
+      optionalString(record, "error");
     return {
       id: accountIdentity(record, index),
       ...(email ? { email } : {}),
@@ -273,9 +326,7 @@ const normalizeAccounts = (
       ...(subscriptionData ? { subscription: subscriptionData } : {}),
       quota: {
         checkedAt,
-        windows: [primary, secondary].filter(
-          (window): window is CmaUsageWindow => window !== undefined,
-        ),
+        windows,
       },
     };
   });
@@ -285,11 +336,13 @@ export const normalizeCmaUsage = (
   status: unknown,
   subscriptions: unknown,
   observedAt: string,
+  limits?: unknown,
 ): ReadonlyArray<CmaUsageAccount> =>
   normalizeAccounts(
     accountList(status, "status"),
     accountList(subscriptions, "subscription"),
     observedAt,
+    limits === undefined ? [] : accountList(limits, "limits"),
   );
 
 export const decodeCmaJson = (raw: string): unknown => {
@@ -332,7 +385,7 @@ export const decodeCmaJson = (raw: string): unknown => {
 
 const decodeJson = Effect.fn("CmaUsageReader.decodeJson")(function* (
   raw: string,
-  command: "status" | "subscription",
+  command: CmaCommand,
 ) {
   return yield* Effect.try({
     try: () => decodeCmaJson(raw),
@@ -361,13 +414,15 @@ const make = Effect.gen(function* () {
         }
       : { command: "codex-multi-auth", prefix: [] as ReadonlyArray<string> };
   const runJson = Effect.fn("CmaUsageReader.runJson")(function* (
-    command: "status" | "subscription",
+    command: CmaCommand,
+    extraArgs: ReadonlyArray<string> = [],
+    timeout: "15 seconds" | "30 seconds" = "15 seconds",
   ) {
     const result = yield* processRunner
       .run({
         command: cmaInvocation.command,
-        args: [...cmaInvocation.prefix, command, "--json"],
-        timeout: "15 seconds",
+        args: [...cmaInvocation.prefix, command, "--json", ...extraArgs],
+        timeout,
       })
       .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
     if (result.timedOut) return yield* new CmaProbeFailure({ command, kind: "timedOut" });
@@ -388,6 +443,17 @@ const make = Effect.gen(function* () {
           ? error
           : new CmaProbeFailure({ command: "status", kind: "invalidJson" }),
     });
+    const limitsResult = yield* runJson("limits", ["--refresh"], "30 seconds").pipe(Effect.result);
+    const limits =
+      limitsResult._tag === "Success"
+        ? yield* Effect.try({
+            try: () => accountList(limitsResult.success, "limits"),
+            catch: (error) =>
+              isCmaProbeFailure(error)
+                ? error
+                : new CmaProbeFailure({ command: "limits", kind: "invalidJson" }),
+          }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
+        : [];
     const subscriptionResult = yield* runJson("subscription").pipe(Effect.result);
     const subscriptions =
       subscriptionResult._tag === "Success"
@@ -399,7 +465,7 @@ const make = Effect.gen(function* () {
                 : new CmaProbeFailure({ command: "subscription", kind: "invalidJson" }),
           }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
         : [];
-    return normalizeAccounts(status, subscriptions, observedAt);
+    return normalizeAccounts(status, subscriptions, observedAt, limits);
   });
 
   return { read } satisfies CmaUsageReader["Service"];
