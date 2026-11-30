@@ -3,7 +3,9 @@ import {
   EnvironmentHttpApi,
   type OrchestrationProjectShell,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as LogLevel from "effect/LogLevel";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -32,9 +34,11 @@ import {
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
+  estimateJsonUtf8Bytes,
   loadShellUnlessResumable,
   loadSubscriberShellSnapshot,
   projectIdentitiesDigest,
+  type ShellResumeCheck,
 } from "./ShellStream.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
 import { projectThreadProjectionForWire } from "./WireProjection.ts";
@@ -85,6 +89,7 @@ export const layer = HttpApiBuilder.group(
         readonly omitIdleSubagents: boolean;
         readonly omitOlderSettled: boolean;
       }) {
+        const buildStartedAt = yield* Clock.monotonicTimeNanos;
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: threadManagement.listActiveShellIndex(),
@@ -97,27 +102,107 @@ export const layer = HttpApiBuilder.group(
           latestSequence: applicationEvents.latestApplicationSequence,
           options,
         });
+        const enrichStartedAt = yield* Clock.monotonicTimeNanos;
         const projects = yield* enrichProjectShells(snapshot.projects);
-        return { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) };
+        const finishedAt = yield* Clock.monotonicTimeNanos;
+        return {
+          snapshot: { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) },
+          buildMs: Number(enrichStartedAt - buildStartedAt) / 1e6,
+          enrichMs: Number(finishedAt - enrichStartedAt) / 1e6,
+        };
       },
     );
 
     // A client that holds rows names their cursor; a small answer tells it to keep them.
-    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")((query: {
-      readonly omitIdleSubagents?: string;
-      readonly omitOlderSettled?: string;
-      readonly resumeFrom?: string;
-    }) => {
-      const resumeFrom = query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
-      return loadShellUnlessResumable({
-        events: applicationEvents,
-        resumeFrom: Number.isSafeInteger(resumeFrom) && resumeFrom >= 0 ? resumeFrom : undefined,
-        loadSnapshot: loadShellSnapshot({
-          omitIdleSubagents: query.omitIdleSubagents === "1",
-          omitOlderSettled: query.omitOlderSettled === "1",
-        }),
-      });
-    });
+    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")(
+      function* (query: {
+        readonly omitIdleSubagents?: string;
+        readonly omitOlderSettled?: string;
+        readonly resumeFrom?: string;
+      }) {
+        const startedAt = yield* Clock.monotonicTimeNanos;
+        const rawResumeFrom = query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
+        const resumeFrom =
+          Number.isSafeInteger(rawResumeFrom) && rawResumeFrom >= 0 ? rawResumeFrom : undefined;
+        const omitIdleSubagents = query.omitIdleSubagents === "1";
+        const omitOlderSettled = query.omitOlderSettled === "1";
+        let resumeCheck: ShellResumeCheck | undefined;
+        let buildMs = 0;
+        let enrichMs = 0;
+        const answer = yield* loadShellUnlessResumable({
+          events: applicationEvents,
+          resumeFrom,
+          onResumeCheck: (check) =>
+            Effect.sync(() => {
+              resumeCheck = check;
+            }),
+          loadSnapshot: loadShellSnapshot({ omitIdleSubagents, omitOlderSettled }).pipe(
+            Effect.map((loaded) => {
+              buildMs = loaded.buildMs;
+              enrichMs = loaded.enrichMs;
+              return loaded.snapshot;
+            }),
+          ),
+        });
+        const reason = resumeCheck === undefined ? "no-cursor" : resumeCheck.reason;
+        if ("resumable" in answer) {
+          yield* Effect.annotateCurrentSpan({
+            "shell.outcome": "resumable",
+            "shell.resume_reason": reason,
+          });
+          if (yield* LogLevel.isEnabled("Debug")) {
+            const totalMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6;
+            yield* Effect.logDebug("sync.server.shell.http", {
+              outcome: "resumable",
+              reason,
+              resumeFrom,
+              headSequence: resumeCheck?.headSequence,
+              replayGap: resumeCheck?.replayGap,
+              eventCount: resumeCheck?.eventCount,
+              rawPayloadBytes: resumeCheck?.rawPayloadBytes,
+              omitIdleSubagents,
+              omitOlderSettled,
+              totalMs: Math.round(totalMs * 10) / 10,
+            });
+          }
+          return answer;
+        }
+        yield* Effect.annotateCurrentSpan({
+          "shell.outcome": "snapshot",
+          "shell.resume_reason": reason,
+          "shell.snapshot_sequence": answer.snapshotSequence,
+          "shell.projects": answer.projects.length,
+          "shell.threads": answer.threads.length,
+        });
+        if (yield* LogLevel.isEnabled("Debug")) {
+          const totalMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6;
+          yield* Effect.logDebug("sync.server.shell.http", {
+            outcome: "snapshot",
+            reason,
+            resumeFrom,
+            headSequence: resumeCheck?.headSequence,
+            replayGap: resumeCheck?.replayGap,
+            prunedThrough:
+              resumeCheck !== undefined && !resumeCheck.resumable
+                ? resumeCheck.prunedThrough
+                : undefined,
+            rawPayloadBytes: resumeCheck?.rawPayloadBytes,
+            snapshotSequence: answer.snapshotSequence,
+            projects: answer.projects.length,
+            threads: answer.threads.length,
+            archivedThreads: answer.archivedThreads.length,
+            olderSettledProjects: answer.olderSettled?.counts.length ?? 0,
+            omitIdleSubagents,
+            omitOlderSettled,
+            buildMs: Math.round(buildMs * 10) / 10,
+            enrichMs: Math.round(enrichMs * 10) / 10,
+            totalMs: Math.round(totalMs * 10) / 10,
+            payloadBytes: estimateJsonUtf8Bytes(answer),
+          });
+        }
+        return answer;
+      },
+    );
 
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
       threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
