@@ -1403,6 +1403,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       // Read before replying: the range is budgeted above, and a prune pass during the read
       // publishes its boundary first, so the recheck below catches deleted rows.
+      const replayStartedAt = startedAt === undefined ? undefined : yield* Clock.monotonicTimeNanos;
       const replayed = yield* applicationEvents
         .readApplicationEvents({
           afterSequence: input.afterSequence,
@@ -1413,13 +1414,15 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           skipUnknownEventTypes: true,
         })
         .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect);
-      if (startedAt !== undefined) {
+      if (startedAt !== undefined && replayStartedAt !== undefined) {
         yield* Effect.logDebug("sync.server.shell.ws", {
           mode: "resume",
           durationMs: Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6,
           highWater,
           afterSequence: input.afterSequence,
           replayed: replayed.length,
+          replayDurationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
+          estimatedReplayPayloadBytes: estimateJsonUtf8Bytes(replayed),
         });
       }
       if (

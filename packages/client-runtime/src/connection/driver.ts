@@ -31,6 +31,7 @@ import {
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { isClientSyncDebugEnabled, logClientSyncDiagnostic } from "../state/syncDiagnostics.ts";
 
 export type ConnectionDriverProgress =
   | {
@@ -243,11 +244,50 @@ export const make = Effect.gen(function* () {
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
-        const prepared = yield* resolver.prepare(routeEntry(entry, route));
+        const prepareStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+        const prepared = yield* resolver.prepare(routeEntry(entry, route)).pipe(
+          Effect.onExit((exit) =>
+            prepareStartedAt === undefined
+              ? Effect.void
+              : Effect.sync(() =>
+                  logClientSyncDiagnostic("connection-prepare", {
+                    durationMs: performance.now() - prepareStartedAt,
+                    environmentId: target.environmentId,
+                    succeeded: Exit.isSuccess(exit),
+                  }),
+                ),
+          ),
+        );
         yield* reportProgress({ stage: "opening", prepared });
-        const session = yield* sessions.connect(prepared);
+        const socketStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+        const session = yield* sessions.connect(prepared).pipe(
+          Effect.onExit((exit) =>
+            socketStartedAt === undefined
+              ? Effect.void
+              : Effect.sync(() =>
+                  logClientSyncDiagnostic("connection-socket-setup", {
+                    durationMs: performance.now() - socketStartedAt,
+                    environmentId: target.environmentId,
+                    succeeded: Exit.isSuccess(exit),
+                  }),
+                ),
+          ),
+        );
         yield* reportProgress({ stage: "synchronizing", prepared });
-        yield* session.ready;
+        const readyStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+        yield* session.ready.pipe(
+          Effect.onExit((exit) =>
+            readyStartedAt === undefined
+              ? Effect.void
+              : Effect.sync(() =>
+                  logClientSyncDiagnostic("connection-config-ready", {
+                    durationMs: performance.now() - readyStartedAt,
+                    environmentId: target.environmentId,
+                    succeeded: Exit.isSuccess(exit),
+                  }),
+                ),
+          ),
+        );
         // The server closes a socket when its session expires, unless the same key renewed it.
         if (prepared.httpAuthorization?._tag === "Dpop") {
           yield* remote
