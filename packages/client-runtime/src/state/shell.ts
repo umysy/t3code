@@ -368,8 +368,17 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       if (item.kind === "synchronized") {
         waiting = false;
         if (Option.isSome(next.snapshot)) {
+          const snapshot = next.snapshot.value;
+          const sequence = item.sequence;
+          const advancedSnapshot =
+            sequence !== undefined &&
+            next.status === "synchronizing" &&
+            sequence > snapshot.snapshotSequence
+              ? { ...snapshot, snapshotSequence: sequence }
+              : snapshot;
           next = {
             ...next,
+            snapshot: Option.some(advancedSnapshot),
             status: "live",
             error: Option.none(),
             // A cache resume that caught up is as current as a snapshot for generation readers.
