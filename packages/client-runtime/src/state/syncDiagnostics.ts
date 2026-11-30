@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import * as LogLevel from "effect/LogLevel";
+import * as References from "effect/References";
 
 export function isClientSyncDebugEnabled(): boolean {
   if (typeof globalThis === "undefined") return false;
@@ -7,11 +7,14 @@ export function isClientSyncDebugEnabled(): boolean {
   return filter === true || (Array.isArray(filter) && filter.includes("sync"));
 }
 
-export const isSyncDiagnosticsEnabled: Effect.Effect<boolean> = Effect.suspend(() =>
-  isClientSyncDebugEnabled() ? Effect.succeed(true) : LogLevel.isEnabled("Debug"),
-);
-
-export function logClientSyncDiagnostic(event: string, attributes: Record<string, string | number | boolean>): void {
+export function logClientSyncDiagnostic(
+  event: string,
+  attributes: Record<string, string | number | boolean>,
+): void {
   if (!isClientSyncDebugEnabled()) return;
-  console.debug("[t3:sync]", event, attributes);
+  Effect.runSync(
+    Effect.logDebug("[t3:sync]", event, attributes).pipe(
+      Effect.provideService(References.MinimumLogLevel, "Debug"),
+    ),
+  );
 }
