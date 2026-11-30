@@ -301,7 +301,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   if (Option.isSome(cachedThread)) {
     logClientSyncDiagnostic("thread-data-ready", {
       source: "cache",
-      itemCount: cachedThread.value.turns.length,
+      turnItemCount: cachedThread.value.turnItems.length,
       environmentId,
     });
   }
@@ -510,7 +510,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     if (!hadProjection) {
       logClientSyncDiagnostic("thread-data-ready", {
         source: "fresh",
-        itemCount: thread.turns.length,
+        turnItemCount: thread.turnItems.length,
         environmentId,
       });
     }
@@ -692,12 +692,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       const synchronizedState = yield* SubscriptionRef.get(state);
       const completedAt = performance.now();
       logClientSyncDiagnostic("thread-synchronized", {
-        itemCount: Option.match(synchronizedState.data, {
+        turnItemCount: Option.match(synchronizedState.data, {
           onNone: () => 0,
-          onSome: (data) => data.turns.length,
+          onSome: (data) => data.turnItems.length,
         }),
         sequence: yield* SubscriptionRef.get(lastSequence),
-        ...(subscriptionStartedAt === undefined ? {} : { durationMs: completedAt - subscriptionStartedAt }),
+        ...(subscriptionStartedAt === undefined
+          ? {}
+          : { durationMs: completedAt - subscriptionStartedAt }),
         environmentId,
       });
       yield* Ref.set(awaitingCompletion, false);
