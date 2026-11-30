@@ -200,7 +200,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     ),
   );
   if (cacheStartedAt !== undefined) {
-    logClientSyncDiagnostic("cache.load", {
+    yield* logClientSyncDiagnostic("cache.load", {
       environmentId,
       durationMs: Math.round(performance.now() - cacheStartedAt),
       found: Option.isSome(cached),
@@ -229,6 +229,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
   const persistenceLock = yield* Semaphore.make(1);
   let lastPersisted: LiveShell | undefined;
+  let lastWrittenSequence = 0;
   // Rows still waiting for their deferred pull request links, which must not be saved:
   // the cache would keep them without links until the next server refresh.
   let pendingLinkRows: ReadonlySet<OrchestrationV2ThreadShell> = new Set();
@@ -248,7 +249,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshot.projects === lastPersisted.snapshot.projects &&
         snapshot.threads === lastPersisted.snapshot.threads &&
         snapshot.archivedThreads === lastPersisted.snapshot.archivedThreads &&
-        (latest.value.confirmedSequence ?? 0) <= lastPersisted.snapshot.snapshotSequence
+        (latest.value.confirmedSequence ?? 0) <= lastWrittenSequence
       ) {
         // Keep the live cursor without rewriting the rows. Remember it here too so a
         // later authoritative reset to a lower sequence still reaches the cache.
@@ -266,6 +267,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       );
       if (!saved) return;
       lastPersisted = latest.value;
+      lastWrittenSequence = snapshot.snapshotSequence;
       if (!flush) return;
     }
   }, persistenceLock.withPermit);
@@ -384,9 +386,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         if (Option.isSome(next.snapshot)) {
           const snapshot = next.snapshot.value;
           const sequence = item.sequence;
-          const advances =
-            waiting && sequence !== undefined && sequence > snapshot.snapshotSequence;
-          if (advances) confirmedSequence = sequence;
+          const confirms =
+            waiting && sequence !== undefined && sequence >= snapshot.snapshotSequence;
+          if (confirms) confirmedSequence = sequence;
+          const advances = confirms && sequence > snapshot.snapshotSequence;
           next = {
             ...next,
             snapshot: Option.some(
@@ -399,7 +402,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           };
           if (waiting && isClientSyncDebugEnabled()) {
             const start = (yield* Ref.get(activeSubscription))?.diagnosticStartedAt;
-            logClientSyncDiagnostic("shell.synchronized", {
+            yield* logClientSyncDiagnostic("shell.synchronized", {
               environmentId,
               sequence: advances ? sequence : snapshot.snapshotSequence,
               ...(start === undefined ? {} : { elapsedMs: performance.now() - start }),
@@ -746,7 +749,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             ? current.snapshot.value.snapshotSequence
             : undefined;
         if (diagnosticStartedAt !== undefined && configReadyAt !== undefined) {
-          logClientSyncDiagnostic("shell.subscribe.cursor", {
+          yield* logClientSyncDiagnostic("shell.subscribe.cursor", {
             environmentId,
             mode: afterSequence === undefined ? "snapshot" : "resume",
             ...(afterSequence === undefined ? {} : { afterSequence }),

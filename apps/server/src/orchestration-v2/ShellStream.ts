@@ -74,7 +74,7 @@ export function estimateJsonUtf8Bytes(value: unknown): number {
  * Evaluates whether events after a shell cursor can be replayed and reports the reason and replay
  * stats for diagnostics. Both the socket resume and HTTP `resumeFrom` use this check so they agree.
  */
-export const evaluateShellResume = Effect.fnUntraced(function* (
+const evaluateShellResume = Effect.fnUntraced(function* (
   events: Pick<
     OrchestrationEventStore.OrchestrationEventStore["Service"],
     "prunedThroughSequence" | "getReplayStats"

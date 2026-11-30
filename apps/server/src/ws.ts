@@ -1422,7 +1422,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           afterSequence: input.afterSequence,
           replayed: replayed.length,
           replayDurationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
-          estimatedReplayPayloadBytes: estimateJsonUtf8Bytes(replayed),
+          estimatedStoredReplayEventBytes: estimateJsonUtf8Bytes(replayed),
         });
       }
       if (

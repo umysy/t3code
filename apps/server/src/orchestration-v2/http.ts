@@ -84,34 +84,35 @@ export const layer = HttpApiBuilder.group(
         ),
     );
 
-    const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(
-      function* (options: {
+    const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(function* (
+      options: {
         readonly omitIdleSubagents: boolean;
         readonly omitOlderSettled: boolean;
-      }) {
-        const buildStartedAt = yield* Clock.monotonicTimeNanos;
-        const { snapshot } = yield* loadSubscriberShellSnapshot({
-          sql,
-          listShellIndex: threadManagement.listActiveShellIndex(),
-          readThreads: (threadIds) =>
-            threadManagement.readShellSnapshot({
-              location: "active",
-              ...(threadIds === undefined ? {} : { threadIds }),
-            }),
-          listProjects: projectStore.listShells(),
-          latestSequence: applicationEvents.latestApplicationSequence,
-          options,
-        });
-        const enrichStartedAt = yield* Clock.monotonicTimeNanos;
-        const projects = yield* enrichProjectShells(snapshot.projects);
-        const finishedAt = yield* Clock.monotonicTimeNanos;
-        return {
-          snapshot: { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) },
-          buildMs: Number(enrichStartedAt - buildStartedAt) / 1e6,
-          enrichMs: Number(finishedAt - enrichStartedAt) / 1e6,
-        };
       },
-    );
+      debug: boolean,
+    ) {
+      const buildStartedAt = debug ? yield* Clock.monotonicTimeNanos : 0n;
+      const { snapshot } = yield* loadSubscriberShellSnapshot({
+        sql,
+        listShellIndex: threadManagement.listActiveShellIndex(),
+        readThreads: (threadIds) =>
+          threadManagement.readShellSnapshot({
+            location: "active",
+            ...(threadIds === undefined ? {} : { threadIds }),
+          }),
+        listProjects: projectStore.listShells(),
+        latestSequence: applicationEvents.latestApplicationSequence,
+        options,
+      });
+      const enrichStartedAt = debug ? yield* Clock.monotonicTimeNanos : 0n;
+      const projects = yield* enrichProjectShells(snapshot.projects);
+      const finishedAt = debug ? yield* Clock.monotonicTimeNanos : 0n;
+      return {
+        snapshot: { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) },
+        buildMs: Number(enrichStartedAt - buildStartedAt) / 1e6,
+        enrichMs: Number(finishedAt - enrichStartedAt) / 1e6,
+      };
+    });
 
     // A client that holds rows names their cursor; a small answer tells it to keep them.
     const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")(
@@ -120,8 +121,10 @@ export const layer = HttpApiBuilder.group(
         readonly omitOlderSettled?: string;
         readonly resumeFrom?: string;
       }) {
-        const startedAt = yield* Clock.monotonicTimeNanos;
-        const rawResumeFrom = query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
+        const debug = yield* LogLevel.isEnabled("Debug");
+        const startedAt = debug ? yield* Clock.monotonicTimeNanos : 0n;
+        const rawResumeFrom =
+          query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
         const resumeFrom =
           Number.isSafeInteger(rawResumeFrom) && rawResumeFrom >= 0 ? rawResumeFrom : undefined;
         const omitIdleSubagents = query.omitIdleSubagents === "1";
@@ -136,7 +139,7 @@ export const layer = HttpApiBuilder.group(
             Effect.sync(() => {
               resumeCheck = check;
             }),
-          loadSnapshot: loadShellSnapshot({ omitIdleSubagents, omitOlderSettled }).pipe(
+          loadSnapshot: loadShellSnapshot({ omitIdleSubagents, omitOlderSettled }, debug).pipe(
             Effect.map((loaded) => {
               buildMs = loaded.buildMs;
               enrichMs = loaded.enrichMs;
@@ -150,7 +153,7 @@ export const layer = HttpApiBuilder.group(
             "shell.outcome": "resumable",
             "shell.resume_reason": reason,
           });
-          if (yield* LogLevel.isEnabled("Debug")) {
+          if (debug) {
             const totalMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6;
             yield* Effect.logDebug("sync.server.shell.http", {
               outcome: "resumable",
@@ -174,7 +177,7 @@ export const layer = HttpApiBuilder.group(
           "shell.projects": answer.projects.length,
           "shell.threads": answer.threads.length,
         });
-        if (yield* LogLevel.isEnabled("Debug")) {
+        if (debug) {
           const totalMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6;
           yield* Effect.logDebug("sync.server.shell.http", {
             outcome: "snapshot",
@@ -197,7 +200,7 @@ export const layer = HttpApiBuilder.group(
             buildMs: Math.round(buildMs * 10) / 10,
             enrichMs: Math.round(enrichMs * 10) / 10,
             totalMs: Math.round(totalMs * 10) / 10,
-            payloadBytes: estimateJsonUtf8Bytes(answer),
+            estimatedPayloadBytes: estimateJsonUtf8Bytes(answer),
           });
         }
         return answer;

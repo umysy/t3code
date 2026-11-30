@@ -2313,7 +2313,10 @@ it.effect.each([
         });
         return yield* stream.pipe(
           Stream.takeUntil((item) => item.kind === "synchronized"),
-          Stream.map((item) => item.kind),
+          Stream.map((item) => {
+            if (item.kind === "synchronized") assert.equal(item.sequence, last!.sequence);
+            return item.kind;
+          }),
           Stream.runCollect,
         );
       });

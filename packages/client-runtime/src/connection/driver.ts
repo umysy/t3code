@@ -249,13 +249,11 @@ export const make = Effect.gen(function* () {
           Effect.onExit((exit) =>
             prepareStartedAt === undefined
               ? Effect.void
-              : Effect.sync(() =>
-                  logClientSyncDiagnostic("connection-prepare", {
-                    durationMs: performance.now() - prepareStartedAt,
-                    environmentId: target.environmentId,
-                    succeeded: Exit.isSuccess(exit),
-                  }),
-                ),
+              : logClientSyncDiagnostic("connection-prepare", {
+                  durationMs: performance.now() - prepareStartedAt,
+                  environmentId: target.environmentId,
+                  succeeded: Exit.isSuccess(exit),
+                }),
           ),
         );
         yield* reportProgress({ stage: "opening", prepared });
@@ -264,13 +262,11 @@ export const make = Effect.gen(function* () {
           Effect.onExit((exit) =>
             socketStartedAt === undefined
               ? Effect.void
-              : Effect.sync(() =>
-                  logClientSyncDiagnostic("connection-socket-setup", {
-                    durationMs: performance.now() - socketStartedAt,
-                    environmentId: target.environmentId,
-                    succeeded: Exit.isSuccess(exit),
-                  }),
-                ),
+              : logClientSyncDiagnostic("connection-socket-setup", {
+                  durationMs: performance.now() - socketStartedAt,
+                  environmentId: target.environmentId,
+                  succeeded: Exit.isSuccess(exit),
+                }),
           ),
         );
         yield* reportProgress({ stage: "synchronizing", prepared });
@@ -279,13 +275,11 @@ export const make = Effect.gen(function* () {
           Effect.onExit((exit) =>
             readyStartedAt === undefined
               ? Effect.void
-              : Effect.sync(() =>
-                  logClientSyncDiagnostic("connection-config-ready", {
-                    durationMs: performance.now() - readyStartedAt,
-                    environmentId: target.environmentId,
-                    succeeded: Exit.isSuccess(exit),
-                  }),
-                ),
+              : logClientSyncDiagnostic("connection-socket-and-config-ready", {
+                  durationMs: performance.now() - readyStartedAt,
+                  environmentId: target.environmentId,
+                  succeeded: Exit.isSuccess(exit),
+                }),
           ),
         );
         // The server closes a socket when its session expires, unless the same key renewed it.

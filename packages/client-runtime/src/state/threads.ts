@@ -286,7 +286,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         )
       : Option.none<OrchestrationV2ThreadDetailSnapshot>();
   if (cacheLoadStartedAt !== undefined) {
-    logClientSyncDiagnostic("thread-cache-loaded", {
+    yield* logClientSyncDiagnostic("thread-cache-loaded", {
       durationMs: performance.now() - cacheLoadStartedAt,
       available: Option.isSome(loaded),
       environmentId,
@@ -298,8 +298,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection),
   );
   const cachedThread = Option.map(cached, (snapshot) => snapshot.projection);
-  if (Option.isSome(cachedThread)) {
-    logClientSyncDiagnostic("thread-data-ready", {
+  if (cacheLoadStartedAt !== undefined && Option.isSome(cachedThread)) {
+    yield* logClientSyncDiagnostic("thread-data-ready", {
       source: "cache",
       turnItemCount: cachedThread.value.turnItems.length,
       environmentId,
@@ -481,7 +481,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       readonly history?: ThreadHistoryMeta;
     },
   ) {
-    const hadProjection = Option.isSome((yield* SubscriptionRef.get(state)).data);
+    const logFirstProjection =
+      isClientSyncDebugEnabled() && Option.isNone((yield* SubscriptionRef.get(state)).data);
     const waiting = yield* Ref.get(awaitingCompletion);
     const sequence = yield* SubscriptionRef.get(lastSequence);
     // Atomic with concurrent history meta updates: never get-then-set the whole
@@ -507,8 +508,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         sequence,
       };
     });
-    if (!hadProjection) {
-      logClientSyncDiagnostic("thread-data-ready", {
+    if (logFirstProjection) {
+      yield* logClientSyncDiagnostic("thread-data-ready", {
         source: "fresh",
         turnItemCount: thread.turnItems.length,
         environmentId,
@@ -689,19 +690,20 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     item: OrchestrationV2ThreadStreamItem,
   ) {
     if (item.kind === "synchronized") {
-      const synchronizedState = yield* SubscriptionRef.get(state);
-      const completedAt = performance.now();
-      logClientSyncDiagnostic("thread-synchronized", {
-        turnItemCount: Option.match(synchronizedState.data, {
-          onNone: () => 0,
-          onSome: (data) => data.turnItems.length,
-        }),
-        sequence: yield* SubscriptionRef.get(lastSequence),
-        ...(subscriptionStartedAt === undefined
-          ? {}
-          : { durationMs: completedAt - subscriptionStartedAt }),
-        environmentId,
-      });
+      if (isClientSyncDebugEnabled()) {
+        const synchronizedState = yield* SubscriptionRef.get(state);
+        yield* logClientSyncDiagnostic("thread-synchronized", {
+          turnItemCount: Option.match(synchronizedState.data, {
+            onNone: () => 0,
+            onSome: (data) => data.turnItems.length,
+          }),
+          sequence: yield* SubscriptionRef.get(lastSequence),
+          ...(subscriptionStartedAt === undefined
+            ? {}
+            : { durationMs: performance.now() - subscriptionStartedAt }),
+          environmentId,
+        });
+      }
       yield* Ref.set(awaitingCompletion, false);
       yield* SubscriptionRef.update(state, (current) =>
         Option.isSome(current.data) && current.status !== "deleted" && Option.isNone(current.error)
@@ -1073,7 +1075,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
         const config = yield* Effect.option(session.initialConfig);
         if (subscriptionStartedAt !== undefined) {
-          logClientSyncDiagnostic("thread-subscription-config-ready", {
+          yield* logClientSyncDiagnostic("thread-subscription-config-ready", {
             durationMs: performance.now() - subscriptionStartedAt,
             environmentId,
           });

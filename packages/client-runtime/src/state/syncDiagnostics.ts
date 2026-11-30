@@ -10,11 +10,8 @@ export function isClientSyncDebugEnabled(): boolean {
 export function logClientSyncDiagnostic(
   event: string,
   attributes: Record<string, string | number | boolean>,
-): void {
-  if (!isClientSyncDebugEnabled()) return;
-  Effect.runSync(
-    Effect.logDebug("[t3:sync]", event, attributes).pipe(
-      Effect.provideService(References.MinimumLogLevel, "Debug"),
-    ),
+): Effect.Effect<void> {
+  return Effect.logDebug("[t3:sync]", event, attributes).pipe(
+    Effect.provideService(References.MinimumLogLevel, "Debug"),
   );
 }
