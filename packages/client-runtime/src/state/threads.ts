@@ -42,6 +42,7 @@ import {
 } from "../rpc/client.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { isClientSyncDebugEnabled, logClientSyncDiagnostic } from "./syncDiagnostics.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -258,6 +259,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  let subscriptionStartedAt: number | undefined;
+  const cacheLoadStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -282,12 +285,26 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ),
         )
       : Option.none<OrchestrationV2ThreadDetailSnapshot>();
+  if (cacheLoadStartedAt !== undefined) {
+    logClientSyncDiagnostic("thread-cache-loaded", {
+      durationMs: performance.now() - cacheLoadStartedAt,
+      available: Option.isSome(loaded),
+      environmentId,
+    });
+  }
   // Old bounded caches can omit a pending question's card; replay alone cannot restore it.
   const cached = Option.filter(
     loaded,
     (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection),
   );
   const cachedThread = Option.map(cached, (snapshot) => snapshot.projection);
+  if (Option.isSome(cachedThread)) {
+    logClientSyncDiagnostic("thread-data-ready", {
+      source: "cache",
+      itemCount: cachedThread.value.turns.length,
+      environmentId,
+    });
+  }
   // Seed the resume cursor from the cached snapshot so a warm cache can catch up
   // via `afterSequence` instead of re-downloading the full thread body.
   const initialSequence =
@@ -464,6 +481,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       readonly history?: ThreadHistoryMeta;
     },
   ) {
+    const hadProjection = Option.isSome((yield* SubscriptionRef.get(state)).data);
     const waiting = yield* Ref.get(awaitingCompletion);
     const sequence = yield* SubscriptionRef.get(lastSequence);
     // Atomic with concurrent history meta updates: never get-then-set the whole
@@ -489,6 +507,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         sequence,
       };
     });
+    if (!hadProjection) {
+      logClientSyncDiagnostic("thread-data-ready", {
+        source: "fresh",
+        itemCount: thread.turns.length,
+        environmentId,
+      });
+    }
     // Active projections can update many times per second and retain large tool
     // payloads. Persist once the run settles so cache encoding stays off the
     // streaming path. Progressive meta rides along when the window is incomplete.
@@ -664,6 +689,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     item: OrchestrationV2ThreadStreamItem,
   ) {
     if (item.kind === "synchronized") {
+      const synchronizedState = yield* SubscriptionRef.get(state);
+      const completedAt = performance.now();
+      logClientSyncDiagnostic("thread-synchronized", {
+        itemCount: Option.match(synchronizedState.data, {
+          onNone: () => 0,
+          onSome: (data) => data.turns.length,
+        }),
+        sequence: yield* SubscriptionRef.get(lastSequence),
+        ...(subscriptionStartedAt === undefined ? {} : { durationMs: completedAt - subscriptionStartedAt }),
+        environmentId,
+      });
       yield* Ref.set(awaitingCompletion, false);
       yield* SubscriptionRef.update(state, (current) =>
         Option.isSome(current.data) && current.status !== "deleted" && Option.isNone(current.error)
@@ -1026,6 +1062,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     subscribeDynamic(
       ORCHESTRATION_V2_WS_METHODS.subscribeThread,
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
+        subscriptionStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
         let current = yield* SubscriptionRef.get(state);
         // A delete event already cleared this thread. Park without opening the socket.
         if (current.status === "deleted" && httpMisses === 0) {
@@ -1033,6 +1070,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }
 
         const config = yield* Effect.option(session.initialConfig);
+        if (subscriptionStartedAt !== undefined) {
+          logClientSyncDiagnostic("thread-subscription-config-ready", {
+            durationMs: performance.now() - subscriptionStartedAt,
+            environmentId,
+          });
+        }
         yield* Ref.set(awaitingCompletion, true);
         yield* markSynchronizing;
         yield* Ref.set(resumingLive, false);
