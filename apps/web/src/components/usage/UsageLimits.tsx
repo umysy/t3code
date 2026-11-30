@@ -346,17 +346,19 @@ export function ResetCredits({
   input,
   credits,
   now,
+  showWhenEmpty = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly showWhenEmpty?: boolean;
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
     useResetCredit(environmentId);
   const gt = useGT();
   const m = useMessages();
-  if (credits.availableCount === 0 && status === null) return null;
+  if (!showWhenEmpty && credits.availableCount === 0 && status === null) return null;
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {resetCreditChoices(credits, input, now, false, m).map((choice) => (

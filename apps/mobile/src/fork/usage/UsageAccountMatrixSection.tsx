@@ -267,7 +267,6 @@ function ResetCreditsReadOnly({
   readonly now: number;
 }) {
   const m = useMessages();
-  if (credits.availableCount <= 0) return null;
   const choices = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m);
   return (
     <View className="gap-1">
@@ -395,7 +394,6 @@ function AccountCard({
           input={account.redeem.input}
           credits={account.limits.resetCredits}
           now={now}
-          dense
         />
       ) : account.limits.resetCredits ? (
         <ResetCreditsReadOnly credits={account.limits.resetCredits} now={now} />
