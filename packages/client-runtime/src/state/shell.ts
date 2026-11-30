@@ -32,7 +32,7 @@ import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
-import { logClientSyncDiagnostic } from "./syncDiagnostics.ts";
+import { isClientSyncDebugEnabled, logClientSyncDiagnostic } from "./syncDiagnostics.ts";
 import { subscribeDynamicWithSession, subscriptionRetryDelay } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
@@ -378,6 +378,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       // Snapshots can reset the cursor; completion markers change the sync status.
       flushDeltas();
       if (item.kind === "synchronized") {
+        if (isClientSyncDebugEnabled() && Option.isSome(next.snapshot)) {
+          logClientSyncDiagnostic("shell.synchronized", {
+            environmentId: supervisor.target.environmentId,
+            sequence: item.sequence ?? next.snapshot.value.snapshotSequence,
+          });
+        }
         if (Option.isSome(next.snapshot)) {
           const snapshot = next.snapshot.value;
           const sequence = item.sequence;
@@ -677,11 +683,20 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           omitIdleSubagents: false,
           omitOlderSettled: false,
         };
+        const debugSync = isClientSyncDebugEnabled();
+        const subscribeStartedAt = debugSync ? performance.now() : 0;
         const early = yield* useEarlyLoad(
           Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared)),
           true,
         );
         const earlyExit = early === null ? null : yield* awaitEarlyLoad(early, identity);
+        if (debugSync && identity !== null) {
+          logClientSyncDiagnostic("shell.subscribe.early", {
+            environmentId: identity.environmentId,
+            result: earlyExit === null ? "none" : Exit.isSuccess(earlyExit) ? "success" : "failure",
+            elapsedMs: performance.now() - subscribeStartedAt,
+          });
+        }
         // Rows the descriptor's flags or build loaded are not kept when the live config differs:
         // their origin then cannot resume, so the load below replaces them.
         let loaded =
@@ -720,6 +735,13 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             ),
           );
           loaded = yield* loadOverHttp(prepared, identity);
+          if (debugSync && identity !== null) {
+            logClientSyncDiagnostic("shell.subscribe.http", {
+              environmentId: identity.environmentId,
+              result: loaded.kind,
+              elapsedMs: performance.now() - subscribeStartedAt,
+            });
+          }
         }
 
         const current = yield* SubscriptionRef.get(state);
@@ -727,6 +749,16 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
         };
+        if (debugSync && identity !== null) {
+          logClientSyncDiagnostic("shell.subscribe.cursor", {
+            environmentId: identity.environmentId,
+            mode: resumingHeldRows ? "resume" : loaded?.kind === "snapshot" ? "snapshot" : "empty",
+            afterSequence: Option.isSome(current.snapshot)
+              ? current.snapshot.value.snapshotSequence
+              : null,
+            elapsedMs: performance.now() - subscribeStartedAt,
+          });
+        }
         if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
           return { ...omission, requestCompletionMarker: true as const };
         }
