@@ -3,6 +3,7 @@ import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -18,12 +19,14 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { estimateJsonUtf8Bytes } from "./orchestration-v2/ShellStream.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
@@ -1348,8 +1351,19 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       Stream.concat(completionMarker(afterSequence), liveFrom(afterSequence));
 
     const stream = yield* Effect.gen(function* () {
+      const startedAt = (yield* LogLevel.isEnabled("Debug"))
+        ? yield* Clock.monotonicTimeNanos
+        : undefined;
       if (input.afterSequence === undefined) {
         const loaded = yield* loadSnapshot();
+        if (startedAt !== undefined) {
+          yield* Effect.logDebug("sync.server.shell.ws", {
+            mode: "snapshot",
+            durationMs: Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6,
+            snapshotSequence: loaded.snapshot.snapshotSequence,
+            estimatedPayloadBytes: estimateJsonUtf8Bytes(loaded.snapshot),
+          });
+        }
         return composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
           tail: completionThenLive(loaded.snapshot.snapshotSequence),
@@ -1365,6 +1379,14 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           ? Effect.succeed(snapshotRequired)
           : Effect.gen(function* () {
               const loaded = yield* loadSnapshot();
+              if (startedAt !== undefined) {
+                yield* Effect.logDebug("sync.server.shell.ws", {
+                  mode: "snapshot",
+                  durationMs: Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6,
+                  snapshotSequence: loaded.snapshot.snapshotSequence,
+                  estimatedPayloadBytes: estimateJsonUtf8Bytes(loaded.snapshot),
+                });
+              }
               return composeShellStreamWithEnrichment({
                 initial: initialSnapshotItems(loaded),
                 tail: completionThenLive(loaded.snapshot.snapshotSequence),
@@ -1391,6 +1413,15 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           skipUnknownEventTypes: true,
         })
         .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect);
+      if (startedAt !== undefined) {
+        yield* Effect.logDebug("sync.server.shell.ws", {
+          mode: "resume",
+          durationMs: Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1e6,
+          highWater,
+          afterSequence: input.afterSequence,
+          replayed: replayed.length,
+        });
+      }
       if (
         input.afterSequence < highWater &&
         input.afterSequence < (yield* applicationEvents.prunedThroughSequence)
@@ -1407,7 +1438,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             knownProjectIdentities: input.knownProjectIdentities,
           }),
         }),
-        tail: Stream.concat(Stream.concat(replay, completionMarker(highWater)), liveFrom(highWater)),
+        tail: Stream.concat(
+          Stream.concat(replay, completionMarker(highWater)),
+          liveFrom(highWater),
+        ),
         enrichment: enrichmentRefreshes,
       });
     }).pipe(
