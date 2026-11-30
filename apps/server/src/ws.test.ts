@@ -335,23 +335,23 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
     const [highWater] = yield* insert(3, true);
     const updates = yield* PubSub.unbounded();
     let liveSequence = 0;
+    const publishLive = Effect.gen(function* () {
+      const [live] = yield* insert(4);
+      liveSequence = live!.sequence;
+      const events = yield* store
+        .readApplicationEvents({
+          afterSequence: highWater!.sequence,
+          throughSequence: liveSequence,
+        })
+        .pipe(Stream.runCollect);
+      yield* store.publishCommitted(events);
+    });
     const consume = <A extends { readonly kind: string; readonly sequence?: number }, E, R>(
       stream: Stream.Stream<A, E, R>,
     ) =>
       stream.pipe(
         Stream.tap((item) =>
-          Effect.gen(function* () {
-            if (item.kind !== "synchronized") return;
-            const [live] = yield* insert(4);
-            liveSequence = live!.sequence;
-            const events = yield* store
-              .readApplicationEvents({
-                afterSequence: highWater!.sequence,
-                throughSequence: liveSequence,
-              })
-              .pipe(Stream.runCollect);
-            yield* store.publishCommitted(events);
-          }),
+          scope === "thread" && item.kind === "synchronized" ? publishLive : Effect.void,
         ),
         Stream.takeUntil((item) => item.sequence === liveSequence),
         Stream.map((item) => ({ kind: item.kind as string, sequence: item.sequence })),
@@ -373,7 +373,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         ensureLegacyTranscript: () => Effect.void,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
-        listActiveSubagentThreadIds: () => Effect.succeed([]),
+        listActiveSubagentThreadIds: () => publishLive.pipe(Effect.as([])),
         streamStoredEventsFrom: (
           input: Parameters<
             ThreadManagement.ThreadManagementService["Service"]["streamStoredEventsFrom"]
@@ -403,7 +403,9 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
     );
     assert.deepEqual(
       items.flatMap((item) => (item.sequence === undefined ? [] : [item.sequence])),
-      [after!.sequence, liveSequence],
+      scope === "shell"
+        ? [after!.sequence, highWater!.sequence, liveSequence]
+        : [after!.sequence, liveSequence],
     );
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer));
 
