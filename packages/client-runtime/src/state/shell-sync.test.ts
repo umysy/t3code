@@ -666,6 +666,62 @@ describe("environment shell synchronization", () => {
     }),
   );
 
+  it.effect("persists a confirmed cursor when synchronization adds no rows", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+      const saved = yield* SubscriptionRef.make<ReadonlyArray<OrchestrationV2ShellSnapshot>>([]);
+      const client = {
+        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+      } as unknown as WsRpcProtocolClient;
+      const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: TARGET,
+        state: supervisorState,
+        session: yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+          Option.some(session(client)),
+        ),
+        prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+      } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+      const cache = Persistence.EnvironmentCacheStore.of({
+        loadShell: () => Effect.succeedNone,
+        saveShell: (_environmentId, snapshot) =>
+          SubscriptionRef.update(saved, (values) => [...values, snapshot]),
+        loadThread: () => Effect.succeedNone,
+        saveThread: () => Effect.void,
+        removeThread: () => Effect.void,
+        loadServerConfig: () => Effect.succeedNone,
+        saveServerConfig: () => Effect.void,
+        loadVcsRefs: () => Effect.succeedNone,
+        saveVcsRefs: () => Effect.void,
+        removeVcsRefs: () => Effect.void,
+        clearVcsRefs: () => Effect.void,
+        clear: () => Effect.void,
+      });
+      const shellState = yield* makeEnvironmentShellState().pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+        Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, {
+          load: () => Effect.succeedNone,
+        } as ShellSnapshotLoader.ShellSnapshotLoader["Service"]),
+      );
+      yield* SubscriptionRef.set(supervisorState, { ...AVAILABLE_CONNECTION_STATE, desired: true });
+      yield* Queue.offer(events, { kind: "snapshot", snapshot: LIVE_SHELL_SNAPSHOT });
+      yield* SubscriptionRef.changes(saved).pipe(
+        Stream.filter((values) => values.length === 1),
+        Stream.runHead,
+      );
+      yield* Queue.offer(events, { kind: "synchronized", sequence: 2 });
+      yield* SubscriptionRef.changes(saved).pipe(
+        Stream.filter((values) => values.at(-1)?.snapshotSequence === 2),
+        Stream.runHead,
+      );
+      expect((yield* SubscriptionRef.get(saved)).at(-1)?.snapshotSequence).toBe(2);
+    }),
+  );
+
   it.effect("scope teardown flush stays stable while a save is blocked", () =>
     Effect.gen(function* () {
       const lateSnapshot: OrchestrationV2ShellSnapshot = {

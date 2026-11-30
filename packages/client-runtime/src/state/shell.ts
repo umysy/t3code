@@ -177,6 +177,7 @@ interface LiveShell {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   // Read together with the rows, so a save never pairs them with another snapshot's origin.
   readonly origin: Persistence.ShellCacheOrigin | undefined;
+  readonly confirmedSequence?: number;
 }
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
@@ -243,7 +244,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshot.schemaVersion === lastPersisted.snapshot.schemaVersion &&
         snapshot.projects === lastPersisted.snapshot.projects &&
         snapshot.threads === lastPersisted.snapshot.threads &&
-        snapshot.archivedThreads === lastPersisted.snapshot.archivedThreads
+        snapshot.archivedThreads === lastPersisted.snapshot.archivedThreads &&
+        (latest.value.confirmedSequence ?? 0) <= lastPersisted.snapshot.snapshotSequence
       ) {
         // Keep the live cursor without rewriting the rows. Remember it here too so a
         // later authoritative reset to a lower sequence still reaches the cache.
@@ -332,6 +334,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     let next = initial;
     let receivedAuthoritativeSnapshot = false;
     let snapshotRequired = false;
+    let confirmedSequence: number | undefined;
     let deltas: Array<ShellStreamEvent> = [];
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
@@ -379,6 +382,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         if (Option.isSome(next.snapshot)) {
           const snapshot = next.snapshot.value;
           const sequence = item.sequence;
+          if (sequence !== undefined && sequence > snapshot.snapshotSequence) {
+            confirmedSequence = Math.max(confirmedSequence ?? 0, sequence);
+          }
           const advancedSnapshot =
             sequence !== undefined &&
             next.status === "synchronizing" &&
@@ -435,9 +441,18 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       );
     }
     if (Option.isSome(next.snapshot)) {
+      const previousLive = yield* Ref.get(latestLive);
       yield* Ref.set(
         latestLive,
-        Option.some({ snapshot: next.snapshot.value, origin: nextOrigin }),
+        Option.some({
+          snapshot: next.snapshot.value,
+          origin: nextOrigin,
+          confirmedSequence:
+            Math.max(
+              confirmedSequence ?? 0,
+              Option.isSome(previousLive) ? (previousLive.value.confirmedSequence ?? 0) : 0,
+            ) || undefined,
+        }),
       );
     }
     yield* SubscriptionRef.set(state, next);
