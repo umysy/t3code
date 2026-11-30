@@ -32,6 +32,7 @@ import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
+import { logClientSyncDiagnostic } from "./syncDiagnostics.ts";
 import { subscribeDynamicWithSession, subscriptionRetryDelay } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
@@ -184,6 +185,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const cacheStartedAt = performance.now();
   const cached = yield* cache.loadShell(environmentId).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not load cached environment shell.").pipe(
@@ -195,6 +197,13 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       ),
     ),
   );
+  logClientSyncDiagnostic("cache.load", {
+    environmentId,
+    durationMs: Math.round(performance.now() - cacheStartedAt),
+    found: Option.isSome(cached),
+    projectCount: Option.isSome(cached) ? cached.value.projects.length : 0,
+    threadCount: Option.isSome(cached) ? cached.value.threads.length : 0,
+  });
   const cachedOrigin = Option.isSome(cached) ? cached.value.origin : undefined;
   const cachedSnapshot = Option.map(cached, ({ origin: _origin, ...rows }) =>
     withoutDeferredPullRequests(rows),
