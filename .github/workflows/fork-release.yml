@@ -42,6 +42,17 @@ jobs:
         shell: bash
         run: node scripts/update-release-package-versions.ts "${{ inputs.version }}"
 
+      # The desktop app hosts T3 Connect only when the public relay/Clerk values are baked in.
+      - name: Load T3 Connect public config
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in CLERK_PUBLISHABLE_KEY CLERK_JWT_TEMPLATE CLERK_CLI_OAUTH_CLIENT_ID RELAY_URL; do
+            value="$(sed -n "s|^T3CODE_$name=||p" .env.example)"
+            [[ -n "$value" ]] || { echo "T3CODE_$name is missing from .env.example." >&2; exit 1; }
+            echo "T3CODE_$name=$value" >> "$GITHUB_ENV"
+          done
+
       - name: Build unsigned Windows x64 installer
         shell: bash
         env:
