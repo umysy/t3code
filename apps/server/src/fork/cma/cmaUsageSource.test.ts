@@ -15,6 +15,10 @@ import * as CmaUsageSource from "./cmaUsageSource.ts";
 const account = {
   id: "account-a",
   enabled: true,
+  resetCredits: {
+    availableCount: 2,
+    nextExpiresAt: "2026-12-13T05:28:43.000Z",
+  },
   quota: {
     checkedAt: "2026-11-21T00:00:00.000Z",
     windows: [{ id: "primary" as const, label: "5-hour", usedPercent: 12 }],
@@ -57,7 +61,18 @@ it.effect("feeds a CMA snapshot through the official usage source hook", () =>
     const snapshot = (yield* sources.current).find((source) => source.kind === "cma");
     expect(snapshot).toMatchObject({
       id: "cma",
-      accounts: [{ id: "account-a", driver: ProviderDriverKind.make("codex") }],
+      accounts: [
+        {
+          id: "account-a",
+          driver: ProviderDriverKind.make("codex"),
+          usageLimits: {
+            resetCredits: {
+              availableCount: 2,
+              nextExpiresAt: "2026-12-13T05:28:43.000Z",
+            },
+          },
+        },
+      ],
     });
   }).pipe(
     Effect.provide([

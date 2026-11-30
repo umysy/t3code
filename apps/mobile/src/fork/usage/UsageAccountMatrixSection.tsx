@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ServerProviderUsageWindow } from "@t3tools/contracts";
+import type {
+  ProviderInstanceId,
+  ServerProviderResetCredits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts";
 import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
 import {
   type AccountSortMode,
@@ -18,7 +22,7 @@ import {
   sortProviderAccounts,
 } from "@t3tools/shared/fork/usageAccountMatrix";
 import { type LimitAccount, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -253,6 +257,55 @@ function WindowDetail({
   );
 }
 
+const READ_ONLY_RESET_INPUT = { instanceId: "" as ProviderInstanceId };
+
+function ResetCreditsReadOnly({
+  credits,
+  now,
+}: {
+  readonly credits: ServerProviderResetCredits;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  if (credits.availableCount <= 0) return null;
+  const choices = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m);
+  return (
+    <View className="gap-1">
+      {choices.map((choice) => (
+        <View key={choice.key} className="flex-row items-center gap-1.5">
+          <SymbolView name="ticket" size={12} tintColorClassName="accent-foreground-tertiary" />
+          <Text className="min-w-0 flex-1 text-xs tabular-nums text-foreground-tertiary">
+            {choice.summary}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function ResetCreditsPill({
+  credits,
+  now,
+}: {
+  readonly credits: ServerProviderResetCredits | undefined;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  if (!credits || credits.availableCount <= 0) return null;
+  const summary = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m)[0]?.summary;
+  return (
+    <View
+      accessibilityLabel={summary}
+      className="flex-row items-center gap-1 rounded-full bg-subtle-strong px-2 py-0.5"
+    >
+      <SymbolView name="ticket" size={11} tintColorClassName="accent-icon" />
+      <Text className="text-xs font-t3-medium tabular-nums text-foreground">
+        {credits.availableCount}
+      </Text>
+    </View>
+  );
+}
+
 /** Everything one account reports: identity, every window with pace, credits and subscription. */
 function AccountCard({
   account,
@@ -344,6 +397,8 @@ function AccountCard({
           now={now}
           dense
         />
+      ) : account.limits.resetCredits ? (
+        <ResetCreditsReadOnly credits={account.limits.resetCredits} now={now} />
       ) : null}
 
       {footer.length > 0 ? (
@@ -419,6 +474,7 @@ function MatrixRow({
             </Text>
             <View className="flex-row flex-wrap items-center gap-1.5">
               <ExpiryPill account={account} now={now} />
+              <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
               {!errored && nextReset ? (
                 <Text className="text-xs tabular-nums text-foreground-tertiary">
                   {gt("Next reset in {duration}", { duration: nextReset })}

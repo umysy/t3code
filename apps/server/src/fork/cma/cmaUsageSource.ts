@@ -36,6 +36,7 @@ const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAc
       ...(window.resetsAt ? { resetsAt: window.resetsAt } : {}),
       ...(window.windowMinutes === undefined ? {} : { windowDurationMins: window.windowMinutes }),
     })),
+    ...(account.resetCredits ? { resetCredits: account.resetCredits } : {}),
     ...(account.error
       ? {
           unavailable: {

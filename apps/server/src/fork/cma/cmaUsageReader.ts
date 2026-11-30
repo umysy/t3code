@@ -29,6 +29,11 @@ export interface CmaUsageSubscription {
   readonly willRenew?: boolean;
 }
 
+export interface CmaResetCredits {
+  readonly availableCount: number;
+  readonly nextExpiresAt?: string;
+}
+
 export interface CmaUsageAccount {
   readonly id: string;
   readonly email?: string;
@@ -37,6 +42,7 @@ export interface CmaUsageAccount {
   readonly current?: boolean;
   readonly error?: string;
   readonly subscription?: CmaUsageSubscription;
+  readonly resetCredits?: CmaResetCredits;
   readonly quota: {
     readonly checkedAt: string;
     readonly windows: ReadonlyArray<CmaUsageWindow>;
@@ -45,10 +51,10 @@ export interface CmaUsageAccount {
 
 export type CmaProbeFailureKind = "notInstalled" | "commandFailed" | "timedOut" | "invalidJson";
 
-export type CmaCommand = "status" | "limits" | "subscription";
+export type CmaCommand = "status" | "limits" | "resets" | "subscription";
 
 export class CmaProbeFailure extends Schema.TaggedError<CmaProbeFailure>()("CmaProbeFailure", {
-  command: Schema.Literals(["status", "limits", "subscription"]),
+  command: Schema.Literals(["status", "limits", "resets", "subscription"]),
   kind: Schema.Literals(["notInstalled", "commandFailed", "timedOut", "invalidJson"]),
 }) {
   override get message(): string {
@@ -266,14 +272,97 @@ const matchByIdentity = (
     .map((candidate) => map.get(candidate))
     .find((candidate): candidate is JsonRecord => candidate !== undefined);
 
+interface ParsedCmaResetAccount {
+  readonly index: number;
+  readonly email?: string;
+  readonly availableCount: number;
+  readonly nextExpiresAt?: string;
+}
+
+const stripTerminalControl = (raw: string): string =>
+  raw.replaceAll("\u0000", "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+
+const parseCmaResetsList = (raw: string): ReadonlyArray<ParsedCmaResetAccount> => {
+  const lines = stripTerminalControl(raw).split(/\r?\n/);
+  const accounts: Array<{
+    index: number;
+    email?: string;
+    availableCount: number;
+    earliestExpiryMs?: number;
+  }> = [];
+  let current: (typeof accounts)[number] | undefined;
+
+  for (const line of lines) {
+    const accountMatch = line.match(
+      /^\s*Account\s+(\d+)\s*\(([^)]+)\)\s*:\s*(\d+)\s+reset\s+credits?/i,
+    );
+    if (accountMatch) {
+      const accountNumber = Number(accountMatch[1]);
+      const rawIdentity = accountMatch[2]?.trim() ?? "";
+      const availableCount = Number(accountMatch[3]);
+      if (
+        Number.isInteger(accountNumber) &&
+        accountNumber >= 1 &&
+        Number.isInteger(availableCount) &&
+        availableCount >= 0
+      ) {
+        const emailMatch = rawIdentity.match(/([^\s,()]+@[^\s,()]+)/);
+        const email = emailMatch?.[1] && !emailMatch[1].includes("***") ? emailMatch[1] : undefined;
+        current = {
+          index: accountNumber - 1,
+          ...(email ? { email } : {}),
+          availableCount,
+        };
+        accounts.push(current);
+      } else {
+        current = undefined;
+      }
+      continue;
+    }
+
+    if (!current) continue;
+    const expiryMatch = line.match(/\bexpires\s+([^()]+?)(?:\s*\(|$)/i);
+    if (expiryMatch?.[1]) {
+      const millis = Date.parse(expiryMatch[1].trim());
+      if (
+        Number.isFinite(millis) &&
+        (current.earliestExpiryMs === undefined || millis < current.earliestExpiryMs)
+      ) {
+        current.earliestExpiryMs = millis;
+      }
+    }
+  }
+
+  return accounts.map((entry) => {
+    const nextExpiresAt = isoFromMillis(entry.earliestExpiryMs);
+    return {
+      index: entry.index,
+      ...(entry.email ? { email: entry.email } : {}),
+      availableCount: entry.availableCount,
+      ...(nextExpiresAt ? { nextExpiresAt } : {}),
+    };
+  });
+};
+
 const normalizeAccounts = (
   status: ReadonlyArray<JsonRecord>,
   subscriptions: ReadonlyArray<JsonRecord>,
   observedAt: string,
   limits: ReadonlyArray<JsonRecord> = [],
+  resets: ReadonlyArray<ParsedCmaResetAccount> = [],
 ): ReadonlyArray<CmaUsageAccount> => {
   const subscriptionByCandidate = indexByCandidate(subscriptions);
   const limitsByCandidate = indexByCandidate(limits);
+  const resetsByEmail = new Map<string, ParsedCmaResetAccount>();
+  const resetsByIndex = new Map<number, ParsedCmaResetAccount>();
+  for (const entry of resets) {
+    if (entry.email && !resetsByEmail.has(entry.email.toLowerCase())) {
+      resetsByEmail.set(entry.email.toLowerCase(), entry);
+    }
+    if (!resetsByIndex.has(entry.index)) {
+      resetsByIndex.set(entry.index, entry);
+    }
+  }
 
   return status.map((record, index) => {
     const nestedSubscription = isRecord(record.subscription) ? record.subscription : undefined;
@@ -311,6 +400,19 @@ const normalizeAccounts = (
       optionalString(nestedSubscription ?? {}, "planType");
 
     const email = optionalString(record, "email") ?? labelEmail(record);
+    const accountIndex = optionalNumber(record, "index") ?? index;
+    const parsedReset =
+      (email ? resetsByEmail.get(email.toLowerCase()) : undefined) ??
+      resetsByIndex.get(accountIndex);
+    const statusResetCreditsAvailable = optionalNumber(record, "resetCreditsAvailable");
+    const resetCredits: CmaResetCredits | undefined = parsedReset
+      ? {
+          availableCount: parsedReset.availableCount,
+          ...(parsedReset.nextExpiresAt ? { nextExpiresAt: parsedReset.nextExpiresAt } : {}),
+        }
+      : statusResetCreditsAvailable !== undefined && statusResetCreditsAvailable >= 0
+        ? { availableCount: Math.floor(statusResetCreditsAvailable) }
+        : undefined;
     const current = optionalBoolean(record, "current");
     const error =
       optionalString(limitsRecord ?? {}, "error") ??
@@ -324,6 +426,7 @@ const normalizeAccounts = (
       ...(current !== undefined ? { current } : {}),
       ...(error ? { error } : {}),
       ...(subscriptionData ? { subscription: subscriptionData } : {}),
+      ...(resetCredits ? { resetCredits } : {}),
       quota: {
         checkedAt,
         windows,
@@ -337,12 +440,14 @@ export const normalizeCmaUsage = (
   subscriptions: unknown,
   observedAt: string,
   limits?: unknown,
+  resetsText?: string,
 ): ReadonlyArray<CmaUsageAccount> =>
   normalizeAccounts(
     accountList(status, "status"),
     accountList(subscriptions, "subscription"),
     observedAt,
     limits === undefined ? [] : accountList(limits, "limits"),
+    resetsText === undefined ? [] : parseCmaResetsList(resetsText),
   );
 
 export const decodeCmaJson = (raw: string): unknown => {
@@ -433,6 +538,23 @@ const make = Effect.gen(function* () {
       : yield* decodeJson(result.stderr, command);
   });
 
+  const runText = Effect.fn("CmaUsageReader.runText")(function* (
+    command: CmaCommand,
+    args: ReadonlyArray<string>,
+    timeout: "15 seconds" | "30 seconds" = "15 seconds",
+  ) {
+    const result = yield* processRunner
+      .run({
+        command: cmaInvocation.command,
+        args: [...cmaInvocation.prefix, command, ...args],
+        timeout,
+      })
+      .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
+    if (result.timedOut) return yield* new CmaProbeFailure({ command, kind: "timedOut" });
+    if (result.code !== 0) return yield* new CmaProbeFailure({ command, kind: "commandFailed" });
+    return result.stdout.trim().length > 0 ? result.stdout : result.stderr;
+  });
+
   const read = Effect.gen(function* () {
     const observedAt = DateTime.formatIso(yield* DateTime.now);
     const statusValue = yield* runJson("status");
@@ -454,6 +576,10 @@ const make = Effect.gen(function* () {
                 : new CmaProbeFailure({ command: "limits", kind: "invalidJson" }),
           }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
         : [];
+    const resetsResult = yield* runText("resets", ["list", "--refresh"], "30 seconds").pipe(
+      Effect.result,
+    );
+    const resets = resetsResult._tag === "Success" ? parseCmaResetsList(resetsResult.success) : [];
     const subscriptionResult = yield* runJson("subscription").pipe(Effect.result);
     const subscriptions =
       subscriptionResult._tag === "Success"
@@ -465,7 +591,7 @@ const make = Effect.gen(function* () {
                 : new CmaProbeFailure({ command: "subscription", kind: "invalidJson" }),
           }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
         : [];
-    return normalizeAccounts(status, subscriptions, observedAt, limits);
+    return normalizeAccounts(status, subscriptions, observedAt, limits, resets);
   });
 
   return { read } satisfies CmaUsageReader["Service"];

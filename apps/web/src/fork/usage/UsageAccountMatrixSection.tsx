@@ -1,4 +1,8 @@
-import type { ServerProviderUsageWindow } from "@t3tools/contracts";
+import type {
+  ProviderInstanceId,
+  ServerProviderResetCredits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts";
 import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
 import {
   type AccountSortMode,
@@ -20,10 +24,10 @@ import {
   paceRemainingPercent,
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { AlertTriangleIcon, ChevronDownIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, TicketIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -295,6 +299,48 @@ function ErrorNotice({
   );
 }
 
+const READ_ONLY_RESET_INPUT = { instanceId: "" as ProviderInstanceId };
+
+function ResetCreditsReadOnly({
+  credits,
+  now,
+}: {
+  readonly credits: ServerProviderResetCredits;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  if (credits.availableCount <= 0) return null;
+  const choices = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m);
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {choices.map((choice) => (
+        <div key={choice.key} className="flex items-center gap-1.5 tabular-nums">
+          <TicketIcon className="size-3.5 shrink-0" aria-hidden />
+          <span>{choice.summary}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ResetCreditsBadge({
+  credits,
+  now,
+}: {
+  readonly credits: ServerProviderResetCredits | undefined;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  if (!credits || credits.availableCount <= 0) return null;
+  const summary = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m)[0]?.summary;
+  return (
+    <Badge size="sm" variant="info" title={summary} aria-label={summary}>
+      <TicketIcon className="size-3 shrink-0" aria-hidden />
+      <span className="tabular-nums">{credits.availableCount}</span>
+    </Badge>
+  );
+}
+
 /** Everything one account reports: identity, every window with pace, credits and subscription. */
 function AccountAuditCard({
   account,
@@ -400,6 +446,8 @@ function AccountAuditCard({
           credits={account.limits.resetCredits}
           now={now}
         />
+      ) : account.limits.resetCredits ? (
+        <ResetCreditsReadOnly credits={account.limits.resetCredits} now={now} />
       ) : null}
 
       <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-2xs text-muted-foreground">
@@ -514,6 +562,7 @@ function MatrixRow({
             </Badge>
           ) : null}
           <ExpiryPill account={account} now={now} />
+          <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
         </span>
         {errored ? (
           <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">

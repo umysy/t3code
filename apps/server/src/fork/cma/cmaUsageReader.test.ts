@@ -22,6 +22,7 @@ const readerWith = (
   status: string,
   subscription = JSON.stringify({ accounts: [] }),
   limits: ProcessRunner.ProcessRunOutput | string = JSON.stringify({ accounts: [] }),
+  resets: ProcessRunner.ProcessRunOutput | string = "",
 ) =>
   CmaUsageReader.layer.pipe(
     Layer.provide(
@@ -29,6 +30,9 @@ const readerWith = (
         run: (input: ProcessRunner.ProcessRunInput) => {
           if (input.args.includes("limits")) {
             return Effect.succeed(typeof limits === "string" ? output(limits) : limits);
+          }
+          if (input.args.includes("resets")) {
+            return Effect.succeed(typeof resets === "string" ? output(resets) : resets);
           }
           if (input.args.includes("subscription")) {
             return Effect.succeed(output(subscription));
@@ -416,6 +420,49 @@ describe("CMA usage reader", () => {
           }),
           JSON.stringify({ accounts: [] }),
           output("", 1, "unknown command: limits"),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("reads reset credits from resets list --refresh and falls back to status count", () =>
+    Effect.gen(function* () {
+      const reader = yield* CmaUsageReader.CmaUsageReader;
+      const accounts = yield* reader.read;
+      expect(accounts[0]?.resetCredits).toEqual({
+        availableCount: 2,
+        nextExpiresAt: "2026-12-13T05:28:43.000Z",
+      });
+      expect(accounts[1]?.resetCredits).toEqual({
+        availableCount: 1,
+      });
+    }).pipe(
+      Effect.provide(
+        readerWith(
+          JSON.stringify({
+            accounts: [
+              {
+                index: 0,
+                label: "Account 1 (Token account [id:89bbe3], person@example.com, id:89bbe3)",
+                resetCreditsAvailable: 1,
+                quota: { updatedAt: 1_700_000_000_000 },
+              },
+              {
+                index: 1,
+                id: "acct-b",
+                resetCreditsAvailable: 1,
+                quota: { updatedAt: 1_700_000_000_000 },
+              },
+            ],
+          }),
+          JSON.stringify({ accounts: [] }),
+          JSON.stringify({ accounts: [] }),
+          [
+            "Refreshing reset-credit availability...",
+            "Account 1 (person@example.com): 2 reset credits (checked 0s ago)",
+            "   - credit #1: expires 2026-12-26T14:01:04.000Z (Full reset (Weekly + 5 hr))",
+            "   - credit #2: expires 2026-12-13T05:28:43.000Z (Full reset (Weekly + 5 hr))",
+          ].join("\n"),
         ),
       ),
     ),
