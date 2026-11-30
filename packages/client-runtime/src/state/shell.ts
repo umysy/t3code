@@ -111,6 +111,7 @@ interface ShellSubscription {
   readonly session: RpcSession;
   /** What a snapshot from this subscription descends from; null when the server did not say. */
   readonly identity: ShellOriginIdentity | null;
+  readonly diagnosticStartedAt: number | undefined;
 }
 
 function shellIdentity(
@@ -186,7 +187,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
-  const cacheStartedAt = performance.now();
+  const cacheStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
   const cached = yield* cache.loadShell(environmentId).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not load cached environment shell.").pipe(
@@ -198,13 +199,15 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       ),
     ),
   );
-  logClientSyncDiagnostic("cache.load", {
-    environmentId,
-    durationMs: Math.round(performance.now() - cacheStartedAt),
-    found: Option.isSome(cached),
-    projectCount: Option.isSome(cached) ? cached.value.projects.length : 0,
-    threadCount: Option.isSome(cached) ? cached.value.threads.length : 0,
-  });
+  if (cacheStartedAt !== undefined) {
+    logClientSyncDiagnostic("cache.load", {
+      environmentId,
+      durationMs: Math.round(performance.now() - cacheStartedAt),
+      found: Option.isSome(cached),
+      projectCount: Option.isSome(cached) ? cached.value.projects.length : 0,
+      threadCount: Option.isSome(cached) ? cached.value.threads.length : 0,
+    });
+  }
   const cachedOrigin = Option.isSome(cached) ? cached.value.origin : undefined;
   const cachedSnapshot = Option.map(cached, ({ origin: _origin, ...rows }) =>
     withoutDeferredPullRequests(rows),
@@ -378,12 +381,6 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       // Snapshots can reset the cursor; completion markers change the sync status.
       flushDeltas();
       if (item.kind === "synchronized") {
-        if (isClientSyncDebugEnabled() && Option.isSome(next.snapshot)) {
-          logClientSyncDiagnostic("shell.synchronized", {
-            environmentId: supervisor.target.environmentId,
-            sequence: item.sequence ?? next.snapshot.value.snapshotSequence,
-          });
-        }
         if (Option.isSome(next.snapshot)) {
           const snapshot = next.snapshot.value;
           const sequence = item.sequence;
@@ -400,6 +397,14 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             // A cache resume that caught up is as current as a snapshot for generation readers.
             generation: next.generation === 0 ? ++lastShellGeneration : next.generation,
           };
+          if (waiting && isClientSyncDebugEnabled()) {
+            const start = (yield* Ref.get(activeSubscription))?.diagnosticStartedAt;
+            logClientSyncDiagnostic("shell.synchronized", {
+              environmentId,
+              sequence: advances ? sequence : snapshot.snapshotSequence,
+              ...(start === undefined ? {} : { elapsedMs: performance.now() - start }),
+            });
+          }
         }
         waiting = false;
         continue;
@@ -675,6 +680,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     subscribeDynamicWithSession(
       ORCHESTRATION_V2_WS_METHODS.subscribeShell,
       Effect.fn("EnvironmentShellState.makeSubscribeInput")(function* (session) {
+        const diagnosticStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
         const identity = yield* session.initialConfig.pipe(
           Effect.map((config) => shellIdentity(config.environment, config)),
           Effect.orElseSucceed(() => null),
@@ -683,20 +689,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           omitIdleSubagents: false,
           omitOlderSettled: false,
         };
-        const debugSync = isClientSyncDebugEnabled();
-        const subscribeStartedAt = debugSync ? performance.now() : 0;
+        const configReadyAt = diagnosticStartedAt === undefined ? undefined : performance.now();
         const early = yield* useEarlyLoad(
           Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared)),
           true,
         );
         const earlyExit = early === null ? null : yield* awaitEarlyLoad(early, identity);
-        if (debugSync && identity !== null) {
-          logClientSyncDiagnostic("shell.subscribe.early", {
-            environmentId: identity.environmentId,
-            result: earlyExit === null ? "none" : Exit.isSuccess(earlyExit) ? "success" : "failure",
-            elapsedMs: performance.now() - subscribeStartedAt,
-          });
-        }
         // Rows the descriptor's flags or build loaded are not kept when the live config differs:
         // their origin then cannot resume, so the load below replaces them.
         let loaded =
@@ -707,7 +705,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           sameShellIdentity(early.identity, identity)
             ? earlyExit.value
             : null;
-        yield* Ref.set(activeSubscription, { session, identity });
+        const earlyOutcome = loaded?.kind ?? (early === null ? "not-started" : "unavailable");
+        yield* Ref.set(activeSubscription, { session, identity, diagnosticStartedAt });
         yield* Ref.set(awaitingCompletion, true);
         yield* setSynchronizing;
 
@@ -735,13 +734,6 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             ),
           );
           loaded = yield* loadOverHttp(prepared, identity);
-          if (debugSync && identity !== null) {
-            logClientSyncDiagnostic("shell.subscribe.http", {
-              environmentId: identity.environmentId,
-              result: loaded.kind,
-              elapsedMs: performance.now() - subscribeStartedAt,
-            });
-          }
         }
 
         const current = yield* SubscriptionRef.get(state);
@@ -749,21 +741,26 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
         };
-        if (debugSync && identity !== null) {
+        const afterSequence =
+          Option.isSome(current.snapshot) && (resumingHeldRows || loaded?.kind === "snapshot")
+            ? current.snapshot.value.snapshotSequence
+            : undefined;
+        if (diagnosticStartedAt !== undefined && configReadyAt !== undefined) {
           logClientSyncDiagnostic("shell.subscribe.cursor", {
-            environmentId: identity.environmentId,
-            mode: resumingHeldRows ? "resume" : loaded?.kind === "snapshot" ? "snapshot" : "empty",
-            afterSequence: Option.isSome(current.snapshot)
-              ? current.snapshot.value.snapshotSequence
-              : null,
-            elapsedMs: performance.now() - subscribeStartedAt,
+            environmentId,
+            mode: afterSequence === undefined ? "snapshot" : "resume",
+            ...(afterSequence === undefined ? {} : { afterSequence }),
+            earlyOutcome,
+            httpOutcome: loaded?.kind ?? "not-needed",
+            configMs: configReadyAt - diagnosticStartedAt,
+            elapsedMs: performance.now() - diagnosticStartedAt,
           });
         }
-        if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
+        if (afterSequence === undefined) {
           return { ...omission, requestCompletionMarker: true as const };
         }
         return {
-          afterSequence: current.snapshot.value.snapshotSequence,
+          afterSequence,
           // Only rows the client already held may be refused; a cursor from the snapshot just
           // loaded falls back to the socket snapshot, so a refusal cannot loop.
           ...(resumingHeldRows ? { httpSnapshotFallback: true as const } : {}),
