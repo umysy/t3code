@@ -709,16 +709,22 @@ describe("environment shell synchronization", () => {
       );
       yield* SubscriptionRef.set(supervisorState, { ...AVAILABLE_CONNECTION_STATE, desired: true });
       yield* Queue.offer(events, { kind: "snapshot", snapshot: LIVE_SHELL_SNAPSHOT });
-      yield* SubscriptionRef.changes(saved).pipe(
-        Stream.filter((values) => values.length === 1),
+      yield* SubscriptionRef.changes(shellState).pipe(
+        Stream.filter((state) => Option.isSome(state.snapshot)),
         Stream.runHead,
       );
+      yield* TestClock.adjust("500 millis");
+      expect(yield* SubscriptionRef.get(saved)).toEqual([LIVE_SHELL_SNAPSHOT]);
+
       yield* Queue.offer(events, { kind: "synchronized", sequence: 2 });
-      yield* SubscriptionRef.changes(saved).pipe(
-        Stream.filter((values) => values.at(-1)?.snapshotSequence === 2),
+      yield* SubscriptionRef.changes(shellState).pipe(
+        Stream.filter((state) => state.status === "live"),
         Stream.runHead,
       );
-      expect((yield* SubscriptionRef.get(saved)).at(-1)?.snapshotSequence).toBe(2);
+      yield* TestClock.adjust("10 seconds");
+      expect(
+        (yield* SubscriptionRef.get(saved)).map((snapshot) => snapshot.snapshotSequence),
+      ).toEqual([1, 2]);
     }),
   );
 

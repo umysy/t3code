@@ -177,7 +177,7 @@ interface LiveShell {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   // Read together with the rows, so a save never pairs them with another snapshot's origin.
   readonly origin: Persistence.ShellCacheOrigin | undefined;
-  readonly confirmedSequence?: number;
+  readonly confirmedSequence: number | undefined;
 }
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
@@ -378,28 +378,24 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       // Snapshots can reset the cursor; completion markers change the sync status.
       flushDeltas();
       if (item.kind === "synchronized") {
-        waiting = false;
         if (Option.isSome(next.snapshot)) {
           const snapshot = next.snapshot.value;
           const sequence = item.sequence;
-          if (sequence !== undefined && sequence > snapshot.snapshotSequence) {
-            confirmedSequence = Math.max(confirmedSequence ?? 0, sequence);
-          }
-          const advancedSnapshot =
-            sequence !== undefined &&
-            next.status === "synchronizing" &&
-            sequence > snapshot.snapshotSequence
-              ? { ...snapshot, snapshotSequence: sequence }
-              : snapshot;
+          const advances =
+            waiting && sequence !== undefined && sequence > snapshot.snapshotSequence;
+          if (advances) confirmedSequence = sequence;
           next = {
             ...next,
-            snapshot: Option.some(advancedSnapshot),
+            snapshot: Option.some(
+              advances ? { ...snapshot, snapshotSequence: sequence } : snapshot,
+            ),
             status: "live",
             error: Option.none(),
             // A cache resume that caught up is as current as a snapshot for generation readers.
             generation: next.generation === 0 ? ++lastShellGeneration : next.generation,
           };
         }
+        waiting = false;
         continue;
       }
       const authoritative = item.resolvedRepositoryIdentityRoots === undefined;
@@ -410,7 +406,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ? undefined
           : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots },
       );
-      if (authoritative) receivedAuthoritativeSnapshot = true;
+      if (authoritative) {
+        receivedAuthoritativeSnapshot = true;
+        confirmedSequence = undefined;
+      }
       next = {
         snapshot: Option.some(nextSnapshot),
         status:
@@ -442,16 +441,18 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     }
     if (Option.isSome(next.snapshot)) {
       const previousLive = yield* Ref.get(latestLive);
+      const previousConfirmation =
+        receivedAuthoritativeSnapshot || Option.isNone(previousLive)
+          ? undefined
+          : previousLive.value.confirmedSequence;
       yield* Ref.set(
         latestLive,
         Option.some({
           snapshot: next.snapshot.value,
           origin: nextOrigin,
-          confirmedSequence:
-            Math.max(
-              confirmedSequence ?? 0,
-              Option.isSome(previousLive) ? (previousLive.value.confirmedSequence ?? 0) : 0,
-            ) || undefined,
+          confirmedSequence: snapshotRequired
+            ? undefined
+            : (confirmedSequence ?? previousConfirmation),
         }),
       );
     }
@@ -531,7 +532,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       const live = yield* Ref.get(latestLive);
       if (Option.isNone(live)) return;
       const latest = Option.isSome(filled) ? filled.value : live.value.snapshot;
-      yield* Ref.set(latestLive, Option.some({ snapshot: latest, origin: live.value.origin }));
+      yield* Ref.set(latestLive, Option.some({ ...live.value, snapshot: latest }));
       yield* Queue.offer(persistence, latest);
     },
     (effect) => snapshotWriteLock.withPermit(effect),
