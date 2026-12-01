@@ -86,4 +86,27 @@ describe("UsageAccountMatrixSection", () => {
     await screen.getByRole("button", { name: "Retry" }).click();
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  it("reveals and hides all account emails together across header, rows, and expanded card", async () => {
+    window.localStorage.removeItem("t3code:fork:usage-email-revealed:v1");
+    const accounts = cmaAccounts();
+    const work = accounts.find((account) => account.email === "work@example.com");
+    await using screen = await render(
+      <UsageAccountMatrixSection
+        accounts={accounts}
+        now={Date.parse(checkedAt)}
+        initialExpandedAccountKey={work?.key}
+      />,
+    );
+
+    await expect.element(screen.getByText("work@example.com")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("broken@example.com")).not.toBeInTheDocument();
+
+    // Clicking any toggle button (header eye or blurred email) reveals every email consistently.
+    await screen.getByRole("button", { name: "Toggle account email visibility" }).first().click();
+
+    await expect.element(screen.getByText("work@example.com").first()).toBeVisible();
+    await expect.element(screen.getByText("broken@example.com")).toBeVisible();
+    expect(window.localStorage.getItem("t3code:fork:usage-email-revealed:v1")).toBe("true");
+  });
 });

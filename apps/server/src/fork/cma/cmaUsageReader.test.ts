@@ -124,14 +124,24 @@ describe("CMA usage reader", () => {
     });
   });
 
-  it("falls back when CMA reports a zero length window", () => {
+  it("drops zero-length quota windows and keeps weekly-only primary windows", () => {
     const accounts = CmaUsageReader.normalizeCmaUsage(
-      { accounts: [{ id: "acct-a", quota: { secondary: { usedPercent: 10, windowMinutes: 0 } } }] },
+      {
+        accounts: [
+          {
+            id: "acct-a",
+            quota: {
+              primary: { usedPercent: 100, windowMinutes: 10_080 },
+              secondary: { usedPercent: 0, windowMinutes: 0 },
+            },
+          },
+        ],
+      },
       { accounts: [] },
       "2023-11-14T22:13:20.000Z",
     );
     expect(accounts[0]?.quota.windows).toEqual([
-      { id: "secondary", label: "7-day", usedPercent: 10, windowMinutes: 0 },
+      { id: "primary", label: "7-day", usedPercent: 100, windowMinutes: 10_080 },
     ]);
   });
 

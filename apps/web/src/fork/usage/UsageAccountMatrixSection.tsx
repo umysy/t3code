@@ -27,7 +27,7 @@ import {
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { AlertTriangleIcon, ChevronDownIcon, TicketIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, TicketIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -36,10 +36,7 @@ import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
 import { providerClients } from "../../components/settings/providerDriverMeta";
-import {
-  RedactedSensitiveText,
-  redactedPlaceholder,
-} from "../../components/settings/RedactedSensitiveText";
+import { redactedPlaceholder } from "../../components/settings/RedactedSensitiveText";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -58,6 +55,7 @@ import {
 } from "../cma/CmaUsage.logic";
 
 const SORT_STORAGE_KEY = "t3code:fork:usage-account-sort:v1";
+const EMAIL_REVEAL_STORAGE_KEY = "t3code:fork:usage-email-revealed:v1";
 const SORT_MODES = ["idlest", "soonestReset", "soonestExpiry", "fixed"] as const;
 const SortPreferencesSchema = Schema.Record(Schema.String, Schema.Literals(SORT_MODES));
 const NO_SORT_PREFERENCES: Readonly<Record<string, AccountSortMode>> = {};
@@ -129,21 +127,31 @@ function AccountAvatar({ account }: { readonly account: LimitAccount }) {
 
 function AccountName({
   account,
+  revealed,
+  onToggleReveal,
   className,
 }: {
   readonly account: LimitAccount;
+  readonly revealed: boolean;
+  readonly onToggleReveal: () => void;
   readonly className?: string;
 }) {
   const gt = useGT();
   if (account.email) {
     return (
-      <RedactedSensitiveText
-        value={account.email}
-        ariaLabel={gt("Toggle account email visibility")}
-        revealTooltip={gt("Click to reveal email")}
-        hideTooltip={gt("Click to hide email")}
-        className={cn("truncate text-sm font-medium text-foreground", className)}
-      />
+      <button
+        type="button"
+        aria-label={gt("Toggle account email visibility")}
+        aria-pressed={revealed}
+        onClick={onToggleReveal}
+        className={cn(
+          "cursor-pointer truncate rounded-sm text-start text-sm font-medium text-foreground transition hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
+          !revealed && "font-mono text-muted-foreground blur-xs select-none",
+          className,
+        )}
+      >
+        {revealed ? account.email : redactedPlaceholder(account.email)}
+      </button>
     );
   }
   return (
@@ -153,15 +161,26 @@ function AccountName({
   );
 }
 
-/** Rows are one toggle button, so the email stays redacted there instead of nesting a button. */
-function RowAccountName({ account }: { readonly account: LimitAccount }) {
-  return account.email ? (
+/** Rows are one toggle button, so the email follows the shared reveal toggle instead of nesting a button. */
+function RowAccountName({
+  account,
+  revealed,
+}: {
+  readonly account: LimitAccount;
+  readonly revealed: boolean;
+}) {
+  if (!account.email) {
+    return (
+      <span className="truncate text-xs font-medium text-foreground">
+        {account.displayName ?? account.sourceLabel ?? providerLabel(account)}
+      </span>
+    );
+  }
+  return revealed ? (
+    <span className="truncate text-xs font-medium text-foreground">{account.email}</span>
+  ) : (
     <span className="truncate font-mono text-xs text-muted-foreground blur-xs select-none">
       {redactedPlaceholder(account.email)}
-    </span>
-  ) : (
-    <span className="truncate text-xs font-medium text-foreground">
-      {account.displayName ?? account.sourceLabel ?? providerLabel(account)}
     </span>
   );
 }
@@ -344,12 +363,16 @@ function ResetCreditsBadge({
 function AccountAuditCard({
   account,
   now,
+  emailsRevealed,
+  onToggleEmailsRevealed,
   onRetry,
   refreshing,
   embedded = false,
 }: {
   readonly account: LimitAccount;
   readonly now: number;
+  readonly emailsRevealed: boolean;
+  readonly onToggleEmailsRevealed: () => void;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
   readonly embedded?: boolean;
@@ -384,7 +407,12 @@ function AccountAuditCard({
     >
       <header className="flex flex-wrap items-center gap-2">
         <AccountAvatar account={account} />
-        <AccountName account={account} className="min-w-0" />
+        <AccountName
+          account={account}
+          revealed={emailsRevealed}
+          onToggleReveal={onToggleEmailsRevealed}
+          className="min-w-0"
+        />
         {plan ? (
           <Badge size="sm" variant="secondary">
             {plan}
@@ -503,6 +531,7 @@ const MATRIX_COLUMNS =
 function MatrixRow({
   account,
   now,
+  emailsRevealed,
   expanded,
   idlest,
   onToggle,
@@ -511,6 +540,7 @@ function MatrixRow({
 }: {
   readonly account: LimitAccount;
   readonly now: number;
+  readonly emailsRevealed: boolean;
   readonly expanded: boolean;
   readonly idlest: boolean;
   readonly onToggle: () => void;
@@ -555,7 +585,7 @@ function MatrixRow({
       >
         <span className="flex min-w-0 items-center gap-2">
           <AccountAvatar account={account} />
-          <RowAccountName account={account} />
+          <RowAccountName account={account} revealed={emailsRevealed} />
           {plan ? (
             <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
               {plan}
@@ -632,7 +662,15 @@ function SortSelect({
   );
 }
 
-function IdlestSummary({ account }: { readonly account: LimitAccount }) {
+function IdlestSummary({
+  account,
+  emailsRevealed,
+  onToggleEmailsRevealed,
+}: {
+  readonly account: LimitAccount;
+  readonly emailsRevealed: boolean;
+  readonly onToggleEmailsRevealed: () => void;
+}) {
   const gt = useGT();
   const session = getSessionWindow(account);
   const weekly = getWeeklyWindow(account);
@@ -640,7 +678,12 @@ function IdlestSummary({ account }: { readonly account: LimitAccount }) {
   return (
     <Badge size="sm" variant="success" className="max-w-full">
       <span>{gt("Most available:")}</span>
-      <AccountName account={account} className="min-w-0 text-xs text-success-foreground" />
+      <AccountName
+        account={account}
+        revealed={emailsRevealed}
+        onToggleReveal={onToggleEmailsRevealed}
+        className="min-w-0 text-xs text-success-foreground"
+      />
       {window ? (
         <span className="tabular-nums">
           {session
@@ -671,6 +714,8 @@ function GroupHeading({ group }: { readonly group: ProviderAccountGroup }) {
 function MatrixGroup({
   group,
   now,
+  emailsRevealed,
+  onToggleEmailsRevealed,
   sortMode,
   onSortModeChange,
   initialExpandedAccountKey,
@@ -679,6 +724,8 @@ function MatrixGroup({
 }: {
   readonly group: ProviderAccountGroup;
   readonly now: number;
+  readonly emailsRevealed: boolean;
+  readonly onToggleEmailsRevealed: () => void;
   readonly sortMode: AccountSortMode;
   readonly onSortModeChange: (mode: AccountSortMode) => void;
   readonly initialExpandedAccountKey: string | undefined;
@@ -733,9 +780,32 @@ function MatrixGroup({
               count: group.accounts.length,
             })}
           </Badge>
-          {group.idlestAccount ? <IdlestSummary account={group.idlestAccount} /> : null}
+          {group.idlestAccount ? (
+            <IdlestSummary
+              account={group.idlestAccount}
+              emailsRevealed={emailsRevealed}
+              onToggleEmailsRevealed={onToggleEmailsRevealed}
+            />
+          ) : null}
         </div>
-        <SortSelect value={sortMode} onChange={onSortModeChange} />
+        <div className="flex items-center gap-1.5">
+          {group.accounts.some((account) => Boolean(account.email)) ? (
+            <Button
+              size="icon-xs"
+              variant="outline"
+              aria-label={gt("Toggle account email visibility")}
+              aria-pressed={emailsRevealed}
+              onClick={onToggleEmailsRevealed}
+            >
+              {emailsRevealed ? (
+                <EyeOffIcon className="size-3.5" aria-hidden />
+              ) : (
+                <EyeIcon className="size-3.5" aria-hidden />
+              )}
+            </Button>
+          ) : null}
+          <SortSelect value={sortMode} onChange={onSortModeChange} />
+        </div>
       </div>
       <div className="flex flex-col gap-0.5 rounded-lg border border-border/60 p-1.5">
         {columnHeaders}
@@ -750,6 +820,7 @@ function MatrixGroup({
               <MatrixRow
                 account={account}
                 now={now}
+                emailsRevealed={emailsRevealed}
                 expanded={expanded}
                 idlest={group.idlestAccount?.key === account.key}
                 onToggle={() => setExpandedKey(expanded ? null : account.key)}
@@ -760,6 +831,8 @@ function MatrixGroup({
                 <AccountAuditCard
                   account={account}
                   now={now}
+                  emailsRevealed={emailsRevealed}
+                  onToggleEmailsRevealed={onToggleEmailsRevealed}
                   onRetry={onRetry}
                   refreshing={refreshing}
                   embedded
@@ -776,11 +849,15 @@ function MatrixGroup({
 function SingleAccountGroup({
   group,
   now,
+  emailsRevealed,
+  onToggleEmailsRevealed,
   onRetry,
   refreshing,
 }: {
   readonly group: ProviderAccountGroup;
   readonly now: number;
+  readonly emailsRevealed: boolean;
+  readonly onToggleEmailsRevealed: () => void;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
 }) {
@@ -789,7 +866,14 @@ function SingleAccountGroup({
   return (
     <section className="flex flex-col gap-3">
       <GroupHeading group={group} />
-      <AccountAuditCard account={account} now={now} onRetry={onRetry} refreshing={refreshing} />
+      <AccountAuditCard
+        account={account}
+        now={now}
+        emailsRevealed={emailsRevealed}
+        onToggleEmailsRevealed={onToggleEmailsRevealed}
+        onRetry={onRetry}
+        refreshing={refreshing}
+      />
     </section>
   );
 }
@@ -838,6 +922,12 @@ export function UsageAccountMatrixSection({
     NO_SORT_PREFERENCES,
     SortPreferencesSchema,
   );
+  const [emailsRevealed, setEmailsRevealed] = useLocalStorage(
+    EMAIL_REVEAL_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const toggleEmailsRevealed = () => setEmailsRevealed((previous) => !previous);
   const showCmaHint = useCmaRefreshHint(accounts, refreshing);
   const groups = groupAccountsByProvider(accounts, now);
   if (groups.length === 0) return null;
@@ -854,6 +944,8 @@ export function UsageAccountMatrixSection({
             key={group.driver}
             group={group}
             now={now}
+            emailsRevealed={emailsRevealed}
+            onToggleEmailsRevealed={toggleEmailsRevealed}
             onRetry={onRetry}
             refreshing={refreshing}
           />
@@ -862,6 +954,8 @@ export function UsageAccountMatrixSection({
             key={group.driver}
             group={group}
             now={now}
+            emailsRevealed={emailsRevealed}
+            onToggleEmailsRevealed={toggleEmailsRevealed}
             sortMode={sortPreferences[group.driver] ?? "idlest"}
             onSortModeChange={(mode) =>
               setSortPreferences((previous) => ({ ...previous, [group.driver]: mode }))
