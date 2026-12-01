@@ -71,6 +71,7 @@ export class ConnectionDriver extends Context.Service<
     readonly connect: (
       entry: ConnectionCatalogEntry,
       reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
+      diagnosticContext?: { readonly attempt: number; readonly generation: number },
     ) => Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope>;
     readonly preflight: (
       entry: ConnectionCatalogEntry,
@@ -231,6 +232,7 @@ export const make = Effect.gen(function* () {
   const connect = Effect.fn("ConnectionDriver.connect")(function* (
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
+    diagnosticContext?: { readonly attempt: number; readonly generation: number },
   ) {
     const target = entry.target;
     yield* Effect.annotateCurrentSpan({
@@ -253,6 +255,7 @@ export const make = Effect.gen(function* () {
                   durationMs: performance.now() - prepareStartedAt,
                   environmentId: target.environmentId,
                   succeeded: Exit.isSuccess(exit),
+                  ...diagnosticContext,
                 }),
           ),
         );
@@ -266,6 +269,7 @@ export const make = Effect.gen(function* () {
                   durationMs: performance.now() - socketStartedAt,
                   environmentId: target.environmentId,
                   succeeded: Exit.isSuccess(exit),
+                  ...diagnosticContext,
                 }),
           ),
         );
@@ -279,6 +283,7 @@ export const make = Effect.gen(function* () {
                   durationMs: performance.now() - readyStartedAt,
                   environmentId: target.environmentId,
                   succeeded: Exit.isSuccess(exit),
+                  ...diagnosticContext,
                 }),
           ),
         );

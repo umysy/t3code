@@ -923,6 +923,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptDedupedBodies?: boolean;
     readonly acceptCompactIds?: boolean;
   }) {
+    const debugSync = yield* LogLevel.isEnabled("Debug");
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
     // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
@@ -996,7 +997,16 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         ? Stream.make({ kind: "synchronized" as const })
         : Stream.empty;
 
-    const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
+    const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* (
+      replayStartedAt?: bigint,
+    ) {
+      if (debugSync && replayStartedAt !== undefined) {
+        yield* Effect.logDebug("sync.server.thread.ws", {
+          mode: "replay-fallback-to-snapshot",
+          durationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
+        });
+      }
+      const snapshotStartedAt = debugSync ? yield* Clock.monotonicTimeNanos : undefined;
       const useBoundedSnapshot = shouldUseBoundedThreadSnapshot(input);
       const snapshot = yield* (
         useBoundedSnapshot
@@ -1032,6 +1042,15 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
               projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
             };
           })();
+      if (snapshotStartedAt !== undefined) {
+        yield* Effect.logDebug("sync.server.thread.ws", {
+          mode: "snapshot",
+          durationMs: Number((yield* Clock.monotonicTimeNanos) - snapshotStartedAt) / 1e6,
+          bounded: useBoundedSnapshot,
+          snapshotSequence,
+          estimatedPayloadBytes: estimateJsonUtf8Bytes(snapshotItem),
+        });
+      }
       return rpcInitialItems([snapshotItem]).pipe(
         Stream.concat(completionMarker),
         Stream.concat(eventStreamFrom(snapshotSequence)),
@@ -1041,6 +1060,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
 
     // Subscribe before reading persisted events to retain concurrent publishes; clients dedupe overlap by sequence.
     if (input.afterSequence !== undefined) {
+      const replayStartedAt = debugSync ? yield* Clock.monotonicTimeNanos : undefined;
       const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
         Effect.mapError(
           (cause) =>
@@ -1066,7 +1086,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         input.afterSequence > highWater ||
         (input.afterSequence < highWater && input.afterSequence < prunedThrough)
       ) {
-        return yield* snapshotThenLive();
+        return yield* snapshotThenLive(replayStartedAt);
       }
       const stats = yield* applicationEvents
         .getAgentReplayStats({
@@ -1090,7 +1110,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
         !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
       ) {
-        return yield* snapshotThenLive();
+        return yield* snapshotThenLive(replayStartedAt);
       }
       if (stats.hasCreateEvent) {
         const shell = yield* threadManagement.getThreadShell(input.threadId).pipe(
@@ -1104,7 +1124,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
         // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
-        if (shell !== null) return yield* snapshotThenLive();
+        if (shell !== null) return yield* snapshotThenLive(replayStartedAt);
       }
       const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
       // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
@@ -1122,17 +1142,28 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             ),
           ))
       ) {
-        return yield* snapshotThenLive();
+        return yield* snapshotThenLive(replayStartedAt);
       }
       const replay = coalesceLiveUpdatedEvents(replayed);
+      const replayEncodedBytes = threadReplayEncodedBytes(replay);
+      if (replayStartedAt !== undefined) {
+        yield* Effect.logDebug("sync.server.thread.ws", {
+          mode: "replay",
+          durationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
+          afterSequence: input.afterSequence,
+          highWater,
+          replayed: replay.length,
+          replayEncodedBytes,
+        });
+      }
       const plan = decideThreadResume({
         afterSequence: input.afterSequence,
         highWater,
         replayEventCount: replay.length,
-        replayEncodedBytes: threadReplayEncodedBytes(replay),
+        replayEncodedBytes,
       });
       if (plan.mode === "snapshot") {
-        return yield* snapshotThenLive();
+        return yield* snapshotThenLive(replayStartedAt);
       }
       return rpcInitialItems(replay).pipe(
         Stream.concat(completionMarker),

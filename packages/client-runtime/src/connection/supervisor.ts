@@ -33,6 +33,7 @@ import * as RpcSession from "../rpc/session.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
+import { isClientSyncDebugEnabled, logClientSyncDiagnostic } from "../state/syncDiagnostics.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -514,11 +515,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lastFailure: ConnectionAttemptError | null,
     synchronizedRoutes: Ref.Ref<number>,
   ) {
-    return yield* driver.connect(yield* attemptEntry, (progress) =>
-      (progress.stage === "synchronizing"
-        ? Ref.update(synchronizedRoutes, (count) => count + 1)
-        : Effect.void
-      ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+    return yield* driver.connect(
+      yield* attemptEntry,
+      (progress) =>
+        (progress.stage === "synchronizing"
+          ? Ref.update(synchronizedRoutes, (count) => count + 1)
+          : Effect.void
+        ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+      { attempt, generation: nextGeneration },
     );
   });
 
@@ -1381,11 +1385,23 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     wakeups.changes.pipe(
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
       Stream.runForEach((reason) =>
-        // A long suspension can hide a network change the platform never reported.
-        (reason === "network-changed" || reason === "application-active-long"
-          ? forgetSilentRoutes
-          : Effect.void
-        ).pipe(Effect.andThen(signal({ _tag: "Wakeup", reason }))),
+        Effect.gen(function* () {
+          if (isClientSyncDebugEnabled()) {
+            const current = yield* SubscriptionRef.get(state);
+            yield* logClientSyncDiagnostic("connection.wakeup", {
+              environmentId: target.environmentId,
+              reason,
+              attempt: current.attempt,
+              generation: current.generation,
+              phase: current.phase,
+            });
+          }
+          // A long suspension can hide a network change the platform never reported.
+          yield* reason === "network-changed" || reason === "application-active-long"
+            ? forgetSilentRoutes
+            : Effect.void;
+          yield* signal({ _tag: "Wakeup", reason });
+        }),
       ),
     ),
   );

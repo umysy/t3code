@@ -363,6 +363,10 @@
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
     },
+    "./state/sync-diagnostics": {
+      "types": "./src/state/syncDiagnostics.ts",
+      "default": "./src/state/syncDiagnostics.ts"
+    },
     "./state/outdatedServerUpdate": {
       "types": "./src/state/outdatedServerUpdate.ts",
       "default": "./src/state/outdatedServerUpdate.ts"

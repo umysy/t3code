@@ -19,6 +19,10 @@ import {
   makeThreadCacheWriteOrder,
 } from "@t3tools/client-runtime/platform";
 import { TokenStore } from "@t3tools/client-runtime/authorization";
+import {
+  isClientSyncDebugEnabled,
+  logClientSyncDiagnostic,
+} from "@t3tools/client-runtime/state/sync-diagnostics";
 import { msg } from "gt-react";
 import {
   ConnectionTransientError,
@@ -876,8 +880,18 @@ export const layer = Layer.effectContext(
             if (typeof raw !== "string") {
               return Effect.succeedNone;
             }
+            const startedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
             return decodeOrDiscardOrchestrationCache(
               decodeStoredShellSnapshot(raw).pipe(
+                Effect.tap(() =>
+                  startedAt === undefined
+                    ? Effect.void
+                    : logClientSyncDiagnostic("cache.decode", {
+                        environmentId,
+                        kind: "shell",
+                        durationMs: performance.now() - startedAt,
+                      }),
+                ),
                 Effect.mapError((cause) => persistenceError("load-shell", cause)),
                 Effect.map((stored) =>
                   stored.environmentId === environmentId
@@ -961,8 +975,18 @@ export const layer = Layer.effectContext(
               if (typeof raw !== "string") {
                 return Effect.succeedNone;
               }
+              const startedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
               return decodeOrDiscardOrchestrationCache(
                 decodeStoredThreadSnapshot(raw).pipe(
+                  Effect.tap(() =>
+                    startedAt === undefined
+                      ? Effect.void
+                      : logClientSyncDiagnostic("cache.decode", {
+                          environmentId,
+                          kind: "thread",
+                          durationMs: performance.now() - startedAt,
+                        }),
+                  ),
                   Effect.mapError((cause) => persistenceError("load-thread", cause)),
                   Effect.map((stored) =>
                     stored.environmentId === environmentId && stored.threadId === threadId

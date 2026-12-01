@@ -7,6 +7,10 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
 } from "@t3tools/client-runtime/platform";
+import {
+  isClientSyncDebugEnabled,
+  logClientSyncDiagnostic,
+} from "@t3tools/client-runtime/state/sync-diagnostics";
 import { type EnvironmentId, ServerConfig, VcsListRefsResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -69,8 +73,18 @@ function loadDecodedCache<A, B, E>(input: {
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(Option.none<B>()),
-        onSome: (raw) =>
-          input.decode(raw).pipe(
+        onSome: (raw) => {
+          const startedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+          return input.decode(raw).pipe(
+            Effect.tap(() =>
+              startedAt === undefined
+                ? Effect.void
+                : logClientSyncDiagnostic("cache.decode", {
+                    environmentId: input.environmentId,
+                    kind: input.kind,
+                    durationMs: performance.now() - startedAt,
+                  }),
+            ),
             Effect.map(input.select),
             Effect.catch((cause) =>
               Effect.logWarning("Discarding corrupt mobile client cache record.", {
@@ -87,7 +101,8 @@ function loadDecodedCache<A, B, E>(input: {
                 Effect.as(Option.none<B>()),
               ),
             ),
-          ),
+          );
+        },
       }),
     ),
   );

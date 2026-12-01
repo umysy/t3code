@@ -749,8 +749,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             ? current.snapshot.value.snapshotSequence
             : undefined;
         if (diagnosticStartedAt !== undefined && configReadyAt !== undefined) {
+          const connection = yield* SubscriptionRef.get(supervisor.state);
           yield* logClientSyncDiagnostic("shell.subscribe.cursor", {
             environmentId,
+            attempt: connection.attempt,
+            generation: connection.generation,
             mode: afterSequence === undefined ? "snapshot" : "resume",
             ...(afterSequence === undefined ? {} : { afterSequence }),
             earlyOutcome,

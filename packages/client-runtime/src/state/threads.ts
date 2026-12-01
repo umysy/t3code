@@ -299,7 +299,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const cachedThread = Option.map(cached, (snapshot) => snapshot.projection);
   if (cacheLoadStartedAt !== undefined && Option.isSome(cachedThread)) {
-    yield* logClientSyncDiagnostic("thread-data-ready", {
+    yield* logClientSyncDiagnostic("thread-projection-loaded", {
       source: "cache",
       turnItemCount: cachedThread.value.turnItems.length,
       environmentId,
@@ -509,10 +509,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       };
     });
     if (logFirstProjection) {
-      yield* logClientSyncDiagnostic("thread-data-ready", {
+      const connection = yield* SubscriptionRef.get(supervisor.state);
+      yield* logClientSyncDiagnostic("thread-projection-applied", {
         source: "fresh",
         turnItemCount: thread.turnItems.length,
         environmentId,
+        attempt: connection.attempt,
+        generation: connection.generation,
+        ...(subscriptionStartedAt === undefined
+          ? {}
+          : { elapsedMs: performance.now() - subscriptionStartedAt }),
       });
     }
     // Active projections can update many times per second and retain large tool
@@ -692,6 +698,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     if (item.kind === "synchronized") {
       if (isClientSyncDebugEnabled()) {
         const synchronizedState = yield* SubscriptionRef.get(state);
+        const connection = yield* SubscriptionRef.get(supervisor.state);
         yield* logClientSyncDiagnostic("thread-synchronized", {
           turnItemCount: Option.match(synchronizedState.data, {
             onNone: () => 0,
@@ -702,6 +709,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             ? {}
             : { durationMs: performance.now() - subscriptionStartedAt }),
           environmentId,
+          attempt: connection.attempt,
+          generation: connection.generation,
         });
       }
       yield* Ref.set(awaitingCompletion, false);
@@ -1075,9 +1084,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
         const config = yield* Effect.option(session.initialConfig);
         if (subscriptionStartedAt !== undefined) {
+          const connection = yield* SubscriptionRef.get(supervisor.state);
           yield* logClientSyncDiagnostic("thread-subscription-config-ready", {
             durationMs: performance.now() - subscriptionStartedAt,
             environmentId,
+            attempt: connection.attempt,
+            generation: connection.generation,
           });
         }
         yield* Ref.set(awaitingCompletion, true);
