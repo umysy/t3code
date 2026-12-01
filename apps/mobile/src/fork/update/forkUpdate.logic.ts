@@ -1,6 +1,24 @@
 export type ForkVersion = readonly [major: number, minor: number, patch: number, fork: number];
 
-export type ForkRelease = { readonly version: string; readonly apkUrl: string };
+export type ForkRelease = {
+  readonly version: string;
+  readonly apkUrl: string;
+  readonly apkSizeBytes?: number;
+  readonly apkSha256?: string;
+  readonly sha256Url?: string;
+};
+
+export type ForkDownloadPhase = "downloading" | "verifying" | "ready";
+
+export type ForkDownloadProgress = {
+  readonly downloadedBytes: number;
+  readonly totalBytes: number;
+  readonly bytesPerSecond: number;
+  readonly reconnectCount: number;
+  readonly phase: ForkDownloadPhase;
+};
+
+const SHA256_PATTERN = /(?:sha256:)?\b([a-f0-9]{64})\b/i;
 
 export function parseForkVersion(value: string): ForkVersion | undefined {
   const match = /^(\d+)\.(\d+)\.(\d+)-fork\.(\d+)$/.exec(value);
@@ -19,24 +37,65 @@ export function compareForkVersions(left: string, right: string): number {
   return 0;
 }
 
+export function parseSha256Text(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const match = SHA256_PATTERN.exec(value.trim());
+  return match?.[1]?.toLowerCase();
+}
+
 export function releaseFromGithub(value: unknown): ForkRelease | undefined {
   if (!value || typeof value !== "object") return undefined;
   const release = value as { tag_name?: unknown; assets?: unknown };
   const version =
     typeof release.tag_name === "string" ? release.tag_name.replace(/^v/, "") : undefined;
   const assets = Array.isArray(release.assets) ? release.assets : [];
+  type AssetRecord = {
+    name?: unknown;
+    browser_download_url?: unknown;
+    size?: unknown;
+    digest?: unknown;
+  };
   const apk = assets.find((asset) => {
     if (!asset || typeof asset !== "object") return false;
-    const item = asset as { name?: unknown; browser_download_url?: unknown };
+    const item = asset as AssetRecord;
     return (
       typeof item.name === "string" &&
       item.name.endsWith(".apk") &&
       typeof item.browser_download_url === "string"
     );
+  }) as
+    | {
+        name: string;
+        browser_download_url: string;
+        size?: unknown;
+        digest?: unknown;
+      }
+    | undefined;
+  if (!version || !parseForkVersion(version) || !apk) return undefined;
+
+  const sha256Asset = assets.find((asset) => {
+    if (!asset || typeof asset !== "object") return false;
+    const item = asset as AssetRecord;
+    return (
+      typeof item.name === "string" &&
+      item.name === `${apk.name}.sha256` &&
+      typeof item.browser_download_url === "string"
+    );
   }) as { browser_download_url: string } | undefined;
-  return version && parseForkVersion(version) && apk
-    ? { version, apkUrl: apk.browser_download_url }
-    : undefined;
+
+  const apkSizeBytes =
+    typeof apk.size === "number" && Number.isFinite(apk.size) && apk.size > 0
+      ? Math.floor(apk.size)
+      : undefined;
+  const apkSha256 = typeof apk.digest === "string" ? parseSha256Text(apk.digest) : undefined;
+
+  return {
+    version,
+    apkUrl: apk.browser_download_url,
+    ...(apkSizeBytes !== undefined ? { apkSizeBytes } : {}),
+    ...(apkSha256 ? { apkSha256 } : {}),
+    ...(sha256Asset ? { sha256Url: sha256Asset.browser_download_url } : {}),
+  };
 }
 
 export function isForkUpdateAvailable(current: string, latest: ForkRelease | undefined): boolean {
@@ -53,4 +112,36 @@ export async function fetchForkRelease(repository: string): Promise<ForkRelease 
   } catch {
     return undefined;
   }
+}
+
+export async function resolveReleaseSha256(release: ForkRelease): Promise<string | undefined> {
+  if (release.apkSha256) return release.apkSha256;
+  if (!release.sha256Url) return undefined;
+  try {
+    const response = await fetch(release.sha256Url);
+    if (!response.ok) return undefined;
+    return parseSha256Text(await response.text());
+  } catch {
+    return undefined;
+  }
+}
+
+const BYTES_PER_MB = 1024 * 1024;
+const BYTES_PER_KB = 1024;
+
+export function formatMegabytes(bytes: number): string {
+  return `${(Math.max(0, bytes) / BYTES_PER_MB).toFixed(1)} MB`;
+}
+
+export function formatTransferSpeed(bytesPerSecond: number): string | undefined {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return undefined;
+  if (bytesPerSecond >= BYTES_PER_MB) {
+    return `${(bytesPerSecond / BYTES_PER_MB).toFixed(1)} MB/s`;
+  }
+  return `${Math.round(bytesPerSecond / BYTES_PER_KB)} KB/s`;
+}
+
+export function downloadProgressRatio(progress: ForkDownloadProgress): number | undefined {
+  if (progress.totalBytes <= 0) return undefined;
+  return Math.max(0, Math.min(1, progress.downloadedBytes / progress.totalBytes));
 }

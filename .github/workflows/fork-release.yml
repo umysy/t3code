@@ -103,6 +103,21 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - name: Install ccache
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache
+      - name: Cache CMake ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: fork-android-ccache-arm64-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json') }}
+          restore-keys: |
+            fork-android-ccache-arm64-
       - name: Decode Android keystore
         shell: bash
         env:
@@ -114,15 +129,24 @@ jobs:
       - name: Prebuild Android
         working-directory: apps/mobile
         run: vp exec expo prebuild --platform android --clean --no-install
-      - name: Assemble signed APK
+      - name: Assemble signed APK (arm64-v8a)
         working-directory: apps/mobile/android
         env:
           FORK_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/fork.keystore
           FORK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FORK_ANDROID_KEYSTORE_PASSWORD }}
           FORK_ANDROID_KEY_ALIAS: ${{ secrets.FORK_ANDROID_KEY_ALIAS }}
           FORK_ANDROID_KEY_PASSWORD: ${{ secrets.FORK_ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
-      - name: Rename APK and check its signing key
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPRESS: "1"
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          ccache --zero-stats
+          ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
+          ccache --show-stats
+      - name: Rename APK, verify signing key, and record SHA-256
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -130,17 +154,22 @@ jobs:
           set -euo pipefail
           apk="T3-Code-Fork-$VERSION.apk"
           mv apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          ls -lh "$apk"
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           certs="$("$apksigner" verify --print-certs "$apk")"
           echo "$certs"
           # A debug-signed APK cannot update an installed fork release.
           grep -q "CN=T3 Code Fork" <<<"$certs" || { echo "APK is not signed with the fork key." >&2; exit 1; }
+          sha256sum "$apk" > "$apk.sha256"
+          cat "$apk.sha256"
       - name: Upload Android release file
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fork-release-android
           if-no-files-found: error
-          path: T3-Code-Fork-${{ inputs.version }}.apk
+          path: |
+            T3-Code-Fork-${{ inputs.version }}.apk
+            T3-Code-Fork-${{ inputs.version }}.apk.sha256
 
   release:
     if: github.repository == 'umysy/t3code'
@@ -183,4 +212,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "T3 Code Fork $VERSION" \
             --notes "Fork builds based on upstream T3 Code. Windows SmartScreen will warn." \
-            fork-release/*.exe fork-release/*.exe.blockmap fork-release/latest.yml fork-release/*.apk
+            fork-release/*.exe fork-release/*.exe.blockmap fork-release/latest.yml fork-release/*.apk fork-release/*.apk.sha256

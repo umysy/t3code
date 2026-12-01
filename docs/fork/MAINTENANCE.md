@@ -20,6 +20,7 @@ How to maintain `umysy/t3code` and update it to each new [official release](GLOS
 - [apps/mobile/src/fork/](../../apps/mobile/src/fork/)
 - [apps/mobile/fork/appConfig.ts](../../apps/mobile/fork/appConfig.ts)
 - [apps/mobile/plugins/fork/](../../apps/mobile/plugins/fork/)
+- [apps/mobile/modules/fork-apk-updater/](../../apps/mobile/modules/fork-apk-updater/)
 - [apps/mobile/assets/fork/](../../apps/mobile/assets/fork/)
 - [scripts/fork-icons.ts](../../scripts/fork-icons.ts)
 - [packages/shared/src/forkCmaUsage.ts](../../packages/shared/src/forkCmaUsage.ts)
