@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind, UsageLimitSourceId } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,8 +25,11 @@ const account = {
   },
 };
 
-const readerLayer = (read: CmaUsageReader.CmaUsageReader["Service"]["read"]) =>
-  Layer.succeed(CmaUsageReader.CmaUsageReader, { read });
+const readerLayer = (
+  read: CmaUsageReader.CmaUsageReader["Service"]["read"],
+  redeemResetCredit: CmaUsageReader.CmaUsageReader["Service"]["redeemResetCredit"] = () =>
+    Effect.succeed({ outcome: "reset" }),
+) => Layer.succeed(CmaUsageReader.CmaUsageReader, { read, redeemResetCredit });
 
 it.effect("shares a CMA CLI read across concurrent extension calls", () => {
   let reads = 0;
@@ -94,3 +97,64 @@ it.effect("feeds a CMA snapshot through the official usage source hook", () =>
     ]),
   ),
 );
+
+it.effect("redeems a CMA reset credit through UsageLimitSources and immediately refreshes", () => {
+  let remainingCredits = 2;
+  const redeemedAccounts: string[] = [];
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const before = (yield* sources.current).find((source) => source.kind === "cma");
+    expect(before?.accounts[0]?.usageLimits.resetCredits?.availableCount).toBe(2);
+
+    const result = yield* sources.consumeResetCredit({
+      sourceId: UsageLimitSourceId.make("cma"),
+      accountId: "account-a",
+      creditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
+    });
+    expect(result).toEqual({ outcome: "reset" });
+    expect(redeemedAccounts).toEqual(["account-a"]);
+
+    const after = (yield* sources.current).find((source) => source.kind === "cma");
+    expect(after?.accounts[0]?.usageLimits.resetCredits?.availableCount).toBe(1);
+  }).pipe(
+    Effect.provide([
+      ServerSettings.layerTest({ usageLimitSources: {} }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
+      NodeCrypto.layer,
+      CmaUsageSource.layer.pipe(
+        Layer.provide(
+          readerLayer(
+            Effect.sync(() => [
+              {
+                ...account,
+                resetCredits: {
+                  availableCount: remainingCredits,
+                  nextExpiresAt: "2026-12-13T05:28:43.000Z",
+                  nextCreditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
+                },
+              },
+            ]),
+            (accountId) =>
+              Effect.sync(() => {
+                redeemedAccounts.push(accountId);
+                remainingCredits -= 1;
+                return { outcome: "reset" as const };
+              }),
+          ),
+        ),
+      ),
+    ]),
+  );
+});

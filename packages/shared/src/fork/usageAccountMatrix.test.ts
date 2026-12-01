@@ -1,8 +1,14 @@
-import { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  UsageLimitSourceId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { LimitAccount } from "../usageLimits.ts";
 import {
+  deduplicateUsageAccounts,
   getComposerQuotaSeverity,
   getExpiryWarning,
   getQuotaSeverity,
@@ -234,5 +240,154 @@ describe("usageAccountMatrix", () => {
     });
 
     expect(selectComposerFiveHourQuota([backup, current], ANTIGRAVITY, envA, NOW)).toBeNull();
+  });
+
+  it("merges duplicate CMA accounts across environments and native Codex into one row", () => {
+    const cloudEnv = EnvironmentId.make("env-cloud");
+    const pcEnv = EnvironmentId.make("env-pc");
+    const cmaSourceId = UsageLimitSourceId.make("cma");
+
+    const cloudCma = makeAccount({
+      key: "env-cloud:cma:89bbe3",
+      email: "user@qq.com",
+      workspaceId: "89bbe3",
+      cmaAccountId: "89bbe3",
+      sourceKind: "cma",
+      sourceLabel: "Cloud · CMA",
+      redeem: {
+        environmentId: cloudEnv,
+        input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:50:00.000Z",
+        resetCredits: { availableCount: 2, nextCreditId: "cma-next" },
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 100 }],
+      },
+    });
+    const pcCma = makeAccount({
+      key: "env-pc:cma:89bbe3",
+      email: "user@qq.com",
+      workspaceId: "89bbe3",
+      cmaAccountId: "89bbe3",
+      sourceKind: "cma",
+      sourceLabel: "PC · CMA",
+      redeem: {
+        environmentId: pcEnv,
+        input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:58:00.000Z",
+        resetCredits: { availableCount: 2, nextCreditId: "cma-next" },
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 60 }],
+      },
+    });
+    const cloudNative = makeAccount({
+      key: "env-cloud:codex",
+      email: "user@qq.com",
+      displayName: "Codex",
+      workspaceId: "410dddab-79bd-4888-b0d3-b9bda789bbe3",
+      sourceKind: undefined,
+      sourceLabel: null,
+      environments: [{ environmentId: cloudEnv, label: "Cloud" }],
+      redeem: {
+        environmentId: cloudEnv,
+        input: { instanceId: ProviderInstanceId.make("codex") },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 80 }],
+      },
+    });
+
+    const deduped = deduplicateUsageAccounts([cloudCma, pcCma, cloudNative]);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]).toMatchObject({
+      email: "user@qq.com",
+      displayName: null,
+      workspaceId: "410dddab-79bd-4888-b0d3-b9bda789bbe3",
+      sourceKind: "cma",
+      sourceLabel: "Cloud · CMA, PC · CMA, Cloud · Codex",
+      redeem: {
+        environmentId: pcEnv,
+        input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:58:00.000Z",
+        windows: [{ usedPercent: 60 }],
+        resetCredits: { availableCount: 2, nextCreditId: "cma-next" },
+      },
+    });
+  });
+
+  it("keeps two separate rows when the same email has two distinct workspaces", () => {
+    const first = makeAccount({
+      key: "env-pc:cma:89bbe3",
+      email: "shared@example.com",
+      workspaceId: "89bbe3",
+      cmaAccountId: "89bbe3",
+      sourceLabel: "PC · CMA",
+    });
+    const second = makeAccount({
+      key: "env-pc:cma:3dce8d",
+      email: "shared@example.com",
+      workspaceId: "3dce8d",
+      cmaAccountId: "3dce8d",
+      sourceLabel: "PC · CMA",
+    });
+    const ambiguousNative = makeAccount({
+      key: "env-cloud:codex",
+      email: "shared@example.com",
+      workspaceId: undefined,
+      sourceKind: undefined,
+      sourceLabel: null,
+      environments: [{ environmentId: EnvironmentId.make("env-cloud"), label: "Cloud" }],
+    });
+
+    const deduped = deduplicateUsageAccounts([first, second, ambiguousNative]);
+    expect(deduped).toHaveLength(3);
+
+    const groups = groupAccountsByProvider([first, second], NOW);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.mode).toBe("matrix");
+    expect(groups[0]?.accounts).toHaveLength(2);
+  });
+
+  it("merges a workspace-less native account when the email has only one workspace", () => {
+    const cloudEnv = EnvironmentId.make("env-cloud");
+    const cma = makeAccount({
+      key: "env-cloud:cma:89bbe3",
+      email: "solo@example.com",
+      workspaceId: "89bbe3",
+      cmaAccountId: "89bbe3",
+      sourceLabel: "Cloud · CMA",
+      limits: {
+        checkedAt: "2026-11-28T11:50:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 50 }],
+      },
+    });
+    const native = makeAccount({
+      key: "env-cloud:codex",
+      email: "solo@example.com",
+      displayName: "Codex",
+      workspaceId: undefined,
+      sourceKind: undefined,
+      sourceLabel: null,
+      environments: [{ environmentId: cloudEnv, label: "Cloud" }],
+      redeem: {
+        environmentId: cloudEnv,
+        input: { instanceId: ProviderInstanceId.make("codex") },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:59:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 20 }],
+      },
+    });
+
+    const deduped = deduplicateUsageAccounts([cma, native]);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.sourceLabel).toBe("Cloud · CMA, Cloud · Codex");
+    expect(deduped[0]?.limits.windows[0]?.usedPercent).toBe(20);
+    // CMA has no redeem on this row, so it falls back to the working native provider path.
+    expect(deduped[0]?.redeem).toEqual(native.redeem);
   });
 });

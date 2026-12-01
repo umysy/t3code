@@ -429,12 +429,24 @@ describe("CMA usage reader", () => {
     Effect.gen(function* () {
       const reader = yield* CmaUsageReader.CmaUsageReader;
       const accounts = yield* reader.read;
+      expect(accounts[0]?.workspaceId).toBe("89bbe3");
       expect(accounts[0]?.resetCredits).toEqual({
         availableCount: 2,
         nextExpiresAt: "2026-12-13T05:28:43.000Z",
+        nextCreditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
+        options: [
+          {
+            creditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
+            label: "Full reset (Weekly + 5 hr)",
+            description: "Clears the current rate-limit windows.",
+            availableCount: 2,
+            expiresAt: "2026-12-13T05:28:43.000Z",
+          },
+        ],
       });
       expect(accounts[1]?.resetCredits).toEqual({
         availableCount: 1,
+        nextCreditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
       });
     }).pipe(
       Effect.provide(
@@ -466,5 +478,119 @@ describe("CMA usage reader", () => {
         ),
       ),
     ),
+  );
+
+  it("parses all CMA reset-credit redemption outcomes", () => {
+    expect(CmaUsageReader.parseCmaRedeemOutcome("Account 1: reset. Usage was re-read.")).toBe(
+      "reset",
+    );
+    expect(
+      CmaUsageReader.parseCmaRedeemOutcome("Account 2: nothingToReset. Usage was re-read."),
+    ).toBe("nothingToReset");
+    expect(CmaUsageReader.parseCmaRedeemOutcome("Account 1: noCredit. Usage was re-read.")).toBe(
+      "noCredit",
+    );
+    expect(
+      CmaUsageReader.parseCmaRedeemOutcome("Account 1: alreadyRedeemed. Usage was re-read."),
+    ).toBe("alreadyRedeemed");
+    expect(CmaUsageReader.parseCmaRedeemOutcome("unexpected output")).toBeUndefined();
+  });
+
+  it.effect("redeems a CMA reset credit by resolving the current account number", () => {
+    const calls: Array<readonly string[]> = [];
+    const statusJson = JSON.stringify({
+      accounts: [
+        {
+          index: 0,
+          label: "Account 1 (Token account [id:89bbe3], first@example.com, id:89bbe3)",
+          enabled: true,
+        },
+        {
+          index: 1,
+          label: "Account 2 (Token account [id:3dce8d], second@example.com, id:3dce8d)",
+          enabled: true,
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const reader = yield* CmaUsageReader.CmaUsageReader;
+      const result = yield* reader.redeemResetCredit("3dce8d");
+      expect(result).toEqual({ outcome: "reset" });
+      expect(calls.some((args) => args.includes("redeem") && args.includes("2"))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        CmaUsageReader.layer.pipe(
+          Layer.provide(
+            Layer.succeed(ProcessRunner.ProcessRunner, {
+              run: (input: ProcessRunner.ProcessRunInput) => {
+                calls.push(input.args);
+                if (input.args.includes("resets") && input.args.includes("redeem")) {
+                  return Effect.succeed(output("Account 2: reset. Usage was re-read."));
+                }
+                return Effect.succeed(output(statusJson));
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it.effect(
+    "translates missing accounts and CMA redeem CLI failures into UsageLimitSourceError",
+    () =>
+      Effect.gen(function* () {
+        const reader = yield* CmaUsageReader.CmaUsageReader;
+        const missing = yield* reader.redeemResetCredit("missing-id").pipe(Effect.flip);
+        expect(missing._tag).toBe("UsageLimitSourceError");
+        expect(missing.detail).toContain("missing");
+
+        const disabled = yield* reader.redeemResetCredit("disabled-id").pipe(Effect.flip);
+        expect(disabled._tag).toBe("UsageLimitSourceError");
+        expect(disabled.detail).toContain("disabled");
+
+        const failed = yield* reader.redeemResetCredit("89bbe3").pipe(Effect.flip);
+        expect(failed._tag).toBe("UsageLimitSourceError");
+        expect(failed.detail).toContain("No reset credit was redeemed.");
+      }).pipe(
+        Effect.provide(
+          CmaUsageReader.layer.pipe(
+            Layer.provide(
+              Layer.succeed(ProcessRunner.ProcessRunner, {
+                run: (input: ProcessRunner.ProcessRunInput) => {
+                  if (input.args.includes("resets") && input.args.includes("redeem")) {
+                    return Effect.succeed(
+                      output(
+                        "",
+                        1,
+                        "No reset credit was redeemed. Availability could not be confirmed.",
+                      ),
+                    );
+                  }
+                  return Effect.succeed(
+                    output(
+                      JSON.stringify({
+                        accounts: [
+                          {
+                            index: 0,
+                            label:
+                              "Account 1 (Token account [id:89bbe3], a@example.com, id:89bbe3)",
+                            enabled: true,
+                          },
+                          {
+                            index: 1,
+                            id: "disabled-id",
+                            enabled: false,
+                          },
+                        ],
+                      }),
+                    ),
+                  );
+                },
+              }),
+            ),
+          ),
+        ),
+      ),
   );
 });

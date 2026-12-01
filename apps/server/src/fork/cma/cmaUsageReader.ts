@@ -1,3 +1,9 @@
+import {
+  UsageLimitSourceError,
+  type ProviderConsumeResetCreditOutcome,
+  type ProviderConsumeResetCreditResult,
+  type ServerProviderResetCreditOption,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -29,13 +35,18 @@ export interface CmaUsageSubscription {
   readonly willRenew?: boolean;
 }
 
+export const CMA_NEXT_RESET_CREDIT_ID = "cma-next";
+
 export interface CmaResetCredits {
   readonly availableCount: number;
   readonly nextExpiresAt?: string;
+  readonly nextCreditId?: string;
+  readonly options?: ReadonlyArray<ServerProviderResetCreditOption>;
 }
 
 export interface CmaUsageAccount {
   readonly id: string;
+  readonly workspaceId?: string;
   readonly email?: string;
   readonly plan?: string;
   readonly enabled: boolean;
@@ -77,6 +88,9 @@ export class CmaUsageReader extends Context.Service<
   CmaUsageReader,
   {
     readonly read: Effect.Effect<ReadonlyArray<CmaUsageAccount>, CmaProbeFailure>;
+    readonly redeemResetCredit: (
+      accountId: string,
+    ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
   }
 >()("t3/usage/CmaUsageReader") {}
 
@@ -277,10 +291,30 @@ interface ParsedCmaResetAccount {
   readonly email?: string;
   readonly availableCount: number;
   readonly nextExpiresAt?: string;
+  readonly options?: ReadonlyArray<ServerProviderResetCreditOption>;
 }
 
 const stripTerminalControl = (raw: string): string =>
   raw.replaceAll("\u0000", "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+
+const extractTrailingTitle = (raw: string): { readonly body: string; readonly title?: string } => {
+  const trimmed = raw.trim();
+  if (!trimmed.endsWith(")")) return { body: trimmed };
+  let depth = 0;
+  for (let index = trimmed.length - 1; index >= 0; index -= 1) {
+    const ch = trimmed[index];
+    if (ch === ")") depth += 1;
+    else if (ch === "(") {
+      depth -= 1;
+      if (depth === 0) {
+        const title = trimmed.slice(index + 1, -1).trim();
+        const body = trimmed.slice(0, index).trim();
+        return title.length > 0 ? { body, title } : { body: trimmed };
+      }
+    }
+  }
+  return { body: trimmed };
+};
 
 const parseCmaResetsList = (raw: string): ReadonlyArray<ParsedCmaResetAccount> => {
   const lines = stripTerminalControl(raw).split(/\r?\n/);
@@ -289,6 +323,7 @@ const parseCmaResetsList = (raw: string): ReadonlyArray<ParsedCmaResetAccount> =
     email?: string;
     availableCount: number;
     earliestExpiryMs?: number;
+    titles: Map<string, { count: number; earliestExpiryMs?: number }>;
   }> = [];
   let current: (typeof accounts)[number] | undefined;
 
@@ -312,6 +347,7 @@ const parseCmaResetsList = (raw: string): ReadonlyArray<ParsedCmaResetAccount> =
           index: accountNumber - 1,
           ...(email ? { email } : {}),
           availableCount,
+          titles: new Map(),
         };
         accounts.push(current);
       } else {
@@ -321,28 +357,86 @@ const parseCmaResetsList = (raw: string): ReadonlyArray<ParsedCmaResetAccount> =
     }
 
     if (!current) continue;
-    const expiryMatch = line.match(/\bexpires\s+([^()]+?)(?:\s*\(|$)/i);
-    if (expiryMatch?.[1]) {
-      const millis = Date.parse(expiryMatch[1].trim());
-      if (
-        Number.isFinite(millis) &&
-        (current.earliestExpiryMs === undefined || millis < current.earliestExpiryMs)
-      ) {
-        current.earliestExpiryMs = millis;
+    const creditMatch = line.match(/^\s*-\s*credit\s+#\d+\s*:\s*(.+)$/i);
+    if (!creditMatch?.[1]) continue;
+    const { body, title } = extractTrailingTitle(creditMatch[1]);
+    const expiryMatch = body.match(/^expires\s+(.+)$/i);
+    const expiryMillis = expiryMatch?.[1] ? Date.parse(expiryMatch[1].trim()) : Number.NaN;
+    const validExpiryMs = Number.isFinite(expiryMillis) ? expiryMillis : undefined;
+    if (
+      validExpiryMs !== undefined &&
+      (current.earliestExpiryMs === undefined || validExpiryMs < current.earliestExpiryMs)
+    ) {
+      current.earliestExpiryMs = validExpiryMs;
+    }
+    if (title) {
+      const existing = current.titles.get(title);
+      if (existing) {
+        existing.count += 1;
+        if (
+          validExpiryMs !== undefined &&
+          (existing.earliestExpiryMs === undefined || validExpiryMs < existing.earliestExpiryMs)
+        ) {
+          existing.earliestExpiryMs = validExpiryMs;
+        }
+      } else {
+        current.titles.set(title, {
+          count: 1,
+          ...(validExpiryMs !== undefined ? { earliestExpiryMs: validExpiryMs } : {}),
+        });
       }
     }
   }
 
   return accounts.map((entry) => {
     const nextExpiresAt = isoFromMillis(entry.earliestExpiryMs);
+    const options: ReadonlyArray<ServerProviderResetCreditOption> =
+      entry.availableCount > 0
+        ? [...entry.titles.entries()].map(([label, detail], index) => {
+            const expiresAt = isoFromMillis(detail.earliestExpiryMs);
+            return {
+              creditId:
+                index === 0 ? CMA_NEXT_RESET_CREDIT_ID : `${CMA_NEXT_RESET_CREDIT_ID}-${index + 1}`,
+              label,
+              description: "Clears the current rate-limit windows.",
+              availableCount: detail.count,
+              ...(expiresAt ? { expiresAt } : {}),
+            };
+          })
+        : [];
     return {
       index: entry.index,
       ...(entry.email ? { email: entry.email } : {}),
       availableCount: entry.availableCount,
       ...(nextExpiresAt ? { nextExpiresAt } : {}),
+      ...(options.length > 0 ? { options } : {}),
     };
   });
 };
+
+const CMA_REDEEM_OUTCOMES: Readonly<Record<string, ProviderConsumeResetCreditOutcome>> = {
+  reset: "reset",
+  nothingtoreset: "nothingToReset",
+  nocredit: "noCredit",
+  alreadyredeemed: "alreadyRedeemed",
+};
+
+export const parseCmaRedeemOutcome = (
+  raw: string,
+): ProviderConsumeResetCreditOutcome | undefined => {
+  const cleaned = stripTerminalControl(raw);
+  const match = cleaned.match(
+    /\bAccount\s+\d+\s*:\s*(reset|nothingToReset|noCredit|alreadyRedeemed)\b/i,
+  );
+  if (!match?.[1]) return undefined;
+  return CMA_REDEEM_OUTCOMES[match[1].toLowerCase()];
+};
+
+const firstErrorLine = (raw: string): string | undefined =>
+  stripTerminalControl(raw)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
 
 const normalizeAccounts = (
   status: ReadonlyArray<JsonRecord>,
@@ -400,6 +494,11 @@ const normalizeAccounts = (
       optionalString(nestedSubscription ?? {}, "planType");
 
     const email = optionalString(record, "email") ?? labelEmail(record);
+    const workspaceId =
+      optionalString(record, "workspaceId") ??
+      optionalString(record, "accountId") ??
+      optionalString(record, "account_id") ??
+      labelAccountId(record);
     const accountIndex = optionalNumber(record, "index") ?? index;
     const parsedReset =
       (email ? resetsByEmail.get(email.toLowerCase()) : undefined) ??
@@ -409,9 +508,16 @@ const normalizeAccounts = (
       ? {
           availableCount: parsedReset.availableCount,
           ...(parsedReset.nextExpiresAt ? { nextExpiresAt: parsedReset.nextExpiresAt } : {}),
+          ...(parsedReset.availableCount > 0 ? { nextCreditId: CMA_NEXT_RESET_CREDIT_ID } : {}),
+          ...(parsedReset.options ? { options: parsedReset.options } : {}),
         }
       : statusResetCreditsAvailable !== undefined && statusResetCreditsAvailable >= 0
-        ? { availableCount: Math.floor(statusResetCreditsAvailable) }
+        ? {
+            availableCount: Math.floor(statusResetCreditsAvailable),
+            ...(Math.floor(statusResetCreditsAvailable) > 0
+              ? { nextCreditId: CMA_NEXT_RESET_CREDIT_ID }
+              : {}),
+          }
         : undefined;
     const current = optionalBoolean(record, "current");
     const error =
@@ -420,6 +526,7 @@ const normalizeAccounts = (
       optionalString(record, "error");
     return {
       id: accountIdentity(record, index),
+      ...(workspaceId ? { workspaceId } : {}),
       ...(email ? { email } : {}),
       ...(plan ? { plan } : {}),
       enabled: optionalBoolean(record, "enabled") ?? true,
@@ -594,7 +701,80 @@ const make = Effect.gen(function* () {
     return normalizeAccounts(status, subscriptions, observedAt, limits, resets);
   });
 
-  return { read } satisfies CmaUsageReader["Service"];
+  const redeemResetCredit = Effect.fn("CmaUsageReader.redeemResetCredit")(function* (
+    accountId: string,
+  ): Effect.fn.Return<ProviderConsumeResetCreditResult, UsageLimitSourceError> {
+    const statusValue = yield* runJson("status").pipe(
+      Effect.mapError((error) => new UsageLimitSourceError({ detail: error.message })),
+    );
+    const status = yield* Effect.try({
+      try: () => accountList(statusValue, "status"),
+      catch: () =>
+        new UsageLimitSourceError({ detail: "codex-multi-auth status returned invalid JSON." }),
+    });
+    const matches = status
+      .map((record, index) => ({ record, index }))
+      .filter(({ record, index }) => accountIdentity(record, index) === accountId);
+    if (matches.length === 0) {
+      return yield* new UsageLimitSourceError({
+        detail: "The CMA account is missing or no longer configured.",
+      });
+    }
+    if (matches.length > 1) {
+      return yield* new UsageLimitSourceError({
+        detail: "The CMA account identity is ambiguous.",
+      });
+    }
+    const target = matches[0]!;
+    if (optionalBoolean(target.record, "enabled") === false) {
+      return yield* new UsageLimitSourceError({
+        detail: "The CMA account is disabled.",
+      });
+    }
+    const accountIndex = optionalNumber(target.record, "index") ?? target.index;
+    const accountNumber = Math.floor(accountIndex) + 1;
+    if (!Number.isInteger(accountNumber) || accountNumber < 1) {
+      return yield* new UsageLimitSourceError({
+        detail: "Could not determine the CMA account number.",
+      });
+    }
+    const result = yield* processRunner
+      .run({
+        command: cmaInvocation.command,
+        args: [...cmaInvocation.prefix, "resets", "redeem", String(accountNumber)],
+        timeout: "30 seconds",
+      })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new UsageLimitSourceError({
+              detail: new CmaProbeFailure({ command: "resets", kind: failureKind(error) }).message,
+            }),
+        ),
+      );
+    if (result.timedOut) {
+      return yield* new UsageLimitSourceError({
+        detail: "codex-multi-auth resets redeem timed out.",
+      });
+    }
+    if (result.code !== 0) {
+      return yield* new UsageLimitSourceError({
+        detail:
+          firstErrorLine(result.stderr) ??
+          firstErrorLine(result.stdout) ??
+          "codex-multi-auth resets redeem failed.",
+      });
+    }
+    const outcome = parseCmaRedeemOutcome(result.stdout) ?? parseCmaRedeemOutcome(result.stderr);
+    if (!outcome) {
+      return yield* new UsageLimitSourceError({
+        detail: "codex-multi-auth resets redeem returned an unexpected response.",
+      });
+    }
+    return { outcome } satisfies ProviderConsumeResetCreditResult;
+  });
+
+  return { read, redeemResetCredit } satisfies CmaUsageReader["Service"];
 });
 
 export const layer = Layer.effect(CmaUsageReader, make);

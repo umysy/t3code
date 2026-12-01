@@ -94,9 +94,12 @@ function accountPlan(account: LimitAccount): string | undefined {
 }
 
 function accountSource(account: LimitAccount): string | null {
-  return account.environments.length > 0
-    ? account.environments.map((environment) => environment.label).join(", ")
-    : account.sourceLabel;
+  return (
+    account.sourceLabel ??
+    (account.environments.length > 0
+      ? account.environments.map((environment) => environment.label).join(", ")
+      : null)
+  );
 }
 
 /** Same hashed hue as the pooled view's chip, so an account keeps its color everywhere. */

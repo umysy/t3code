@@ -326,9 +326,10 @@ function AccountCard({
   const errored = isAccountInErrorState(account);
   const subscription = account.subscription;
   const source =
-    account.environments.length > 0
+    account.sourceLabel ??
+    (account.environments.length > 0
       ? account.environments.map((environment) => environment.label).join(", ")
-      : account.sourceLabel;
+      : null);
   const expiresAt = formatCmaTimestamp(subscription?.expiresAt, locale);
   const renewsAt = formatCmaTimestamp(subscription?.renewsAt, locale);
   const billingPeriod = formatCmaBillingPeriod(subscription?.billingPeriod);

@@ -19,6 +19,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -80,6 +81,13 @@ export class UsageLimitSourceExtension extends Context.Service<
     readonly read: (
       previous: ReadonlyArray<UsageLimitSourceSnapshot>,
     ) => Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
+    readonly consumeResetCredit?: (input: UsageLimitSourceConsumeResetCreditInput) => Effect.Effect<
+      Option.Option<{
+        readonly result: ProviderConsumeResetCreditResult;
+        readonly snapshot: UsageLimitSourceSnapshot;
+      }>,
+      UsageLimitSourceError
+    >;
   }
 >()("t3/usage/UsageLimitSources/UsageLimitSourceExtension") {}
 
@@ -248,6 +256,21 @@ export const make = Effect.gen(function* () {
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
   ) {
+    if (extension._tag === "Some" && extension.value.consumeResetCredit) {
+      const handled = yield* extension.value.consumeResetCredit(input);
+      if (Option.isSome(handled)) {
+        const previous = yield* Ref.get(stateRef);
+        const exists = previous.some((source) => source.id === handled.value.snapshot.id);
+        yield* publish(
+          exists
+            ? previous.map((source) =>
+                source.id === handled.value.snapshot.id ? handled.value.snapshot : source,
+              )
+            : [...previous, handled.value.snapshot],
+        );
+        return handled.value.result;
+      }
+    }
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(() => new UsageLimitSourceError({ detail: "Could not read hub settings." })),
     );

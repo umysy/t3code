@@ -2,6 +2,7 @@ import {
   ProviderDriverKind,
   UsageLimitSourceId,
   type UsageLimitSourceAccount,
+  type UsageLimitSourceConsumeResetCreditInput,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -22,6 +23,7 @@ const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAc
   id: account.id,
   driver: ProviderDriverKind.make("codex"),
   ...(account.email ? { email: account.email } : {}),
+  ...(account.workspaceId ? { workspaceId: account.workspaceId } : {}),
   ...(account.plan ? { plan: account.plan } : {}),
   enabled: account.enabled,
   ...(account.current === undefined ? {} : { current: account.current }),
@@ -123,7 +125,42 @@ const make = Effect.gen(function* () {
     return [yield* Deferred.await(claimed.completion)] as const;
   });
 
-  return { read } satisfies UsageLimitSources.UsageLimitSourceExtension["Service"];
+  const consumeResetCredit = Effect.fn("CmaUsageSource.consumeResetCredit")(function* (
+    input: UsageLimitSourceConsumeResetCreditInput,
+  ) {
+    if (input.sourceId !== CMA_SOURCE_ID) return Option.none();
+    const result = yield* reader.redeemResetCredit(input.accountId);
+    const observedAt = yield* DateTime.now;
+    const observedAtMs = DateTime.toEpochMillis(observedAt);
+    yield* Ref.set(lastAttemptAtMs, observedAtMs);
+    const checkedAt = DateTime.formatIso(observedAt);
+    const reread = yield* reader.read.pipe(Effect.result);
+    if (reread._tag === "Success") {
+      return Option.some({
+        result,
+        snapshot: cmaSnapshot(checkedAt, reread.success),
+      });
+    }
+    return Option.some({
+      result:
+        result.outcome === "reset" || result.outcome === "alreadyRedeemed"
+          ? {
+              ...result,
+              warning:
+                "Credit redeemed, but CMA usage could not be refreshed immediately. Pull to refresh in a moment.",
+            }
+          : result,
+      snapshot: {
+        ...cmaSnapshot(checkedAt, []),
+        error: reread.failure.message,
+      },
+    });
+  });
+
+  return {
+    read,
+    consumeResetCredit,
+  } satisfies UsageLimitSources.UsageLimitSourceExtension["Service"];
 });
 
 export const layer = Layer.effect(UsageLimitSources.UsageLimitSourceExtension, make);
