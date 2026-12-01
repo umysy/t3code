@@ -293,7 +293,7 @@ interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   readonly resubscribe?: Stream.Stream<unknown, never, never>;
 }
 
-export type RpcSubscriptionIdentity = object;
+export type RpcSubscriptionIdentity = symbol;
 
 function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
   tag: TTag,
@@ -348,7 +348,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                 Stream.suspend(() =>
                   Stream.unwrap(
                     Effect.gen(function* () {
-                      const identity: RpcSubscriptionIdentity = {};
+                      const identity: RpcSubscriptionIdentity = Symbol();
                       const input = yield* makeInput(session, identity);
                       const completeObservation = yield* observer.observe({
                         environmentId: supervisor.target.environmentId,
@@ -506,7 +506,11 @@ export function subscribeDynamicWithSubscriptionIdentity<
   ) => Effect.Effect<EnvironmentRpcInput<TTag>>,
   options?: SubscriptionOptions<TTag>,
 ): Stream.Stream<
-  readonly [session: RpcSession, identity: RpcSubscriptionIdentity, value: EnvironmentRpcStreamValue<TTag>],
+  readonly [
+    session: RpcSession,
+    identity: RpcSubscriptionIdentity,
+    value: EnvironmentRpcStreamValue<TTag>,
+  ],
   EnvironmentRpcStreamFailure<TTag>,
   EnvironmentSupervisor.EnvironmentSupervisor
 > {

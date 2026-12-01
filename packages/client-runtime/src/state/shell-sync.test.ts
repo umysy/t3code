@@ -1738,6 +1738,16 @@ describe("environment shell cold start", () => {
       yield* TestClock.adjust("250 millis");
       const retried = yield* Queue.take(h.subscriptions);
       expect(retried.input).toMatchObject({ afterSequence: CACHED_SEQUENCE + 3 });
+      yield* Queue.offerAll(retried.events, [
+        {
+          kind: "thread.removed",
+          sequence: CACHED_SEQUENCE + 4,
+          location: "active",
+          threadId: ThreadId.make("no-such-thread"),
+        },
+        { kind: "synchronized", sequence: CACHED_SEQUENCE + 5 },
+      ]);
+      expect((yield* h.liveAt(CACHED_SEQUENCE + 5)).status).toBe("live");
     }),
   );
 

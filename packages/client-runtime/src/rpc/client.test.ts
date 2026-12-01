@@ -29,7 +29,13 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, subscribeDynamicWithSession, refreshVcsBranch } from "./client.ts";
+import {
+  runStream,
+  subscribe,
+  subscribeDynamicWithSession,
+  subscribeDynamicWithSubscriptionIdentity,
+  refreshVcsBranch,
+} from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -549,6 +555,48 @@ describe("environment RPC", () => {
 
         expect(inputs).toBe(2);
       }),
+  );
+
+  it.effect("gives same-session retries distinct identities before their values are mapped", () =>
+    Effect.gen(function* () {
+      const identities: symbol[] = [];
+      const retried = yield* Deferred.make<void>();
+      const resubscribe = yield* Queue.unbounded<void>();
+      let streams = 0;
+      const defect = new Error("retry subscription");
+      const client = {
+        [WS_METHODS.subscribeTerminalMetadata]: () => {
+          streams += 1;
+          if (streams === 1) return Stream.die(defect);
+          Deferred.doneUnsafe(retried, Effect.void);
+          return Stream.never;
+        },
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+      const fiber = yield* subscribeDynamicWithSubscriptionIdentity(
+        WS_METHODS.subscribeTerminalMetadata,
+        (_session, identity) =>
+          Effect.sync(() => {
+            identities.push(identity);
+            return {};
+          }),
+        {
+          onDefect: () => Queue.offer(resubscribe, undefined).pipe(Effect.asVoid),
+          resubscribe: Stream.fromQueue(resubscribe),
+        },
+      ).pipe(
+        Stream.runDrain,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(retried);
+      yield* Fiber.interrupt(fiber);
+
+      expect(identities).toHaveLength(2);
+      expect(identities[0]).not.toBe(identities[1]);
+    }),
   );
 });
 
