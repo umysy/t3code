@@ -4098,6 +4098,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       <ComposerFiveHourQuotaPill
                         driver={selectedProvider}
                         environmentId={environmentId}
+                        instanceId={selectedProviderEntry?.instanceId}
+                        model={selectedModel}
                       />
                     )}
                     {composerControls}

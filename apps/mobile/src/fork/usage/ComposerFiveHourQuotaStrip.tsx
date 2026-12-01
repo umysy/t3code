@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import {
   type QuotaSeverity,
   selectComposerFiveHourQuota,
@@ -46,9 +46,13 @@ function stripToneClasses(severity: QuotaSeverity): {
 export function ComposerFiveHourQuotaStrip({
   driver,
   environmentId,
+  instanceId,
+  model,
 }: {
   readonly driver: ProviderDriverKind;
   readonly environmentId: EnvironmentId;
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly model?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -60,6 +64,7 @@ export function ComposerFiveHourQuotaStrip({
     driver,
     environmentId,
     now,
+    { instanceId, model },
   );
   if (!quota) return null;
 
@@ -86,15 +91,19 @@ export function ComposerFiveHourQuotaStrip({
       <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
         <View className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} />
         <Text numberOfLines={1} className={`text-xs font-t3-medium tabular-nums ${tone.text}`}>
-          {resetDuration
-            ? gt("5h {remaining}% · resets {duration}", {
-                remaining: quota.remainingPercent,
-                duration: resetDuration,
-              })
-            : gt("5h {remaining}%", {
-                remaining: quota.remainingPercent,
-                $context: "five-hour usage window remaining, mobile composer strip",
-              })}
+          {quota.windowKind === "session"
+            ? resetDuration
+              ? gt("5h {remaining}% · resets {duration}", {
+                  remaining: quota.remainingPercent,
+                  duration: resetDuration,
+                })
+              : gt("5h {remaining}%", {
+                  remaining: quota.remainingPercent,
+                  $context: "five-hour usage window remaining, mobile composer strip",
+                })
+            : resetDuration
+              ? `${quota.windowLabel} ${quota.remainingPercent}% · ${resetDuration}`
+              : `${quota.windowLabel} ${quota.remainingPercent}%`}
         </Text>
       </View>
       <View className="shrink-0 flex-row items-center gap-1">

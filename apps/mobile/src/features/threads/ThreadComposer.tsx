@@ -802,6 +802,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <ComposerFiveHourQuotaStrip
             driver={selectedProviderStatus.driver}
             environmentId={props.environmentId}
+            instanceId={currentModelSelection.instanceId}
+            model={currentModelSelection.model}
           />
         ) : null}
 

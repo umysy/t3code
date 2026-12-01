@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import {
   type QuotaSeverity,
   selectComposerFiveHourQuota,
@@ -31,9 +31,13 @@ function severityClass(severity: QuotaSeverity): string | undefined {
 export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill({
   driver,
   environmentId,
+  instanceId,
+  model,
 }: {
   readonly driver: ProviderDriverKind;
   readonly environmentId: EnvironmentId;
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly model?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -46,6 +50,7 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
     driver,
     environmentId,
     now,
+    { instanceId, model },
   );
   if (!quota) return null;
   const resetsAt = quota.resetsAt
@@ -71,10 +76,12 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
         }
       >
         <span data-composer-control-label className="tabular-nums">
-          {gt("5h {remaining}%", {
-            remaining: quota.remainingPercent,
-            $context: "five-hour usage window remaining, composer chip",
-          })}
+          {quota.windowKind === "session"
+            ? gt("5h {remaining}%", {
+                remaining: quota.remainingPercent,
+                $context: "five-hour usage window remaining, composer chip",
+              })
+            : `${quota.windowLabel} ${quota.remainingPercent}%`}
         </span>
       </TooltipTrigger>
       <TooltipPopup side="top">

@@ -2,6 +2,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type EnvironmentId,
   type ProviderDriverKind,
+  type ProviderInstanceId,
   type ServerProviderUsageWindow,
   type UsageLimitSourceSubscription,
 } from "@t3tools/contracts";
@@ -30,6 +31,8 @@ export interface ComposerFiveHourQuota {
   readonly driver: ProviderDriverKind;
   readonly accountKey: string;
   readonly accountLabel: string;
+  readonly windowKind: ServerProviderUsageWindow["kind"];
+  readonly windowLabel: string;
   readonly remainingPercent: number;
   readonly resetsAt: string | undefined;
   readonly severity: QuotaSeverity;
@@ -474,11 +477,76 @@ function accountDisplayLabel(account: LimitAccount): string {
   return account.email ?? account.displayName ?? account.sourceLabel ?? String(account.driver);
 }
 
+function antigravityModelBucketMatches(windowId: string, model: string): boolean {
+  const id = windowId.toLowerCase();
+  const normalizedModel = model.toLowerCase();
+  if (normalizedModel.includes("argon")) return id.startsWith("gemini-argon-");
+  if (normalizedModel.includes("carbon")) return id.startsWith("gemini-carbon-");
+  if (normalizedModel.startsWith("claude") || normalizedModel.startsWith("gpt")) {
+    return id.startsWith("3p-") || id.startsWith("claude-") || id.startsWith("gpt-");
+  }
+  if (normalizedModel.startsWith("gemini")) {
+    return (
+      id.startsWith("gemini-") &&
+      !id.startsWith("gemini-argon-") &&
+      !id.startsWith("gemini-carbon-")
+    );
+  }
+  return false;
+}
+
+function selectComposerWindow(
+  account: LimitAccount,
+  activeModel: string | undefined,
+): ServerProviderUsageWindow | undefined {
+  const all = account.limits.windows;
+  if (all.length === 0) return undefined;
+
+  let scoped: readonly ServerProviderUsageWindow[] = all;
+  if (activeModel) {
+    const byModelId = all.filter((window) => window.modelIds?.includes(activeModel));
+    if (byModelId.length > 0) {
+      scoped = byModelId;
+    } else if (account.driver === "antigravity") {
+      const byBucket = all.filter((window) =>
+        antigravityModelBucketMatches(window.id, activeModel),
+      );
+      if (byBucket.length > 0) scoped = byBucket;
+    }
+  }
+
+  return (
+    scoped.find((window) => window.kind === "session") ??
+    scoped.find((window) => window.windowDurationMins === 300) ??
+    scoped.find((window) => window.kind === "other") ??
+    scoped.find((window) => window.kind === "weekly") ??
+    scoped[0]
+  );
+}
+
+function composerWindowShortLabel(window: ServerProviderUsageWindow): string {
+  if (window.kind === "session" || window.windowDurationMins === 300) return "5h";
+  if (window.kind === "weekly" || window.windowDurationMins === 10_080) return "7d";
+  if (window.kind === "monthly") return "30d";
+  return "Quota";
+}
+
+function accountMatchesInstanceId(account: LimitAccount, instanceId: ProviderInstanceId): boolean {
+  if (account.redeem && "instanceId" in account.redeem.input) {
+    return account.redeem.input.instanceId === instanceId;
+  }
+  return account.key.endsWith(`:${instanceId}`);
+}
+
 export function selectComposerFiveHourQuota(
   accounts: readonly LimitAccount[],
   activeDriver: ProviderDriverKind | undefined,
   activeEnvironmentId: EnvironmentId | undefined,
   nowMs: number,
+  options?: {
+    readonly instanceId?: ProviderInstanceId | undefined;
+    readonly model?: string | undefined;
+  },
 ): ComposerFiveHourQuota | null {
   if (!activeDriver) return null;
 
@@ -498,31 +566,37 @@ export function selectComposerFiveHourQuota(
     : matchingDriver;
   const candidates = envScoped.length > 0 ? envScoped : matchingDriver;
 
-  const withSession = candidates
-    .map((account) => ({ account, session: getSessionWindow(account) }))
+  const withWindow = candidates
+    .map((account) => ({ account, window: selectComposerWindow(account, options?.model) }))
     .filter(
       (
         entry,
       ): entry is {
         readonly account: LimitAccount;
-        readonly session: ServerProviderUsageWindow;
-      } => entry.session !== undefined,
+        readonly window: ServerProviderUsageWindow;
+      } => entry.window !== undefined,
     );
-  if (withSession.length === 0) return null;
+  if (withWindow.length === 0) return null;
 
   const activeEntry =
-    withSession.find((entry) => entry.account.current === true) ?? withSession[0]!;
-  const activeRemaining = remainingPercent(activeEntry.session);
+    (options?.instanceId
+      ? withWindow.find((entry) => accountMatchesInstanceId(entry.account, options.instanceId!))
+      : undefined) ??
+    withWindow.find((entry) => entry.account.current === true) ??
+    withWindow[0]!;
+  const activeRemaining = remainingPercent(activeEntry.window);
 
   let idlestSummary: ComposerFiveHourQuota["idlestAccount"];
-  if (withSession.length > 1) {
-    const idlestEntry = [...withSession].sort((left, right) =>
-      compareIdlest(left.account, right.account, nowMs),
+  if (withWindow.length > 1) {
+    const idlestEntry = [...withWindow].sort(
+      (left, right) =>
+        remainingPercent(right.window) - remainingPercent(left.window) ||
+        compareIdlest(left.account, right.account, nowMs),
     )[0]!;
     idlestSummary = {
       accountKey: idlestEntry.account.key,
       label: accountDisplayLabel(idlestEntry.account),
-      remainingPercent: remainingPercent(idlestEntry.session),
+      remainingPercent: remainingPercent(idlestEntry.window),
     };
   }
 
@@ -530,8 +604,10 @@ export function selectComposerFiveHourQuota(
     driver: activeDriver,
     accountKey: activeEntry.account.key,
     accountLabel: accountDisplayLabel(activeEntry.account),
+    windowKind: activeEntry.window.kind,
+    windowLabel: composerWindowShortLabel(activeEntry.window),
     remainingPercent: activeRemaining,
-    resetsAt: activeEntry.session.resetsAt,
+    resetsAt: activeEntry.window.resetsAt,
     severity: getComposerQuotaSeverity(activeRemaining),
     idlestAccount: idlestSummary,
   };

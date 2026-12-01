@@ -229,6 +229,8 @@ describe("usageAccountMatrix", () => {
       driver: CODEX,
       accountKey: "current",
       accountLabel: "current@example.com",
+      windowKind: "session",
+      windowLabel: "5h",
       remainingPercent: 15,
       resetsAt: "2026-11-28T14:00:00.000Z",
       severity: "warning",
@@ -240,6 +242,98 @@ describe("usageAccountMatrix", () => {
     });
 
     expect(selectComposerFiveHourQuota([backup, current], ANTIGRAVITY, envA, NOW)).toBeNull();
+  });
+
+  it("selects the matching Google Antigravity instance, model bucket, and non-session fallback window", () => {
+    const envA = EnvironmentId.make("env-a");
+    const primaryAg = makeAccount({
+      key: "env-a:antigravity",
+      driver: ANTIGRAVITY,
+      email: "first@gmail.com",
+      sourceKind: undefined,
+      sourceLabel: null,
+      environments: [{ environmentId: envA, label: "Local" }],
+      redeem: {
+        environmentId: envA,
+        input: { instanceId: ProviderInstanceId.make("antigravity") },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 30,
+            windowDurationMins: 300,
+          },
+          {
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude & GPT (shared) · 5-hour",
+            usedPercent: 85,
+            windowDurationMins: 300,
+          },
+        ],
+      },
+    });
+    const secondAg = makeAccount({
+      key: "env-a:antigravity_hhsgm",
+      driver: ANTIGRAVITY,
+      email: "second@gmail.com",
+      sourceKind: undefined,
+      sourceLabel: null,
+      environments: [{ environmentId: envA, label: "Local" }],
+      redeem: {
+        environmentId: envA,
+        input: { instanceId: ProviderInstanceId.make("antigravity_hhsgm") },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "gemini-quota",
+            kind: "other",
+            label: "Gemini · Reported quota",
+            usedPercent: 20,
+          },
+        ],
+      },
+    });
+
+    const geminiQuota = selectComposerFiveHourQuota([primaryAg, secondAg], ANTIGRAVITY, envA, NOW, {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      model: "gemini-4-neon",
+    });
+    expect(geminiQuota).toMatchObject({
+      accountKey: "env-a:antigravity",
+      windowKind: "session",
+      windowLabel: "5h",
+      remainingPercent: 70,
+    });
+
+    const claudeViaAg = selectComposerFiveHourQuota([primaryAg, secondAg], ANTIGRAVITY, envA, NOW, {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      model: "claude-opus-5-5",
+    });
+    expect(claudeViaAg).toMatchObject({
+      accountKey: "env-a:antigravity",
+      windowKind: "session",
+      windowLabel: "5h",
+      remainingPercent: 15,
+      severity: "warning",
+    });
+
+    const olderAg = selectComposerFiveHourQuota([primaryAg, secondAg], ANTIGRAVITY, envA, NOW, {
+      instanceId: ProviderInstanceId.make("antigravity_hhsgm"),
+      model: "gemini-4-hydrogen",
+    });
+    expect(olderAg).toMatchObject({
+      accountKey: "env-a:antigravity_hhsgm",
+      windowKind: "other",
+      windowLabel: "Quota",
+      remainingPercent: 80,
+    });
   });
 
   it("merges duplicate CMA accounts across environments and native Codex into one row", () => {
