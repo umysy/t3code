@@ -225,6 +225,7 @@ const quotaWindow = (
   ) {
     throw new CmaProbeFailure({ command, kind: "invalidJson" });
   }
+  if (windowMinutes === 0) return undefined;
   const resetAtMs = optionalNumber(value, "resetAtMs");
   if (
     ("resetAtMs" in value && resetAtMs === undefined) ||

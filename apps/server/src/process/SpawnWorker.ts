@@ -9,6 +9,11 @@ import * as Layer from "effect/Layer";
 import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import {
+  killWindowsProcessTreeSync,
+  reapWindowsDirectChildren,
+  registerWindowsExitTreeCleanup,
+} from "../fork/processTree.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -183,6 +188,8 @@ class WorkerChild
   spawned = false;
   exited = false;
   killsTree = false;
+  pendingTreeKill = false;
+  treeKilled = false;
   readonly #writes = new Map<number, Array<(error?: Error | null) => void>>();
   readonly #finals = new Map<number, (error?: Error | null) => void>();
   readonly #paused = new Set<number>();
@@ -270,8 +277,13 @@ class WorkerChild
   kill(signal: NodeJS.Signals | number = "SIGTERM"): boolean {
     if (this.exited) return false;
     this.killed = true;
-    if (this.killsTree && this.pid !== undefined) this.worker.pool.killTree(this.pid, () => {});
-    else this.worker.post({ type: "kill", id: this.id, signal });
+    if (this.killsTree && this.pid !== undefined) {
+      this.treeKilled = true;
+      this.worker.pool.killTree(this.pid, () => {});
+    } else {
+      if (this.killsTree) this.pendingTreeKill = true;
+      this.worker.post({ type: "kill", id: this.id, signal });
+    }
     return true;
   }
 
@@ -384,6 +396,10 @@ class SpawnWorker {
         child.spawned = true;
         child.pid = message.pid;
         child.emit("spawn");
+        if (child.pendingTreeKill && child.pid !== undefined && !child.treeKilled) {
+          child.treeKilled = true;
+          this.pool.killTree(child.pid, () => {});
+        }
         break;
       case "error":
         if (!child.spawned) {
@@ -410,6 +426,17 @@ class SpawnWorker {
         break;
       case "exit":
         child.exit(message.code, message.signal);
+        if (
+          this.pool.platform === "win32" &&
+          child.killsTree &&
+          !child.treeKilled &&
+          child.pid !== undefined
+        ) {
+          child.treeKilled = true;
+          reapWindowsDirectChildren(child.pid, (descendantPid) =>
+            this.pool.killTree(descendantPid, () => {}),
+          );
+        }
         break;
       case "close":
         child.emit("close", child.exitCode, child.signalCode);
@@ -532,12 +559,42 @@ class SpawnWorkerPool {
     if (idle.length > MAX_IDLE_WORKERS) worker.close();
   }
 
+  livePids(): ReadonlyArray<number> {
+    const pids: number[] = [];
+    for (const worker of this.workers) {
+      for (const child of worker.children.values()) {
+        if (!child.exited && child.pid !== undefined) pids.push(child.pid);
+      }
+    }
+    return pids;
+  }
+
   close(): void {
-    for (const worker of this.workers) worker.close();
+    for (const worker of this.workers) {
+      for (const child of worker.children.values()) {
+        if (!child.exited && child.pid !== undefined && this.platform === "win32") {
+          killWindowsProcessTreeSync(child.pid);
+        }
+        if (!child.exited) {
+          child.exit(null, "SIGKILL");
+        }
+        child.abandon();
+      }
+      worker.children.clear();
+      worker.close();
+    }
   }
 }
 
 let sharedPool: SpawnWorkerPool | undefined;
+
+function getSharedPool(): SpawnWorkerPool {
+  if (sharedPool) return sharedPool;
+  const pool = new SpawnWorkerPool("win32");
+  registerWindowsExitTreeCleanup(() => pool.livePids());
+  sharedPool = pool;
+  return pool;
+}
 
 /** A piped `child_process.spawn` for Windows launches outside Effect's spawner. */
 export const spawnPiped = (
@@ -545,7 +602,7 @@ export const spawnPiped = (
   args: ReadonlyArray<string>,
   options: Omit<NodeChildProcess.SpawnOptions, "stdio">,
 ) => {
-  const child = (sharedPool ??= new SpawnWorkerPool("win32")).spawn(command, args, {
+  const child = getSharedPool().spawn(command, args, {
     ...options,
     stdio: ["pipe", "pipe", "pipe"],
   });

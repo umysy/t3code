@@ -19,6 +19,13 @@ import * as CmaUsageReader from "./cmaUsageReader.ts";
 const CMA_SOURCE_ID = UsageLimitSourceId.make("cma");
 const CMA_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(5));
 
+const cmaWindowKind = (window: CmaUsageReader.CmaUsageWindow): "session" | "weekly" => {
+  if (window.windowMinutes !== undefined && window.windowMinutes > 0) {
+    return window.windowMinutes >= 1_440 ? "weekly" : "session";
+  }
+  return window.id === "primary" ? "session" : "weekly";
+};
+
 const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAccount => ({
   id: account.id,
   driver: ProviderDriverKind.make("codex"),
@@ -32,7 +39,7 @@ const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAc
     checkedAt: account.quota.checkedAt,
     windows: account.quota.windows.map((window) => ({
       id: window.id,
-      kind: window.id === "primary" ? "session" : "weekly",
+      kind: cmaWindowKind(window),
       label: window.label,
       usedPercent: window.usedPercent,
       ...(window.resetsAt ? { resetsAt: window.resetsAt } : {}),

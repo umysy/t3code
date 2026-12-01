@@ -158,3 +158,44 @@ it.effect("redeems a CMA reset credit through UsageLimitSources and immediately 
     ]),
   );
 });
+
+it.effect("derives CMA window kind from window duration rather than slot name", () =>
+  Effect.gen(function* () {
+    const extension = yield* UsageLimitSources.UsageLimitSourceExtension;
+    const [snapshot] = yield* extension.read([]);
+    expect(snapshot?.accounts[0]?.usageLimits.windows).toEqual([
+      {
+        id: "primary",
+        kind: "weekly",
+        label: "7-day",
+        usedPercent: 100,
+        windowDurationMins: 10_080,
+      },
+    ]);
+  }).pipe(
+    Effect.provide(
+      CmaUsageSource.layer.pipe(
+        Layer.provide(
+          readerLayer(
+            Effect.succeed([
+              {
+                ...account,
+                quota: {
+                  checkedAt: "2026-11-21T00:00:00.000Z",
+                  windows: [
+                    {
+                      id: "primary" as const,
+                      label: "7-day",
+                      usedPercent: 100,
+                      windowMinutes: 10_080,
+                    },
+                  ],
+                },
+              },
+            ]),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
