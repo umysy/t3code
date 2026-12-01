@@ -37,8 +37,9 @@ import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
   isAuthorizationFailure,
   request,
-  subscribeDynamic,
+  subscribeDynamicWithSubscriptionIdentity,
   subscriptionRetryDelay,
+  type RpcSubscriptionIdentity,
 } from "../rpc/client.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
@@ -259,7 +260,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
-  let subscriptionStartedAt: number | undefined;
+  type ThreadSyncDiagnostic = {
+    readonly identity: RpcSubscriptionIdentity;
+    readonly startedAt: number;
+    readonly attempt: number;
+    readonly generation: number;
+  };
+  let activeDiagnostic: ThreadSyncDiagnostic | undefined;
   const cacheLoadStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
   const candidate = resumeCache?.snapshot;
   const retained =
@@ -480,6 +487,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       readonly resetHistory?: boolean;
       readonly history?: ThreadHistoryMeta;
     },
+    diagnostic?: ThreadSyncDiagnostic,
   ) {
     const logFirstProjection =
       isClientSyncDebugEnabled() && Option.isNone((yield* SubscriptionRef.get(state)).data);
@@ -509,16 +517,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       };
     });
     if (logFirstProjection) {
-      const connection = yield* SubscriptionRef.get(supervisor.state);
       yield* logClientSyncDiagnostic("thread-projection-applied", {
         source: "fresh",
         turnItemCount: thread.turnItems.length,
         environmentId,
-        attempt: connection.attempt,
-        generation: connection.generation,
-        ...(subscriptionStartedAt === undefined
+        ...(diagnostic === undefined
           ? {}
-          : { elapsedMs: performance.now() - subscriptionStartedAt }),
+          : {
+              attempt: diagnostic.attempt,
+              generation: diagnostic.generation,
+              elapsedMs: performance.now() - diagnostic.startedAt,
+            }),
       });
     }
     // Active projections can update many times per second and retain large tool
@@ -694,23 +703,21 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const applyItemLocked = Effect.fn("EnvironmentThreadState.applyItemLocked")(function* (
     item: OrchestrationV2ThreadStreamItem,
+    diagnostic: ThreadSyncDiagnostic | undefined,
   ) {
     if (item.kind === "synchronized") {
-      if (isClientSyncDebugEnabled()) {
+      if (diagnostic !== undefined && isClientSyncDebugEnabled()) {
         const synchronizedState = yield* SubscriptionRef.get(state);
-        const connection = yield* SubscriptionRef.get(supervisor.state);
         yield* logClientSyncDiagnostic("thread-synchronized", {
           turnItemCount: Option.match(synchronizedState.data, {
             onNone: () => 0,
             onSome: (data) => data.turnItems.length,
           }),
           sequence: yield* SubscriptionRef.get(lastSequence),
-          ...(subscriptionStartedAt === undefined
-            ? {}
-            : { durationMs: performance.now() - subscriptionStartedAt }),
+          durationMs: performance.now() - diagnostic.startedAt,
           environmentId,
-          attempt: connection.attempt,
-          generation: connection.generation,
+          attempt: diagnostic.attempt,
+          generation: diagnostic.generation,
         });
       }
       yield* Ref.set(awaitingCompletion, false);
@@ -742,6 +749,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               },
             }
           : { resetHistory: true },
+        diagnostic,
       );
       return;
     }
@@ -751,12 +759,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   // Keep this per-batch streaming path untraced for the same reason as applyEventsLocked.
   const applyItems = Effect.fnUntraced(function* (
-    items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
+    items: ReadonlyArray<
+      readonly [unknown, RpcSubscriptionIdentity, OrchestrationV2ThreadStreamItem]
+    >,
   ) {
     yield* applyLock.withPermits(1)(
       Effect.gen(function* () {
         let events: SequencedItem[] = [];
-        for (const item of items) {
+        for (const [, identity, item] of items) {
           if (
             item.kind === "unknown-event" ||
             (item.kind === "event" && item.event.type !== "thread.deleted")
@@ -766,7 +776,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }
           yield* applyEventsLocked(events);
           events = [];
-          yield* applyItemLocked(item);
+          yield* applyItemLocked(
+            item,
+            activeDiagnostic?.identity === identity ? activeDiagnostic : undefined,
+          );
         }
         yield* applyEventsLocked(events);
         yield* remember;
@@ -1072,10 +1085,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     never,
     EnvironmentSupervisor.EnvironmentSupervisor
   > =>
-    subscribeDynamic(
+    subscribeDynamicWithSubscriptionIdentity(
       ORCHESTRATION_V2_WS_METHODS.subscribeThread,
-      Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
-        subscriptionStartedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+      Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session, identity) {
+        const startedAt = isClientSyncDebugEnabled() ? performance.now() : undefined;
+        const connection =
+          startedAt === undefined ? undefined : yield* SubscriptionRef.get(supervisor.state);
+        const diagnostic =
+          startedAt === undefined || connection === undefined
+            ? undefined
+            : {
+                identity,
+                startedAt,
+                attempt: connection.attempt,
+                generation: connection.generation,
+              };
+        activeDiagnostic = diagnostic;
         let current = yield* SubscriptionRef.get(state);
         // A delete event already cleared this thread. Park without opening the socket.
         if (current.status === "deleted" && httpMisses === 0) {
@@ -1083,13 +1108,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }
 
         const config = yield* Effect.option(session.initialConfig);
-        if (subscriptionStartedAt !== undefined) {
-          const connection = yield* SubscriptionRef.get(supervisor.state);
+        if (diagnostic !== undefined) {
           yield* logClientSyncDiagnostic("thread-subscription-config-ready", {
-            durationMs: performance.now() - subscriptionStartedAt,
+            durationMs: performance.now() - diagnostic.startedAt,
             environmentId,
-            attempt: connection.attempt,
-            generation: connection.generation,
+            attempt: diagnostic.attempt,
+            generation: diagnostic.generation,
           });
         }
         yield* Ref.set(awaitingCompletion, true);
@@ -1145,7 +1169,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                           latestLocalTurnOrdinal: httpResult.history.latestLocalTurnOrdinal ?? null,
                         }
                       : EMPTY_THREAD_HISTORY_META;
-                  yield* setThread(httpResult.snapshot.projection, { history });
+                  yield* setThread(httpResult.snapshot.projection, { history }, diagnostic);
                   yield* remember;
                 }),
               );
