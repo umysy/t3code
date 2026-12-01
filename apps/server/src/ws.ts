@@ -1146,22 +1146,22 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       }
       const replay = coalesceLiveUpdatedEvents(replayed);
       const replayEncodedBytes = threadReplayEncodedBytes(replay);
-      if (replayStartedAt !== undefined) {
-        yield* Effect.logDebug("sync.server.thread.ws", {
-          mode: "replay",
-          durationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
-          afterSequence: input.afterSequence,
-          highWater,
-          replayed: replay.length,
-          replayEncodedBytes,
-        });
-      }
       const plan = decideThreadResume({
         afterSequence: input.afterSequence,
         highWater,
         replayEventCount: replay.length,
         replayEncodedBytes,
       });
+      if (replayStartedAt !== undefined) {
+        yield* Effect.logDebug("sync.server.thread.ws", {
+          mode: plan.mode === "snapshot" ? "snapshot-fallback" : "replay",
+          durationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
+          afterSequence: input.afterSequence,
+          highWater,
+          replayed: replay.length,
+          measuredReplayEncodedBytes: replayEncodedBytes,
+        });
+      }
       if (plan.mode === "snapshot") {
         return yield* snapshotThenLive(replayStartedAt);
       }
@@ -1445,6 +1445,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           skipUnknownEventTypes: true,
         })
         .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect);
+      if (
+        input.afterSequence < highWater &&
+        input.afterSequence < (yield* applicationEvents.prunedThroughSequence)
+      ) {
+        return yield* fromSnapshot;
+      }
       if (startedAt !== undefined && replayStartedAt !== undefined) {
         yield* Effect.logDebug("sync.server.shell.ws", {
           mode: "resume",
@@ -1455,12 +1461,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           replayDurationMs: Number((yield* Clock.monotonicTimeNanos) - replayStartedAt) / 1e6,
           estimatedStoredReplayEventBytes: estimateJsonUtf8Bytes(replayed),
         });
-      }
-      if (
-        input.afterSequence < highWater &&
-        input.afterSequence < (yield* applicationEvents.prunedThroughSequence)
-      ) {
-        return yield* fromSnapshot;
       }
       const replay = toShellStream(Stream.fromIterable(replayed));
       return composeShellStreamWithEnrichment({
