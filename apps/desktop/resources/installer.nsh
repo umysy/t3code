@@ -35,6 +35,12 @@
 !macro customInit
   Push $0
   Push $1
+  ${If} $LOCALAPPDATA != ""
+    ; Helps child processes (old-uninstaller, PowerShell); ElectronUpdater sanitizes TEMP before launch so NSIS $PLUGINSDIR is also clean.
+    CreateDirectory "$LOCALAPPDATA\Temp"
+    System::Call 'kernel32::SetEnvironmentVariable(t "TEMP", t "$LOCALAPPDATA\Temp")'
+    System::Call 'kernel32::SetEnvironmentVariable(t "TMP", t "$LOCALAPPDATA\Temp")'
+  ${EndIf}
   ${If} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   ${AndIf} $INSTDIR != ""
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'

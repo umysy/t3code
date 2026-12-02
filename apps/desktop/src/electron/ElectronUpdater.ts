@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -5,6 +6,11 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { AppImageUpdater, autoUpdater } from "electron-updater";
+
+import {
+  sanitizeWindowsUpdaterTempEnv,
+  spawnWindowsUpdateRecoveryWatchdog,
+} from "../fork/windowsUpdaterResilience.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -92,6 +98,7 @@ export class ElectronUpdater extends Context.Service<
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
+      readonly installerPath?: string | undefined;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -167,23 +174,27 @@ export const make = ElectronUpdater.of({
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
-  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
+  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
+    installerPath,
   }) {
-    return Effect.suspend(() => {
-      const channel = autoUpdater.channel;
-      if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
-      return Effect.try({
-        try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
-        catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
-      });
+    const platform = yield* HostProcess.Platform;
+    const channel = autoUpdater.channel;
+    if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
+    if (platform === "win32") {
+      sanitizeWindowsUpdaterTempEnv(process.env);
+      spawnWindowsUpdateRecoveryWatchdog({ platform, installerPath });
+    }
+    return yield* Effect.try({
+      try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
+      catch: (cause) =>
+        new ElectronUpdaterQuitAndInstallError({
+          channel,
+          isSilent,
+          isForceRunAfter,
+          cause,
+        }),
     });
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {

@@ -35,6 +35,7 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { detectPollutedWindowsTempDir } from "../fork/windowsUpdaterResilience.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
@@ -960,9 +961,11 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
+          const installerPath = Option.getOrUndefined(yield* Ref.get(downloadedFileRef));
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,
+            ...(installerPath ? { installerPath } : {}),
           });
           return { accepted: true, completed: false, failed: false };
         }).pipe(
@@ -1330,6 +1333,20 @@ export const make = Effect.gen(function* () {
 
       const appUpdateYmlConfig = yield* readAppUpdateYml;
       yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
+
+      if (environment.platform === "win32") {
+        const pollutedTemp = detectPollutedWindowsTempDir(process.env);
+        if (pollutedTemp) {
+          yield* logUpdaterWarning(
+            "Windows TEMP/TMP points inside a T3 project directory; updater will sanitize TEMP before installing.",
+            {
+              variable: pollutedTemp.variable,
+              value: pollutedTemp.value,
+              recommended: pollutedTemp.recommended,
+            },
+          );
+        }
+      }
 
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
