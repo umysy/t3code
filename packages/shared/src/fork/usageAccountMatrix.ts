@@ -7,7 +7,7 @@ import {
   type UsageLimitSourceSubscription,
 } from "@t3tools/contracts";
 
-import { remainingPercent, type LimitAccount } from "../usageLimits.ts";
+import { mergeLimitAccountOrigins, remainingPercent, type LimitAccount } from "../usageLimits.ts";
 
 export type AccountSortMode = "idlest" | "soonestReset" | "soonestExpiry" | "fixed";
 
@@ -20,11 +20,36 @@ export interface ExpiryWarning {
   readonly isExpired: boolean;
 }
 
+export interface MatrixQuotaPool {
+  readonly id: string;
+  readonly label: string | null;
+  readonly fiveHour: ServerProviderUsageWindow | null;
+  readonly sevenDay: ServerProviderUsageWindow | null;
+  readonly fallbackWindow: ServerProviderUsageWindow | null;
+  readonly nextReset: {
+    readonly atMs: number;
+    readonly windowId: string;
+  } | null;
+}
+
+export interface AccountQuotaSummary {
+  readonly pools: readonly MatrixQuotaPool[];
+}
+
+export interface PoolAvailabilityWinner {
+  readonly poolId: string;
+  readonly poolLabel: string | null;
+  readonly account: LimitAccount;
+  readonly fiveHourRemaining: number | null;
+  readonly sevenDayRemaining: number | null;
+}
+
 export interface ProviderAccountGroup {
   readonly driver: ProviderDriverKind;
   readonly mode: "single" | "matrix";
   readonly accounts: readonly LimitAccount[];
   readonly idlestAccount: LimitAccount | undefined;
+  readonly poolWinners: readonly PoolAvailabilityWinner[];
 }
 
 export interface ComposerFiveHourQuota {
@@ -80,35 +105,156 @@ export function accountErrorMessage(account: LimitAccount): string | undefined {
   return undefined;
 }
 
-export function getSessionWindow(account: LimitAccount): ServerProviderUsageWindow | undefined {
-  const windows = account.limits.windows;
+const ANTIGRAVITY_POOL_ORDER = [
+  "3p",
+  "gemini",
+  "gemini-argon",
+  "gemini-carbon",
+  "claude",
+  "gpt",
+] as const;
+
+function antigravityWindowPool(window: ServerProviderUsageWindow): {
+  readonly id: string;
+  readonly label: string;
+} {
+  const id = window.id.toLowerCase();
+  if (id === "3p" || id.startsWith("3p-")) {
+    return { id: "3p", label: "Claude & GPT (shared)" };
+  }
+  if (id === "gemini-argon" || id.startsWith("gemini-argon-")) {
+    return { id: "gemini-argon", label: "Gemini Argon" };
+  }
+  if (id === "gemini-carbon" || id.startsWith("gemini-carbon-")) {
+    return { id: "gemini-carbon", label: "Gemini Carbon" };
+  }
+  if (id === "gemini" || id.startsWith("gemini-")) {
+    return { id: "gemini", label: "Gemini" };
+  }
+  if (id === "claude" || id.startsWith("claude-")) {
+    return { id: "claude", label: "Claude" };
+  }
+  if (id === "gpt" || id.startsWith("gpt-")) {
+    return { id: "gpt", label: "GPT" };
+  }
+  return { id: window.id, label: window.label };
+}
+
+function selectFiveHourWindow(
+  windows: readonly ServerProviderUsageWindow[],
+): ServerProviderUsageWindow | null {
   return (
-    windows.find((w) => w.kind === "session") ?? windows.find((w) => w.windowDurationMins === 300)
+    windows.find((w) => w.kind === "session") ??
+    windows.find(
+      (w) => w.kind !== "weekly" && w.kind !== "monthly" && w.windowDurationMins === 300,
+    ) ??
+    null
   );
+}
+
+function selectSevenDayWindow(
+  windows: readonly ServerProviderUsageWindow[],
+  fiveHour: ServerProviderUsageWindow | null,
+): ServerProviderUsageWindow | null {
+  return (
+    windows.find((w) => w.kind === "weekly" && !w.modelIds?.length && w.id !== fiveHour?.id) ??
+    windows.find((w) => w.kind === "weekly" && w.id !== fiveHour?.id) ??
+    windows.find(
+      (w) =>
+        w.kind !== "session" &&
+        w.kind !== "monthly" &&
+        w.id !== fiveHour?.id &&
+        w.windowDurationMins === 10_080,
+    ) ??
+    null
+  );
+}
+
+function selectNextReset(
+  windows: readonly ServerProviderUsageWindow[],
+  nowMs: number,
+): MatrixQuotaPool["nextReset"] {
+  let soonest: MatrixQuotaPool["nextReset"] = null;
+  for (const w of windows) {
+    if (!w.resetsAt) continue;
+    const atMs = Date.parse(w.resetsAt);
+    if (!Number.isFinite(atMs) || atMs <= nowMs) continue;
+    if (soonest === null || atMs < soonest.atMs) {
+      soonest = { atMs, windowId: w.id };
+    }
+  }
+  return soonest;
+}
+
+export function summarizeAccountQuota(account: LimitAccount, nowMs: number): AccountQuotaSummary {
+  const windows = account.limits.windows;
+  if (account.driver === "antigravity" && windows.length > 0) {
+    const grouped = new Map<
+      string,
+      { readonly label: string; readonly windows: ServerProviderUsageWindow[] }
+    >();
+    for (const w of windows) {
+      const pool = antigravityWindowPool(w);
+      const existing = grouped.get(pool.id);
+      if (existing) {
+        existing.windows.push(w);
+      } else {
+        grouped.set(pool.id, { label: pool.label, windows: [w] });
+      }
+    }
+    const orderedIds = [...grouped.keys()].sort((left, right) => {
+      const leftRank = ANTIGRAVITY_POOL_ORDER.indexOf(
+        left as (typeof ANTIGRAVITY_POOL_ORDER)[number],
+      );
+      const rightRank = ANTIGRAVITY_POOL_ORDER.indexOf(
+        right as (typeof ANTIGRAVITY_POOL_ORDER)[number],
+      );
+      if (leftRank >= 0 && rightRank >= 0) return leftRank - rightRank;
+      if (leftRank >= 0) return -1;
+      if (rightRank >= 0) return 1;
+      return 0;
+    });
+    return {
+      pools: orderedIds.map((id) => {
+        const entry = grouped.get(id)!;
+        const fiveHour = selectFiveHourWindow(entry.windows);
+        const sevenDay = selectSevenDayWindow(entry.windows, fiveHour);
+        const fallbackWindow =
+          fiveHour === null && sevenDay === null ? (entry.windows[0] ?? null) : null;
+        return {
+          id,
+          label: entry.label,
+          fiveHour,
+          sevenDay,
+          fallbackWindow,
+          nextReset: selectNextReset(entry.windows, nowMs),
+        };
+      }),
+    };
+  }
+  const fiveHour = selectFiveHourWindow(windows);
+  const sevenDay = selectSevenDayWindow(windows, fiveHour);
+  const fallbackWindow = fiveHour === null && sevenDay === null ? (windows[0] ?? null) : null;
+  return {
+    pools: [
+      {
+        id: "default",
+        label: null,
+        fiveHour,
+        sevenDay,
+        fallbackWindow,
+        nextReset: selectNextReset(windows, nowMs),
+      },
+    ],
+  };
 }
 
 export function getWeeklyWindow(account: LimitAccount): ServerProviderUsageWindow | undefined {
-  const windows = account.limits.windows;
-  const session = getSessionWindow(account);
-  return (
-    windows.find((w) => w.kind === "weekly" && w.id !== session?.id) ??
-    windows.find(
-      (w) =>
-        w.id !== session?.id && w.windowDurationMins !== undefined && w.windowDurationMins >= 1440,
-    ) ??
-    windows.find((w) => w.id !== session?.id)
-  );
+  return summarizeAccountQuota(account, 0).pools[0]?.sevenDay ?? undefined;
 }
 
-export function getSoonestResetMs(account: LimitAccount, nowMs: number): number | undefined {
-  let soonest: number | undefined;
-  for (const w of account.limits.windows) {
-    if (!w.resetsAt) continue;
-    const ms = Date.parse(w.resetsAt);
-    if (!Number.isFinite(ms) || ms <= nowMs) continue;
-    if (soonest === undefined || ms < soonest) soonest = ms;
-  }
-  return soonest;
+function getSoonestResetMs(account: LimitAccount, nowMs: number): number | undefined {
+  return selectNextReset(account.limits.windows, nowMs)?.atMs;
 }
 
 export function getExpiryWarning(
@@ -129,17 +275,143 @@ export function getExpiryWarning(
   };
 }
 
-function accountPrimaryRemaining(account: LimitAccount): number {
-  const session = getSessionWindow(account);
-  if (session) return remainingPercent(session);
-  const weekly = getWeeklyWindow(account);
-  if (weekly) return remainingPercent(weekly);
-  return -1;
+function rawRemainingPercent(window: ServerProviderUsageWindow): number {
+  return Math.max(0, Math.min(100, 100 - (window.usedPercent ?? 0)));
 }
 
-function accountSecondaryRemaining(account: LimitAccount): number {
-  const weekly = getWeeklyWindow(account);
-  return weekly ? remainingPercent(weekly) : -1;
+interface PoolRankMetrics {
+  readonly tier: number;
+  readonly bottleneck: number;
+  readonly fiveHour: number;
+  readonly sevenDay: number;
+  readonly nextResetMs: number;
+}
+
+function poolRankMetrics(pool: MatrixQuotaPool): PoolRankMetrics {
+  const h5 = pool.fiveHour ? rawRemainingPercent(pool.fiveHour) : null;
+  const d7 = pool.sevenDay ? rawRemainingPercent(pool.sevenDay) : null;
+  const fallback = pool.fallbackWindow ? rawRemainingPercent(pool.fallbackWindow) : null;
+  const nextResetMs = pool.nextReset?.atMs ?? Number.POSITIVE_INFINITY;
+  if (h5 === null && d7 === null && fallback === null) {
+    return { tier: 0, bottleneck: -1, fiveHour: -1, sevenDay: -1, nextResetMs };
+  }
+  const exhausted =
+    (h5 !== null && h5 <= 0) || (d7 !== null && d7 <= 0) || (fallback !== null && fallback <= 0);
+  if (exhausted) {
+    return {
+      tier: 1,
+      bottleneck: 0,
+      fiveHour: h5 ?? -1,
+      sevenDay: d7 ?? -1,
+      nextResetMs,
+    };
+  }
+  if (h5 !== null && d7 !== null) {
+    return {
+      tier: 3,
+      bottleneck: Math.min(h5, d7),
+      fiveHour: h5,
+      sevenDay: d7,
+      nextResetMs,
+    };
+  }
+  const reported = h5 ?? d7 ?? fallback ?? 0;
+  return {
+    tier: 2,
+    bottleneck: reported,
+    fiveHour: h5 ?? -1,
+    sevenDay: d7 ?? -1,
+    nextResetMs,
+  };
+}
+
+function comparePoolMetrics(
+  left: PoolRankMetrics,
+  right: PoolRankMetrics,
+  leftKey: string,
+  rightKey: string,
+): number {
+  if (right.tier !== left.tier) return right.tier - left.tier;
+  if (right.bottleneck !== left.bottleneck) return right.bottleneck - left.bottleneck;
+  if (right.fiveHour !== left.fiveHour) return right.fiveHour - left.fiveHour;
+  if (right.sevenDay !== left.sevenDay) return right.sevenDay - left.sevenDay;
+  if (left.nextResetMs !== right.nextResetMs) return left.nextResetMs - right.nextResetMs;
+  return leftKey.localeCompare(rightKey);
+}
+
+function bestAccountPoolMetrics(account: LimitAccount, nowMs: number): PoolRankMetrics {
+  const pools = summarizeAccountQuota(account, nowMs).pools;
+  let best = poolRankMetrics(
+    pools[0] ?? {
+      id: "default",
+      label: null,
+      fiveHour: null,
+      sevenDay: null,
+      fallbackWindow: null,
+      nextReset: null,
+    },
+  );
+  for (let index = 1; index < pools.length; index += 1) {
+    const candidate = poolRankMetrics(pools[index]!);
+    if (comparePoolMetrics(candidate, best, account.key, account.key) < 0) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+export function selectPoolAvailabilityWinners(
+  accounts: readonly LimitAccount[],
+  nowMs: number,
+): readonly PoolAvailabilityWinner[] {
+  const eligible = accounts.filter(
+    (account) => !isAccountInErrorState(account) && account.enabled !== false,
+  );
+  if (eligible.length === 0) return [];
+
+  const summaries = eligible.map((account) => ({
+    account,
+    summary: summarizeAccountQuota(account, nowMs),
+  }));
+  const poolOrder: Array<{ readonly id: string; readonly label: string | null }> = [];
+  for (const { summary } of summaries) {
+    for (const pool of summary.pools) {
+      if (!poolOrder.some((entry) => entry.id === pool.id)) {
+        poolOrder.push({ id: pool.id, label: pool.label });
+      }
+    }
+  }
+
+  const winners: PoolAvailabilityWinner[] = [];
+  for (const { id, label } of poolOrder) {
+    let best:
+      | {
+          readonly account: LimitAccount;
+          readonly pool: MatrixQuotaPool;
+          readonly metrics: PoolRankMetrics;
+        }
+      | undefined;
+    for (const { account, summary } of summaries) {
+      const pool = summary.pools.find((entry) => entry.id === id);
+      if (!pool) continue;
+      const metrics = poolRankMetrics(pool);
+      // Exhausted (tier 1) or empty (tier 0) accounts cannot be recommended as most available.
+      if (metrics.tier < 2) continue;
+      if (!best || comparePoolMetrics(metrics, best.metrics, account.key, best.account.key) < 0) {
+        best = { account, pool, metrics };
+      }
+    }
+    if (best) {
+      winners.push({
+        poolId: id,
+        poolLabel: label,
+        account: best.account,
+        fiveHourRemaining: best.pool.fiveHour ? remainingPercent(best.pool.fiveHour) : null,
+        sevenDayRemaining: best.pool.sevenDay ? remainingPercent(best.pool.sevenDay) : null,
+      });
+    }
+  }
+  return winners;
 }
 
 function accountExpiryMs(account: LimitAccount): number | undefined {
@@ -150,13 +422,12 @@ function accountExpiryMs(account: LimitAccount): number | undefined {
 }
 
 function compareIdlest(left: LimitAccount, right: LimitAccount, nowMs: number): number {
-  const primaryDiff = accountPrimaryRemaining(right) - accountPrimaryRemaining(left);
-  if (primaryDiff !== 0) return primaryDiff;
-  const secondaryDiff = accountSecondaryRemaining(right) - accountSecondaryRemaining(left);
-  if (secondaryDiff !== 0) return secondaryDiff;
-  const leftReset = getSoonestResetMs(left, nowMs) ?? Number.POSITIVE_INFINITY;
-  const rightReset = getSoonestResetMs(right, nowMs) ?? Number.POSITIVE_INFINITY;
-  return leftReset - rightReset;
+  return comparePoolMetrics(
+    bestAccountPoolMetrics(left, nowMs),
+    bestAccountPoolMetrics(right, nowMs),
+    left.key,
+    right.key,
+  );
 }
 
 export function sortProviderAccounts(
@@ -305,6 +576,7 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
       }
     }
   }
+  const origins = mergeLimitAccountOrigins(...group.map((account) => account.origins));
 
   const seenSources: string[] = [];
   for (const account of group) {
@@ -337,6 +609,7 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
     plan: planSource?.plan ?? winner.plan,
     accentColor: group.find((account) => account.accentColor)?.accentColor,
     environments,
+    ...(origins.length > 0 ? { origins } : {}),
     sourceLabel:
       seenSources.length > 0 ? seenSources.join(", ") : (winner.sourceLabel ?? first.sourceLabel),
     redeem,
@@ -459,15 +732,18 @@ export function groupAccountsByProvider(
   for (const [driver, driverAccounts] of byDriver) {
     if (driverAccounts.length === 0) continue;
     const healthy = driverAccounts.filter((a) => !isAccountInErrorState(a));
+    const poolWinners = selectPoolAvailabilityWinners(driverAccounts, nowMs);
     const idlestAccount =
-      healthy.length > 0
+      poolWinners[0]?.account ??
+      (healthy.length > 0
         ? [...healthy].sort((left, right) => compareIdlest(left, right, nowMs))[0]
-        : undefined;
+        : undefined);
     groups.push({
       driver,
       mode: driverAccounts.length === 1 ? "single" : "matrix",
       accounts: driverAccounts,
       idlestAccount,
+      poolWinners,
     });
   }
   return groups;

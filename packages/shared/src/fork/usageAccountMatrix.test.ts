@@ -12,9 +12,12 @@ import {
   getComposerQuotaSeverity,
   getExpiryWarning,
   getQuotaSeverity,
+  getWeeklyWindow,
   groupAccountsByProvider,
   selectComposerFiveHourQuota,
+  selectPoolAvailabilityWinners,
   sortProviderAccounts,
+  summarizeAccountQuota,
 } from "./usageAccountMatrix.ts";
 
 const NOW = Date.parse("2026-11-28T12:00:00.000Z");
@@ -483,5 +486,228 @@ describe("usageAccountMatrix", () => {
     expect(deduped[0]?.limits.windows[0]?.usedPercent).toBe(20);
     // CMA has no redeem on this row, so it falls back to the working native provider path.
     expect(deduped[0]?.redeem).toEqual(native.redeem);
+  });
+
+  it("summarizes Antigravity windows by pool and picks separate winners per pool", () => {
+    const accountA = makeAccount({
+      key: "ag-a",
+      driver: ANTIGRAVITY,
+      displayName: "Antigravity",
+      email: undefined,
+      sourceKind: undefined,
+      sourceLabel: null,
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude & GPT (shared) · 5-hour",
+            usedPercent: 0,
+            windowDurationMins: 300,
+          },
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 45,
+            windowDurationMins: 300,
+            resetsAt: "2026-11-28T12:12:00.000Z",
+          },
+          {
+            id: "3p-weekly",
+            kind: "weekly",
+            label: "Claude & GPT (shared) · Weekly",
+            usedPercent: 80,
+            windowDurationMins: 10080,
+            resetsAt: "2026-12-01T05:00:00.000Z",
+          },
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 50,
+            windowDurationMins: 10080,
+            resetsAt: "2026-12-04T03:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const accountB = makeAccount({
+      key: "ag-b",
+      driver: ANTIGRAVITY,
+      displayName: "Antigravity_casonhou",
+      email: undefined,
+      sourceKind: undefined,
+      sourceLabel: null,
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude & GPT (shared) · 5-hour",
+            usedPercent: 0,
+            windowDurationMins: 300,
+          },
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 36,
+            windowDurationMins: 300,
+            resetsAt: "2026-11-28T12:59:00.000Z",
+          },
+          {
+            id: "3p-weekly",
+            kind: "weekly",
+            label: "Claude & GPT (shared) · Weekly",
+            usedPercent: 100,
+            windowDurationMins: 10080,
+            resetsAt: "2026-12-01T01:00:00.000Z",
+          },
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 45,
+            windowDurationMins: 10080,
+            resetsAt: "2026-12-04T08:00:00.000Z",
+          },
+        ],
+      },
+    });
+
+    const summaryA = summarizeAccountQuota(accountA, NOW);
+    expect(summaryA.pools.map((pool) => [pool.id, pool.fiveHour?.id, pool.sevenDay?.id])).toEqual([
+      ["3p", "3p-5h", "3p-weekly"],
+      ["gemini", "gemini-5h", "gemini-weekly"],
+    ]);
+
+    const winnersForward = selectPoolAvailabilityWinners([accountA, accountB], NOW);
+    const winnersReverse = selectPoolAvailabilityWinners([accountB, accountA], NOW);
+    expect(
+      winnersForward.map((w) => [
+        w.poolId,
+        w.account.key,
+        w.fiveHourRemaining,
+        w.sevenDayRemaining,
+      ]),
+    ).toEqual([
+      ["3p", "ag-a", 100, 20],
+      ["gemini", "ag-b", 64, 55],
+    ]);
+    expect(winnersReverse.map((w) => [w.poolId, w.account.key])).toEqual([
+      ["3p", "ag-a"],
+      ["gemini", "ag-b"],
+    ]);
+  });
+
+  it("never falls back to a session window for 7D and pairs Gemini Carbon bucket IDs", () => {
+    const twoSessionsOnly = makeAccount({
+      key: "two-sessions",
+      driver: CODEX,
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "5-hour",
+            usedPercent: 10,
+            windowDurationMins: 300,
+          },
+          {
+            id: "secondary",
+            kind: "session",
+            label: "5-hour alt",
+            usedPercent: 20,
+            windowDurationMins: 300,
+          },
+        ],
+      },
+    });
+    expect(getWeeklyWindow(twoSessionsOnly)).toBeUndefined();
+
+    const carbonAccount = makeAccount({
+      key: "ag-carbon",
+      driver: ANTIGRAVITY,
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "gemini-carbon-5h",
+            kind: "session",
+            label: "Gemini Carbon · 5-hour",
+            usedPercent: 25,
+            windowDurationMins: 300,
+          },
+          {
+            id: "gemini-carbon-wtu-weekly",
+            kind: "weekly",
+            label: "Gemini Carbon · Weekly",
+            usedPercent: 30,
+            windowDurationMins: 10080,
+          },
+        ],
+      },
+    });
+    const summary = summarizeAccountQuota(carbonAccount, NOW);
+    expect(summary.pools).toHaveLength(1);
+    expect(summary.pools[0]).toMatchObject({
+      id: "gemini-carbon",
+      fiveHour: { id: "gemini-carbon-5h" },
+      sevenDay: { id: "gemini-carbon-wtu-weekly" },
+    });
+
+    // Exhausted 100/0 ranks below healthy 60/50
+    const exhaustedWeekly = makeAccount({
+      key: "exhausted-weekly",
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "5-hour",
+            usedPercent: 0,
+            windowDurationMins: 300,
+          },
+          {
+            id: "secondary",
+            kind: "weekly",
+            label: "7-day",
+            usedPercent: 100,
+            windowDurationMins: 10080,
+          },
+        ],
+      },
+    });
+    const balanced = makeAccount({
+      key: "balanced",
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "5-hour",
+            usedPercent: 40,
+            windowDurationMins: 300,
+          },
+          {
+            id: "secondary",
+            kind: "weekly",
+            label: "7-day",
+            usedPercent: 50,
+            windowDurationMins: 10080,
+          },
+        ],
+      },
+    });
+    expect(
+      sortProviderAccounts([exhaustedWeekly, balanced], "idlest", NOW).map((a) => a.key),
+    ).toEqual(["balanced", "exhausted-weekly"]);
+    expect(selectPoolAvailabilityWinners([exhaustedWeekly], NOW)).toEqual([]);
   });
 });

@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - Windows regression test invokes powershell.exe to validate the generated watchdog matcher.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it, vi } from "@effect/vitest";
@@ -136,6 +139,7 @@ describe("windowsUpdaterResilience", () => {
         Buffer.from(buildWindowsUpdateRecoveryWatchdogScript(), "utf16le").toString("base64"),
       ],
       expect.objectContaining({
+        cwd: "C:\\Users\\agent\\AppData\\Local\\Temp",
         detached: true,
         windowsHide: true,
         stdio: "ignore",
@@ -157,6 +161,13 @@ describe("windowsUpdaterResilience", () => {
     const script = buildWindowsUpdateRecoveryWatchdogScript();
     expect(script).toContain("$_.ProcessId -ne $PID");
     expect(script).toContain("--type=");
+    expect(script).toContain("daemon\\.js");
+    expect(script).toContain("agent-device");
+    expect(script).toContain("[System.Diagnostics.Stopwatch]::StartNew()");
+    expect(script).toContain("@(Find-ActiveInstallers -Procs $procs)");
+    expect(script).toContain("deadline_exceeded killing stalled installers=");
+    expect(script).toContain("restoring_rollback");
+    expect(script).toContain("ELECTRON_RUN_AS_NODE");
     expect(script).toContain("SessionId");
     expect(script).not.toContain("--updated");
     expect(script).not.toContain("--force-run");
@@ -165,10 +176,10 @@ describe("windowsUpdaterResilience", () => {
   });
 
   it.runIf(HostProcess.Platform.defaultValue() === "win32")(
-    "retains observed installer descendants across polls and ignores unrelated NSIS helpers",
+    "retains observed installer descendants across polls (0, 1, and 2+) and ignores unrelated NSIS helpers",
     () => {
       const full = buildWindowsUpdateRecoveryWatchdogScript();
-      const fnBlock = full.split("$exitDeadline")[0] ?? "";
+      const fnBlock = full.split("$exitWatch")[0] ?? "";
       const harness = [
         fnBlock,
         `$t1 = Get-Date '2026-12-02T12:00:00Z'`,
@@ -179,6 +190,10 @@ describe("windowsUpdaterResilience", () => {
         `  [pscustomobject]@{ ProcessId = 202; ParentProcessId = 1; ExecutablePath = 'C:\\Other\\Temp\\old-uninstaller.exe'; CreationDate = $t1 }`,
         `)`,
         `$r0 = @(Find-ActiveInstallers -Procs $unrelated)`,
+        `$lone = $unrelated + @(`,
+        `  [pscustomobject]@{ ProcessId = 300; ParentProcessId = 1; ExecutablePath = 'C:\\Temp\\custom-installer.exe'; CreationDate = $t1 }`,
+        `)`,
+        `$rLone = @(Find-ActiveInstallers -Procs $lone)`,
         `$snap1 = $unrelated + @(`,
         `  [pscustomobject]@{ ProcessId = 300; ParentProcessId = 1; ExecutablePath = 'C:\\Temp\\custom-installer.exe'; CreationDate = $t1 },`,
         `  [pscustomobject]@{ ProcessId = 301; ParentProcessId = 300; ExecutablePath = 'C:\\Temp\\ns1\\old-uninstaller.exe'; CreationDate = $t1 },`,
@@ -195,7 +210,10 @@ describe("windowsUpdaterResilience", () => {
         `)`,
         `$r3 = @(Find-ActiveInstallers -Procs $snap3)`,
         `@{`,
+        `  c0 = $r0.Count`,
+        `  cLone = $rLone.Count`,
         `  r0 = @($r0 | ForEach-Object { $_.ProcessId })`,
+        `  rLone = @($rLone | ForEach-Object { $_.ProcessId })`,
         `  r1 = @($r1 | ForEach-Object { $_.ProcessId })`,
         `  r2 = @($r2 | ForEach-Object { $_.ProcessId })`,
         `  r3 = @($r3 | ForEach-Object { $_.ProcessId })`,
@@ -217,11 +235,55 @@ describe("windowsUpdaterResilience", () => {
         },
       ).trim();
       expect(JSON.parse(raw)).toEqual({
+        c0: 0,
+        cLone: 1,
         r0: [],
+        rLone: [300],
         r1: [300, 301, 302],
         r2: [301, 302],
         r3: [],
       });
+    },
+  );
+
+  it.runIf(HostProcess.Platform.defaultValue() === "win32")(
+    "parses and executes t3-update-swap.ps1 cleanly on an unlocked Windows install directory",
+    () => {
+      const scriptPath = NodePath.resolve(
+        import.meta.dirname,
+        "../../resources/t3-update-swap.ps1",
+      );
+      const tmpRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-swap-test-"));
+      const instDir = NodePath.join(tmpRoot, "t3code");
+      const logDir = NodePath.join(tmpRoot, "logs");
+      try {
+        NodeFS.mkdirSync(NodePath.join(instDir, "resources"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(instDir, "T3 Code Fork.exe"), "stub", "utf8");
+        NodeFS.writeFileSync(NodePath.join(instDir, "resources", "app.asar"), "stub", "utf8");
+
+        const result = NodeChildProcess.spawnSync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              T3CODE_INSTALL_DIR: instDir,
+              T3CODE_APP_EXE: "T3 Code Fork.exe",
+              T3CODE_LOG_DIR: logDir,
+              T3CODE_SKIP_ROLLBACK_GUARD: "1",
+            },
+          },
+        );
+        expect(result.status).toBe(0);
+        const rollbackDir = result.stdout.trim();
+        expect(rollbackDir.startsWith(`${instDir}.t3-rollback-`)).toBe(true);
+        expect(NodeFS.existsSync(instDir)).toBe(false);
+        expect(NodeFS.existsSync(NodePath.join(rollbackDir, "T3 Code Fork.exe"))).toBe(true);
+        expect(NodeFS.existsSync(NodePath.join(logDir, "nsis-install.log"))).toBe(true);
+      } finally {
+        NodeFS.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     },
   );
 });

@@ -19,8 +19,10 @@ import {
   collectLimitAccounts,
   collectExternalUsageLinks,
   collectLimitPools,
+  diagnoseLimitPresentations,
   elapsedShare,
   exhaustedUsageWindow,
+  formatAccountOrigins,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
@@ -288,7 +290,47 @@ describe("pools", () => {
         { environmentId: "env-b", label: "Desktop" },
       ],
     });
+    expect(accounts[0]?.origins).toHaveLength(3);
+    expect(formatAccountOrigins(accounts[0]!)).toBe("Laptop, Desktop");
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(55);
+
+    const diagnostic = diagnoseLimitPresentations(input);
+    expect(diagnostic.environmentCount).toBe(2);
+    expect(diagnostic.accounts).toHaveLength(1);
+    expect(diagnostic.accounts[0]?.formattedOrigins).toBe("Laptop, Desktop");
+    expect(diagnostic.accounts[0]?.originEnvironmentIds).toEqual(["env-a", "env-b"]);
+    expect(JSON.stringify(diagnostic)).not.toContain("same@example.com");
+
+    // Hub-only account on one environment must keep its environment prefix under All environments.
+    const hubOnlyMultiEnv = new Map([
+      [EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [] } }],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: {
+            providers: [],
+            usageLimitSources: [
+              {
+                ...source,
+                label: "CMA",
+                accounts: [
+                  {
+                    id: "codex-solo",
+                    driver: ProviderDriverKind.make("codex"),
+                    email: "solo@example.com",
+                    usageLimits: { checkedAt, windows: [{ ...window, usedPercent: 10 }] },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+    const hubOnlyAccounts = collectLimitAccounts(hubOnlyMultiEnv);
+    expect(hubOnlyAccounts).toHaveLength(1);
+    expect(formatAccountOrigins(hubOnlyAccounts[0]!)).toBe("Desktop · CMA");
   });
 
   it("uses the freshest reported plan even when the newest quota has no plan", () => {

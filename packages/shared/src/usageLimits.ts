@@ -295,6 +295,16 @@ function hubIdentity(environmentId: EnvironmentId, source: UsageLimitSourceSnaps
   return endpoint && !local ? endpoint : `${environmentId}:${source.id}`;
 }
 
+export interface LimitAccountOrigin {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly sourceKind: "native" | "hub";
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly sourceId?: UsageLimitSourceSnapshot["id"] | undefined;
+  readonly sourceLabel?: string | undefined;
+  readonly sourceAccountId?: string | undefined;
+}
+
 export interface LimitAccount extends CmaLimitAccountMetadata {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
@@ -306,12 +316,196 @@ export interface LimitAccount extends CmaLimitAccountMetadata {
     readonly environmentId: EnvironmentId;
     readonly label: string;
   }>;
+  readonly origins?: readonly LimitAccountOrigin[] | undefined;
   readonly sourceLabel: string | null;
   readonly redeem: {
     readonly environmentId: EnvironmentId;
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+}
+
+function originKey(origin: LimitAccountOrigin): string {
+  return origin.sourceKind === "native"
+    ? `native:${origin.environmentId}:${origin.instanceId ?? ""}`
+    : `hub:${origin.environmentId}:${origin.sourceId ?? ""}:${origin.sourceAccountId ?? ""}`;
+}
+
+export function mergeLimitAccountOrigins(
+  ...lists: ReadonlyArray<readonly LimitAccountOrigin[] | undefined>
+): readonly LimitAccountOrigin[] {
+  const seen = new Set<string>();
+  const merged: LimitAccountOrigin[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const origin of list) {
+      const key = originKey(origin);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(origin);
+    }
+  }
+  return merged;
+}
+
+export function formatAccountOrigins(
+  account: Pick<LimitAccount, "origins" | "environments" | "sourceLabel">,
+): string | null {
+  const origins = account.origins;
+  if (origins && origins.length > 0) {
+    const byEnv = new Map<
+      EnvironmentId,
+      {
+        readonly label: string;
+        hasNative: boolean;
+        readonly hubLabels: string[];
+      }
+    >();
+    for (const origin of origins) {
+      let entry = byEnv.get(origin.environmentId);
+      if (!entry) {
+        entry = { label: origin.environmentLabel, hasNative: false, hubLabels: [] };
+        byEnv.set(origin.environmentId, entry);
+      }
+      if (origin.sourceKind === "native") {
+        entry.hasNative = true;
+      } else if (origin.sourceLabel && !entry.hubLabels.includes(origin.sourceLabel)) {
+        entry.hubLabels.push(origin.sourceLabel);
+      }
+    }
+    if (byEnv.size === 1) {
+      const only = [...byEnv.values()][0]!;
+      if (only.hasNative) return only.label;
+      if (only.hubLabels.length > 0) {
+        // Preserve multi-environment hub labels (e.g. "Desktop · CMA") when present in sourceLabel.
+        if (
+          account.sourceLabel &&
+          account.sourceLabel.includes(only.label) &&
+          only.hubLabels.every((hubLabel) => account.sourceLabel!.includes(hubLabel))
+        ) {
+          return account.sourceLabel;
+        }
+        return only.hubLabels.join(", ");
+      }
+      return only.label;
+    }
+    const parts: string[] = [];
+    for (const entry of byEnv.values()) {
+      if (entry.hasNative) {
+        parts.push(entry.label);
+      } else if (entry.hubLabels.length > 0) {
+        parts.push(`${entry.label} · ${entry.hubLabels.join(" / ")}`);
+      } else {
+        parts.push(entry.label);
+      }
+    }
+    return parts.length > 0 ? parts.join(", ") : null;
+  }
+  if (account.environments.length > 0) {
+    const envLabels = account.environments.map((environment) => environment.label);
+    if (account.sourceLabel && envLabels.every((label) => account.sourceLabel!.includes(label))) {
+      return account.sourceLabel;
+    }
+    return envLabels.join(", ");
+  }
+  return account.sourceLabel;
+}
+
+export interface LimitPresentationDiagnostic {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly hasServerConfig: boolean;
+  readonly providers: ReadonlyArray<{
+    readonly instanceId: ProviderInstanceId;
+    readonly driver: ServerProvider["driver"];
+    readonly eligible: boolean;
+    readonly noticeReason: string | null;
+    readonly identityAlias: string | null;
+  }>;
+  readonly sources: ReadonlyArray<{
+    readonly sourceId: UsageLimitSourceSnapshot["id"];
+    readonly kind: UsageLimitSourceSnapshot["kind"];
+    readonly accountCount: number;
+    readonly hasError: boolean;
+  }>;
+}
+
+/** Redacted snapshot of limit collection inputs for diagnosing multi-environment attribution. */
+export function diagnoseLimitPresentations(presentations: LimitPresentations): {
+  readonly environmentCount: number;
+  readonly environments: readonly LimitPresentationDiagnostic[];
+  readonly accounts: ReadonlyArray<{
+    readonly driver: ServerProvider["driver"];
+    readonly identityAlias: string | null;
+    readonly originEnvironmentIds: readonly EnvironmentId[];
+    readonly formattedOrigins: string | null;
+  }>;
+} {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  const aliases = new Map<string, string>();
+  const aliasFor = (raw: string | null): string | null => {
+    if (!raw) return null;
+    let alias = aliases.get(raw);
+    if (!alias) {
+      alias = `acct_${aliases.size + 1}`;
+      aliases.set(raw, alias);
+    }
+    return alias;
+  };
+  const environments: LimitPresentationDiagnostic[] = [];
+  for (const [environmentId, presentation] of presentations) {
+    const config = presentation.serverConfig;
+    const providers = (config?.providers ?? []).map((provider) => {
+      const eligible =
+        provider.enabled &&
+        provider.installed &&
+        isProviderAvailable(provider) &&
+        provider.usageLimits !== undefined;
+      return {
+        instanceId: provider.instanceId,
+        driver: provider.driver,
+        eligible,
+        noticeReason:
+          provider.usageLimits && limitsNotice(provider.usageLimits) !== null
+            ? (provider.usageLimits.unavailable?.reason ?? "empty")
+            : null,
+        identityAlias: aliasFor(resolveKey(nativeReport(provider))),
+      };
+    });
+    const sources = (config?.usageLimitSources ?? []).map((source) => ({
+      sourceId: source.id,
+      kind: source.kind,
+      accountCount: source.accounts.length,
+      hasError: Boolean(source.error),
+    }));
+    environments.push({
+      environmentId,
+      label: presentation.entry.target.label,
+      hasServerConfig: config !== null,
+      providers,
+      sources,
+    });
+  }
+  const collected = collectLimitAccounts(presentations);
+  return {
+    environmentCount: presentations.size,
+    environments,
+    accounts: collected.map((account) => ({
+      driver: account.driver,
+      identityAlias: aliasFor(
+        resolveKey({
+          driver: account.driver,
+          email: account.email,
+          workspaceId: account.workspaceId,
+          usageLimits: account.limits,
+        }) ?? account.key,
+      ),
+      originEnvironmentIds: [
+        ...new Set((account.origins ?? []).map((origin) => origin.environmentId)),
+      ],
+      formattedOrigins: formatAccountOrigins(account),
+    })),
+  };
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
@@ -377,6 +571,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           !previous.environments.some((seen) => seen.environmentId === candidate.environmentId),
       ),
     ];
+    const origins = mergeLimitAccountOrigins(previous.origins, next.origins);
     const winner = fresher ? next : previous;
     const creditSource = creditSources.get(key);
     // A hub e-mail names the account better than the driver's default instance name.
@@ -395,6 +590,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
+      origins,
       sourceLabel: environments.length > 0 ? null : (previous.sourceLabel ?? next.sourceLabel),
       redeem:
         hubRedeems.get(key)?.redeem ??
@@ -426,6 +622,14 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         ...(provider.auth.workspaceId ? { workspaceId: provider.auth.workspaceId } : {}),
         accentColor: provider.accentColor,
         environments: [{ environmentId, label }],
+        origins: [
+          {
+            environmentId,
+            environmentLabel: label,
+            sourceKind: "native",
+            instanceId: provider.instanceId,
+          },
+        ],
         sourceLabel: null,
         redeem: { environmentId, input: { instanceId: provider.instanceId } },
         limits: provider.usageLimits,
@@ -461,6 +665,16 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           ...(isCmaSource(source) ? { cmaAccountId: account.id } : {}),
           accentColor: undefined,
           environments: [],
+          origins: [
+            {
+              environmentId,
+              environmentLabel: presentation.entry.target.label,
+              sourceKind: "hub",
+              sourceId: source.id,
+              sourceLabel: source.label,
+              sourceAccountId: account.id,
+            },
+          ],
           sourceLabel,
           redeem: account.usageLimits.resetCredits?.nextCreditId
             ? {

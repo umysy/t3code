@@ -11,9 +11,12 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import {
+  assignWindowsProcessToJob,
+  closeWindowsJobBroker,
   killWindowsProcessTreeSync,
   parseWindowsChildPids,
   reapWindowsDirectChildren,
+  terminateWindowsJob,
 } from "./processTree.ts";
 
 const isPidAlive = (pid: number): boolean => {
@@ -115,6 +118,64 @@ describe("fork Windows process tree cleanup", () => {
             }),
         );
 
+        expect(killIfAlive(grandchildPid)).toBe(false);
+      }),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+    "terminates a detached great-grandchild via Windows Job Object after intermediate parents exit",
+    () =>
+      Effect.gen(function* () {
+        const jobId = "test-job-grandchild";
+        // Spawn root paused on stdin so the test assigns it to the Job Object before it forks.
+        const root = SpawnWorker.spawnPiped(
+          process.execPath,
+          [
+            "-e",
+            "process.stdin.once('data',()=>{const cp=require('child_process');const mid=cp.spawn(process.execPath,['-e',\"const g=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e3)'],{detached:true,stdio:'ignore'});process.stdout.write(String(g.pid),()=>process.exit(0));\"],{stdio:['ignore','pipe','ignore']});mid.stdout.once('data',(d)=>{process.stdout.write(String(d).trim());});});process.stdin.resume();",
+          ],
+          {},
+        );
+        const rootPid = yield* Effect.promise(
+          () =>
+            new Promise<number>((resolve) => {
+              if (root.pid) resolve(root.pid);
+              else root.once("spawn", () => resolve(root.pid ?? 0));
+            }),
+        );
+        expect(rootPid).toBeGreaterThan(1);
+        const assigned = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) => {
+              assignWindowsProcessToJob(jobId, rootPid, resolve);
+            }),
+        );
+        expect(assigned).toBe(true);
+        root.stdin.write("go\n");
+        const grandchildPid = yield* Effect.promise(
+          () =>
+            new Promise<number>((resolve) => {
+              root.stdout.once("data", (chunk) => resolve(Number(String(chunk).trim())));
+            }),
+        );
+        expect(grandchildPid).toBeGreaterThan(1);
+        expect(isPidAlive(grandchildPid)).toBe(true);
+
+        // Terminate the job and verify both root and surviving grandchild are reaped.
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              terminateWindowsJob(jobId, resolve);
+            }),
+        );
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              if (root.exitCode !== null || root.signalCode !== null) resolve();
+              else root.once("exit", () => resolve());
+            }),
+        );
+        closeWindowsJobBroker();
         expect(killIfAlive(grandchildPid)).toBe(false);
       }),
   );

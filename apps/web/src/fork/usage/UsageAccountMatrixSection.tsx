@@ -9,16 +9,17 @@ import {
   accountErrorMessage,
   getExpiryWarning,
   getQuotaSeverity,
-  getSessionWindow,
-  getSoonestResetMs,
-  getWeeklyWindow,
   groupAccountsByProvider,
   isAccountInErrorState,
+  type MatrixQuotaPool,
+  type PoolAvailabilityWinner,
   type ProviderAccountGroup,
   type QuotaSeverity,
   sortProviderAccounts,
+  summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
 import {
+  formatAccountOrigins,
   type LimitAccount,
   paceOf,
   paceRemainingPercent,
@@ -92,12 +93,7 @@ function accountPlan(account: LimitAccount): string | undefined {
 }
 
 function accountSource(account: LimitAccount): string | null {
-  return (
-    account.sourceLabel ??
-    (account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : null)
-  );
+  return formatAccountOrigins(account);
 }
 
 /** Same hashed hue as the pooled view's chip, so an account keeps its color everywhere. */
@@ -506,7 +502,7 @@ function MiniWindow({
   window,
   color,
 }: {
-  readonly window: ServerProviderUsageWindow | undefined;
+  readonly window: ServerProviderUsageWindow | null | undefined;
   readonly color: string;
 }) {
   if (!window) {
@@ -531,12 +527,29 @@ function MiniWindow({
 const MATRIX_COLUMNS =
   "grid-cols-[minmax(0,1fr)_4rem_4rem_1rem] sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_7rem_1rem]";
 
+function formatPoolReset(
+  pool: MatrixQuotaPool,
+  timestampFormat: Parameters<typeof formatUpcomingTimestamp>[1],
+  now: number,
+  m: ReturnType<typeof useMessages>,
+): string | null {
+  if (!pool.nextReset) return null;
+  return formatUpcomingTimestamp(
+    new Date(pool.nextReset.atMs).toISOString(),
+    timestampFormat,
+    now,
+    undefined,
+    m,
+  );
+}
+
 function MatrixRow({
   account,
   now,
   emailsRevealed,
   expanded,
   idlest,
+  winningPoolIds,
   onToggle,
   onRetry,
   refreshing,
@@ -546,6 +559,7 @@ function MatrixRow({
   readonly emailsRevealed: boolean;
   readonly expanded: boolean;
   readonly idlest: boolean;
+  readonly winningPoolIds: ReadonlySet<string>;
   readonly onToggle: () => void;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
@@ -556,19 +570,10 @@ function MatrixRow({
   const color = barColor(account.driver);
   const plan = accountPlan(account);
   const errored = isAccountInErrorState(account);
-  const session = getSessionWindow(account);
-  const weekly = getWeeklyWindow(account);
-  const nextResetMs = getSoonestResetMs(account, now);
-  const nextReset =
-    nextResetMs === undefined
-      ? null
-      : formatUpcomingTimestamp(
-          new Date(nextResetMs).toISOString(),
-          timestampFormat,
-          now,
-          undefined,
-          m,
-        );
+  const summary = summarizeAccountQuota(account, now);
+  const isMultiPool = summary.pools.length > 1 || summary.pools.some((pool) => pool.label !== null);
+  const singlePool = summary.pools[0];
+  const singleNextReset = singlePool ? formatPoolReset(singlePool, timestampFormat, now, m) : null;
   return (
     <div
       className={cn(
@@ -582,44 +587,97 @@ function MatrixRow({
         aria-expanded={expanded}
         onClick={onToggle}
         className={cn(
-          "grid min-w-0 flex-1 cursor-pointer items-center gap-x-3 rounded-md px-2 py-2 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          MATRIX_COLUMNS,
+          "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-2 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          isMultiPool && !errored
+            ? "flex flex-col gap-1.5"
+            : cn("grid items-center gap-x-3", MATRIX_COLUMNS),
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <AccountAvatar account={account} />
-          <RowAccountName account={account} revealed={emailsRevealed} />
-          {plan ? (
-            <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
-              {plan}
-            </Badge>
-          ) : null}
-          <ExpiryPill account={account} now={now} />
-          <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
-        </span>
-        {errored ? (
-          <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
-            <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">
-              {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+        {isMultiPool && !errored ? (
+          <>
+            <span className={cn("grid w-full items-center gap-x-3", MATRIX_COLUMNS)}>
+              <span className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4">
+                <AccountAvatar account={account} />
+                <RowAccountName account={account} revealed={emailsRevealed} />
+                {plan ? (
+                  <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
+                    {plan}
+                  </Badge>
+                ) : null}
+                <ExpiryPill account={account} now={now} />
+                <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
+              </span>
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  "size-4 text-muted-foreground transition-transform",
+                  expanded && "rotate-180",
+                )}
+              />
             </span>
-          </span>
+            {summary.pools.map((pool) => {
+              const poolReset = formatPoolReset(pool, timestampFormat, now, m);
+              const isWinner = winningPoolIds.has(pool.id);
+              return (
+                <span
+                  key={pool.id}
+                  className={cn(
+                    "grid w-full items-center gap-x-3 rounded-sm py-0.5",
+                    MATRIX_COLUMNS,
+                    isWinner && !expanded && "bg-success/8",
+                  )}
+                >
+                  <span className="truncate ps-7 text-2xs text-muted-foreground">
+                    {pool.label ?? pool.id}
+                  </span>
+                  <MiniWindow window={pool.fiveHour} color={color} />
+                  <MiniWindow window={pool.sevenDay} color={color} />
+                  <span className="hidden truncate text-2xs text-muted-foreground tabular-nums sm:block">
+                    {poolReset ?? "-"}
+                  </span>
+                  <span />
+                </span>
+              );
+            })}
+          </>
         ) : (
           <>
-            <MiniWindow window={session} color={color} />
-            <MiniWindow window={weekly} color={color} />
-            <span className="hidden truncate text-2xs text-muted-foreground tabular-nums sm:block">
-              {nextReset ?? "-"}
+            <span className="flex min-w-0 items-center gap-2">
+              <AccountAvatar account={account} />
+              <RowAccountName account={account} revealed={emailsRevealed} />
+              {plan ? (
+                <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
+                  {plan}
+                </Badge>
+              ) : null}
+              <ExpiryPill account={account} now={now} />
+              <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
             </span>
+            {errored ? (
+              <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
+                <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+                </span>
+              </span>
+            ) : (
+              <>
+                <MiniWindow window={singlePool?.fiveHour} color={color} />
+                <MiniWindow window={singlePool?.sevenDay} color={color} />
+                <span className="hidden truncate text-2xs text-muted-foreground tabular-nums sm:block">
+                  {singleNextReset ?? "-"}
+                </span>
+              </>
+            )}
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-4 text-muted-foreground transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
           </>
         )}
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-4 text-muted-foreground transition-transform",
-            expanded && "rotate-180",
-          )}
-        />
       </button>
       {errored && onRetry ? (
         <Button size="xs" variant="outline" disabled={refreshing} onClick={onRetry}>
@@ -666,35 +724,47 @@ function SortSelect({
 }
 
 function IdlestSummary({
-  account,
+  winners,
   emailsRevealed,
   onToggleEmailsRevealed,
 }: {
-  readonly account: LimitAccount;
+  readonly winners: readonly PoolAvailabilityWinner[];
   readonly emailsRevealed: boolean;
   readonly onToggleEmailsRevealed: () => void;
 }) {
   const gt = useGT();
-  const session = getSessionWindow(account);
-  const weekly = getWeeklyWindow(account);
-  const window = session ?? weekly;
+  if (winners.length === 0) return null;
+  const label7d = gt("7d", { $context: "seven-day usage window, column header" });
   return (
-    <Badge size="sm" variant="success" className="max-w-full">
-      <span>{gt("Most available:")}</span>
-      <AccountName
-        account={account}
-        revealed={emailsRevealed}
-        onToggleReveal={onToggleEmailsRevealed}
-        className="min-w-0 text-xs text-success-foreground"
-      />
-      {window ? (
-        <span className="tabular-nums">
-          {session
-            ? gt("(5h {remaining}%)", { remaining: remainingPercent(window) })
-            : gt("(7d {remaining}%)", { remaining: remainingPercent(window) })}
-        </span>
-      ) : null}
-    </Badge>
+    <>
+      {winners.map((winner) => (
+        <Badge key={winner.poolId} size="sm" variant="success" className="max-w-full">
+          <span>
+            {winner.poolLabel
+              ? `${gt("Most available:")} ${winner.poolLabel} ·`
+              : gt("Most available:")}
+          </span>
+          <AccountName
+            account={winner.account}
+            revealed={emailsRevealed}
+            onToggleReveal={onToggleEmailsRevealed}
+            className="min-w-0 text-xs text-success-foreground"
+          />
+          {winner.fiveHourRemaining !== null ? (
+            <span className="tabular-nums">
+              {gt("(5h {remaining}%)", { remaining: winner.fiveHourRemaining })}
+              {winner.sevenDayRemaining !== null
+                ? ` · ${label7d} ${winner.sevenDayRemaining}%`
+                : ""}
+            </span>
+          ) : winner.sevenDayRemaining !== null ? (
+            <span className="tabular-nums">
+              {gt("(7d {remaining}%)", { remaining: winner.sevenDayRemaining })}
+            </span>
+          ) : null}
+        </Badge>
+      ))}
+    </>
   );
 }
 
@@ -783,9 +853,9 @@ function MatrixGroup({
               count: group.accounts.length,
             })}
           </Badge>
-          {group.idlestAccount ? (
+          {group.poolWinners.length > 0 ? (
             <IdlestSummary
-              account={group.idlestAccount}
+              winners={group.poolWinners}
               emailsRevealed={emailsRevealed}
               onToggleEmailsRevealed={onToggleEmailsRevealed}
             />
@@ -814,6 +884,11 @@ function MatrixGroup({
         {columnHeaders}
         {accounts.map((account) => {
           const expanded = expandedKey === account.key;
+          const winningPoolIds = new Set(
+            group.poolWinners
+              .filter((winner) => winner.account.key === account.key)
+              .map((winner) => winner.poolId),
+          );
           return (
             <div
               key={account.key}
@@ -825,7 +900,8 @@ function MatrixGroup({
                 now={now}
                 emailsRevealed={emailsRevealed}
                 expanded={expanded}
-                idlest={group.idlestAccount?.key === account.key}
+                idlest={group.poolWinners.length <= 1 && winningPoolIds.size > 0}
+                winningPoolIds={winningPoolIds}
                 onToggle={() => setExpandedKey(expanded ? null : account.key)}
                 onRetry={onRetry}
                 refreshing={refreshing}

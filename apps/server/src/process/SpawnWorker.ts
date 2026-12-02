@@ -10,9 +10,11 @@ import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import {
+  assignWindowsProcessToJob,
   killWindowsProcessTreeSync,
   reapWindowsDirectChildren,
   registerWindowsExitTreeCleanup,
+  terminateWindowsJob,
 } from "../fork/processTree.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
@@ -279,6 +281,9 @@ class WorkerChild
     this.killed = true;
     if (this.killsTree && this.pid !== undefined) {
       this.treeKilled = true;
+      if (this.worker.pool.platform === "win32") {
+        terminateWindowsJob(`spawn-${this.id}`);
+      }
       this.worker.pool.killTree(this.pid, () => {});
     } else {
       if (this.killsTree) this.pendingTreeKill = true;
@@ -395,9 +400,13 @@ class SpawnWorker {
         this.launching--;
         child.spawned = true;
         child.pid = message.pid;
+        if (this.pool.platform === "win32" && child.killsTree && child.pid !== undefined) {
+          assignWindowsProcessToJob(`spawn-${child.id}`, child.pid);
+        }
         child.emit("spawn");
         if (child.pendingTreeKill && child.pid !== undefined && !child.treeKilled) {
           child.treeKilled = true;
+          terminateWindowsJob(`spawn-${child.id}`);
           this.pool.killTree(child.pid, () => {});
         }
         break;
@@ -433,6 +442,7 @@ class SpawnWorker {
           child.pid !== undefined
         ) {
           child.treeKilled = true;
+          terminateWindowsJob(`spawn-${child.id}`);
           reapWindowsDirectChildren(child.pid, (descendantPid) =>
             this.pool.killTree(descendantPid, () => {}),
           );
@@ -469,6 +479,9 @@ class SpawnWorker {
         child.exit(null, "SIGKILL");
         child.abandon();
       };
+      if (this.pool.platform === "win32" && child.killsTree) {
+        terminateWindowsJob(`spawn-${child.id}`);
+      }
       if (child.pid === undefined) finish();
       else this.pool.killTree(child.pid, finish);
     }

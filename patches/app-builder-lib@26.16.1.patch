@@ -61,3 +61,71 @@ diff --git a/templates/nsis/include/allowOnlyOneInstallerInstance.nsh b/template
            Quit
          ${else}
            Goto loop
+diff --git a/templates/nsis/include/installUtil.nsh b/templates/nsis/include/installUtil.nsh
+--- a/templates/nsis/include/installUtil.nsh
++++ b/templates/nsis/include/installUtil.nsh
+@@ -121,12 +121,19 @@ Function handleUninstallResult
+     !endif
+   ${endif}
+ 
+-  IfErrors 0 +3
+-  DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
+-  Return
++  ${If} ${Errors}
++    DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
++    ${If} ${Silent}
++      SetErrorLevel 2
++      Quit
++    ${EndIf}
++    Return
++  ${EndIf}
+ 
+   ${if} $R0 != 0
+-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
++    ${IfNot} ${Silent}
++      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0" /SD IDOK
++    ${EndIf}
+     DetailPrint `Uninstall was not successful. Uninstaller error code: $R0.`
+     SetErrorLevel 2
+     Quit
+diff --git a/templates/nsis/installSection.nsh b/templates/nsis/installSection.nsh
+--- a/templates/nsis/installSection.nsh
++++ b/templates/nsis/installSection.nsh
+@@ -49,13 +49,21 @@ ${if} $isTryToKeepShortcuts == "true"
+   ${endIf}
+ ${endif}
+ 
+-!insertmacro uninstallOldVersion SHELL_CONTEXT
+-!insertmacro handleUninstallResult SHELL_CONTEXT
++Var /GLOBAL t3SkipOldUninstaller
++StrCpy $t3SkipOldUninstaller "false"
++!ifmacrodef customBeforeUninstallOldVersion
++  !insertmacro customBeforeUninstallOldVersion
++!endif
+ 
+-${if} $installMode == "all"
+-  !insertmacro uninstallOldVersion HKEY_CURRENT_USER
+-  !insertmacro handleUninstallResult HKEY_CURRENT_USER
+-${endIf}
++${if} $t3SkipOldUninstaller != "true"
++  !insertmacro uninstallOldVersion SHELL_CONTEXT
++  !insertmacro handleUninstallResult SHELL_CONTEXT
++
++  ${if} $installMode == "all"
++    !insertmacro uninstallOldVersion HKEY_CURRENT_USER
++    !insertmacro handleUninstallResult HKEY_CURRENT_USER
++  ${endIf}
++${endif}
+ 
+ SetOutPath $INSTDIR
+ 
+@@ -64,6 +72,9 @@ SetOutPath $INSTDIR
+ !endif
+ 
+ !insertmacro installApplicationFiles
++!ifmacrodef customAfterInstallFiles
++  !insertmacro customAfterInstallFiles
++!endif
+ !insertmacro registryAddInstallInfo
+ !insertmacro addStartMenuLink $keepShortcuts
+ !insertmacro addDesktopLink $keepShortcuts

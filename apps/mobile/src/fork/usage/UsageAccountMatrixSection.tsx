@@ -12,16 +12,19 @@ import {
   accountErrorMessage,
   getExpiryWarning,
   getQuotaSeverity,
-  getSessionWindow,
-  getSoonestResetMs,
-  getWeeklyWindow,
   groupAccountsByProvider,
   isAccountInErrorState,
   type ProviderAccountGroup,
   type QuotaSeverity,
   sortProviderAccounts,
+  summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
-import { type LimitAccount, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  formatAccountOrigins,
+  type LimitAccount,
+  paceOf,
+  remainingPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useLocale, useMessages } from "gt-react-native";
@@ -325,11 +328,7 @@ function AccountCard({
   const plan = accountPlan(account);
   const errored = isAccountInErrorState(account);
   const subscription = account.subscription;
-  const source =
-    account.sourceLabel ??
-    (account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : null);
+  const source = formatAccountOrigins(account);
   const expiresAt = formatCmaTimestamp(subscription?.expiresAt, locale);
   const renewsAt = formatCmaTimestamp(subscription?.renewsAt, locale);
   const billingPeriod = formatCmaBillingPeriod(subscription?.billingPeriod);
@@ -415,7 +414,7 @@ function MiniWindow({
   color,
 }: {
   readonly label: string;
-  readonly window: ServerProviderUsageWindow | undefined;
+  readonly window: ServerProviderUsageWindow | null | undefined;
   readonly color: string;
 }) {
   const remaining = window ? remainingPercent(window) : null;
@@ -452,9 +451,16 @@ function MatrixRow({
   const m = useMessages();
   const color = useAccountColor(account);
   const errored = isAccountInErrorState(account);
-  const nextResetMs = getSoonestResetMs(account, now);
-  const nextReset =
-    nextResetMs !== undefined && nextResetMs > now ? formatDuration(nextResetMs - now, m) : null;
+  const summary = summarizeAccountQuota(account, now);
+  const isMultiPool = summary.pools.length > 1 || summary.pools.some((pool) => pool.label !== null);
+  const singlePool = summary.pools[0];
+  const singleResetMs = singlePool?.nextReset?.atMs;
+  const singleReset =
+    singleResetMs !== undefined && singleResetMs > now
+      ? formatDuration(singleResetMs - now, m)
+      : null;
+  const label5h = gt("5h", { $context: "five-hour usage window, short label" });
+  const label7d = gt("7d", { $context: "seven-day usage window, short label" });
   return (
     <View className="gap-2">
       <View
@@ -465,45 +471,94 @@ function MatrixRow({
           accessibilityState={{ expanded }}
           accessibilityHint={gt("Show account details")}
           onPress={onToggle}
-          className="min-h-[52px] min-w-0 flex-1 flex-row items-center gap-3 px-2 py-2 active:opacity-60"
+          className={
+            isMultiPool && !errored
+              ? "min-h-[52px] min-w-0 flex-1 gap-2 px-2 py-2 active:opacity-60"
+              : "min-h-[52px] min-w-0 flex-1 flex-row items-center gap-3 px-2 py-2 active:opacity-60"
+          }
         >
-          <View className="min-w-0 flex-1 gap-1">
-            <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-              {accountLabel(account)}
-            </Text>
-            <View className="flex-row flex-wrap items-center gap-1.5">
-              <ExpiryPill account={account} now={now} />
-              <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
-              {!errored && nextReset ? (
-                <Text className="text-xs tabular-nums text-foreground-tertiary">
-                  {gt("Next reset in {duration}", { duration: nextReset })}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-          {errored ? (
-            <Text className="max-w-[45%] text-xs text-warning-foreground" numberOfLines={2}>
-              {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
-            </Text>
+          {isMultiPool && !errored ? (
+            <>
+              <View className="flex-row items-center gap-2">
+                <View className="min-w-0 flex-1 gap-1">
+                  <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
+                    {accountLabel(account)}
+                  </Text>
+                  <View className="flex-row flex-wrap items-center gap-1.5">
+                    <ExpiryPill account={account} now={now} />
+                    <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
+                  </View>
+                </View>
+                <SymbolView
+                  name={expanded ? "chevron.up" : "chevron.down"}
+                  size={12}
+                  tintColorClassName="accent-foreground-muted"
+                />
+              </View>
+              <View className="gap-1.5">
+                {summary.pools.map((pool) => {
+                  const poolReset =
+                    pool.nextReset && pool.nextReset.atMs > now
+                      ? formatDuration(pool.nextReset.atMs - now, m)
+                      : null;
+                  return (
+                    <View
+                      key={pool.id}
+                      className="flex-row items-center gap-2 rounded-lg bg-subtle/60 px-2 py-1.5"
+                    >
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text
+                          className="text-xs font-t3-medium text-foreground-muted"
+                          numberOfLines={1}
+                        >
+                          {pool.label ?? pool.id}
+                        </Text>
+                        {poolReset ? (
+                          <Text className="text-xs tabular-nums text-foreground-tertiary">
+                            {gt("Next reset in {duration}", { duration: poolReset })}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <MiniWindow label={label5h} window={pool.fiveHour} color={color} />
+                      <MiniWindow label={label7d} window={pool.sevenDay} color={color} />
+                    </View>
+                  );
+                })}
+              </View>
+            </>
           ) : (
             <>
-              <MiniWindow
-                label={gt("5h", { $context: "five-hour usage window, short label" })}
-                window={getSessionWindow(account)}
-                color={color}
-              />
-              <MiniWindow
-                label={gt("7d", { $context: "seven-day usage window, short label" })}
-                window={getWeeklyWindow(account)}
-                color={color}
+              <View className="min-w-0 flex-1 gap-1">
+                <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
+                  {accountLabel(account)}
+                </Text>
+                <View className="flex-row flex-wrap items-center gap-1.5">
+                  <ExpiryPill account={account} now={now} />
+                  <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
+                  {!errored && singleReset ? (
+                    <Text className="text-xs tabular-nums text-foreground-tertiary">
+                      {gt("Next reset in {duration}", { duration: singleReset })}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              {errored ? (
+                <Text className="max-w-[45%] text-xs text-warning-foreground" numberOfLines={2}>
+                  {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+                </Text>
+              ) : (
+                <>
+                  <MiniWindow label={label5h} window={singlePool?.fiveHour} color={color} />
+                  <MiniWindow label={label7d} window={singlePool?.sevenDay} color={color} />
+                </>
+              )}
+              <SymbolView
+                name={expanded ? "chevron.up" : "chevron.down"}
+                size={12}
+                tintColorClassName="accent-foreground-muted"
               />
             </>
           )}
-          <SymbolView
-            name={expanded ? "chevron.up" : "chevron.down"}
-            size={12}
-            tintColorClassName="accent-foreground-muted"
-          />
         </Pressable>
         {errored && onRetry ? <RetryButton onRetry={onRetry} refreshing={refreshing} /> : null}
       </View>
@@ -548,9 +603,6 @@ function MatrixGroup({
   const m = useMessages();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const accounts = sortProviderAccounts(group.accounts, sortMode, now);
-  const idlest = group.idlestAccount;
-  const idlestSession = idlest ? getSessionWindow(idlest) : undefined;
-  const idlestWindow = idlestSession ?? (idlest ? getWeeklyWindow(idlest) : undefined);
   const nextSortMode = SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]!;
   return (
     <View className="gap-3">
@@ -578,29 +630,44 @@ function MatrixGroup({
           <Text className="text-xs font-t3-medium text-foreground">{m(SORT_LABELS[sortMode])}</Text>
         </Pressable>
       </View>
-      {idlest && idlestWindow ? (
-        <Text className="px-1 text-sm text-foreground-muted" numberOfLines={1}>
-          {idlestSession
-            ? gt("Most available: {account} (5h {remaining}%)", {
-                account: accountLabel(idlest),
-                remaining: remainingPercent(idlestWindow),
-              })
-            : gt("Most available: {account} (7d {remaining}%)", {
-                account: accountLabel(idlest),
-                remaining: remainingPercent(idlestWindow),
-              })}
-        </Text>
+      {group.poolWinners.length > 0 ? (
+        <View className="gap-1 px-1">
+          {group.poolWinners.map((winner) => {
+            const name = winner.poolLabel
+              ? `${winner.poolLabel} · ${accountLabel(winner.account)}`
+              : accountLabel(winner.account);
+            const label7d = gt("7d", { $context: "seven-day usage window, short label" });
+            return (
+              <Text key={winner.poolId} className="text-sm text-foreground-muted">
+                {winner.fiveHourRemaining !== null
+                  ? `${gt("Most available: {account} (5h {remaining}%)", {
+                      account: name,
+                      remaining: winner.fiveHourRemaining,
+                    })}${winner.sevenDayRemaining !== null ? ` · ${label7d} ${winner.sevenDayRemaining}%` : ""}`
+                  : winner.sevenDayRemaining !== null
+                    ? gt("Most available: {account} (7d {remaining}%)", {
+                        account: name,
+                        remaining: winner.sevenDayRemaining,
+                      })
+                    : name}
+              </Text>
+            );
+          })}
+        </View>
       ) : null}
       <View className="gap-1 rounded-[24px] border-continuous bg-grouped-card p-2">
         {accounts.map((account) => {
           const expanded = expandedKey === account.key;
+          const isWinner =
+            group.poolWinners.length <= 1 &&
+            group.poolWinners.some((winner) => winner.account.key === account.key);
           return (
             <MatrixRow
               key={account.key}
               account={account}
               now={now}
               expanded={expanded}
-              idlest={idlest?.key === account.key}
+              idlest={isWinner}
               onToggle={() => setExpandedKey(expanded ? null : account.key)}
               onRetry={onRetry}
               refreshing={refreshing}

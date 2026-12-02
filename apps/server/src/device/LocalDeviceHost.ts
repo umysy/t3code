@@ -1,4 +1,8 @@
 import { pruneLocalDeviceTools } from "./deviceToolMaintenance.ts";
+import {
+  isWindowsAgentDeviceDaemonPidSync,
+  killWindowsProcessTreeSync,
+} from "../fork/processTree.ts";
 import { deviceToolInstallMessage } from "@t3tools/contracts";
 // The hub runs at origin root; T3 strips its prefix and the Device panel derives stream URLs from it.
 import {
@@ -722,19 +726,50 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     const nodePath = yield* resolveNodeExecutable("Local device support", hostEnvironment).pipe(
       Effect.provideService(HostProcess.Platform, hostPlatform),
     );
-    yield* runner.run({
-      command: nodePath,
-      args: [
-        entryPath,
-        "daemon",
-        "stop",
-        "--state-dir",
-        agentDeviceStateDir(path, config.stateDir),
-      ],
-      env: { ...hostEnvironment, AGENT_DEVICE_NO_UPDATE_NOTIFIER: "1" },
-      timeout: Duration.seconds(10),
-      timeoutBehavior: "timedOutResult",
-    });
+    const stateDir = agentDeviceStateDir(path, config.stateDir);
+    const stopResult = yield* runner
+      .run({
+        command: nodePath,
+        args: [entryPath, "daemon", "stop", "--json", "--state-dir", stateDir],
+        env: { ...hostEnvironment, AGENT_DEVICE_NO_UPDATE_NOTIFIER: "1" },
+        timeout: Duration.seconds(10),
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(Effect.result);
+    if (Option.isSome(recorded) && recorded.value.pid) {
+      const pid = recorded.value.pid;
+      const stillAlive = yield* isProcessAlive(pid);
+      let terminated = !stillAlive;
+      if (stillAlive && hostPlatform === "win32") {
+        // Respect explicit ownership refusals from the CLI and verify PID + stateDir ownership before forced cleanup.
+        const combinedOutput =
+          stopResult._tag === "Success"
+            ? `${stopResult.success.stdout}\n${stopResult.success.stderr}`
+            : "";
+        const cliFailure =
+          stopResult._tag === "Success" &&
+          !stopResult.success.timedOut &&
+          stopResult.success.code !== 0
+            ? decodeAgentDeviceFailure(stopResult.success.stdout)
+            : Option.none();
+        const refusedUnowned =
+          (Option.isSome(cliFailure) &&
+            cliFailure.value.error.details?.reason === "daemon_retirement_unconfirmed") ||
+          combinedOutput.includes("daemon-owner-unrecognized") ||
+          combinedOutput.includes("daemon-owner-embedded") ||
+          combinedOutput.includes("daemon_retirement_unconfirmed");
+        if (!refusedUnowned) {
+          const owned = yield* Effect.sync(() => isWindowsAgentDeviceDaemonPidSync(pid, stateDir));
+          if (owned) {
+            killWindowsProcessTreeSync(pid);
+            terminated = !(yield* isProcessAlive(pid));
+          }
+        }
+      }
+      if (terminated) {
+        yield* fs.remove(daemonFilePath(), { force: true }).pipe(Effect.ignore);
+      }
+    }
   }).pipe(
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.provideService(Path.Path, path),

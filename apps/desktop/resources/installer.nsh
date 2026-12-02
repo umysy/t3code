@@ -1,4 +1,5 @@
 !include "StrFunc.nsh"
+!define T3_INSTALLER_NSH_DIR "${__FILEDIR__}"
 !ifdef BUILD_UNINSTALLER
   ${UnStrRep}
   !define T3StrRep '${UnStrRep}'
@@ -32,6 +33,8 @@
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+Var /GLOBAL t3RollbackDir
+
 !macro customInit
   Push $0
   Push $1
@@ -41,13 +44,77 @@
     System::Call 'kernel32::SetEnvironmentVariable(t "TEMP", t "$LOCALAPPDATA\Temp")'
     System::Call 'kernel32::SetEnvironmentVariable(t "TMP", t "$LOCALAPPDATA\Temp")'
   ${EndIf}
-  ${If} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  Pop $1
+  Pop $0
+!macroend
+
+!macro customBeforeUninstallOldVersion
+  Push $0
+  Push $1
+  StrCpy $t3RollbackDir ""
+  ${If} ${isUpdated}
   ${AndIf} $INSTDIR != ""
+  ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  ${AndIf} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ; Same-volume transactional directory swap bypasses old-uninstaller.exe --updated recursive move
+    ; into $PLUGINSDIR\old-install and logs Restart Manager lock holders if the rename is blocked.
+    File "/oname=$PLUGINSDIR\t3-update-swap.ps1" "${T3_INSTALLER_NSH_DIR}\t3-update-swap.ps1"
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'
-    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "$$dir = ($$env:T3CODE_INSTALL_DIR).TrimEnd('\') + '\'; $$self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $$PID); $$skip = @($$PID, $$self.ParentProcessId); for ($$i = 0; $$i -lt 10; $$i++) { $$procs = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$dir, [StringComparison]::OrdinalIgnoreCase) -and ($$skip -notcontains $$_.ProcessId) }); if ($$procs.Count -eq 0) { break }; foreach ($$p in $$procs) { Stop-Process -Id $$p.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }"`
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_APP_EXE", t "${APP_EXECUTABLE_FILENAME}")'
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_LOG_DIR", t "$LOCALAPPDATA\t3code-updater")'
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\t3-update-swap.ps1"'
     Pop $0
     Pop $1
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", p 0)'
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_APP_EXE", p 0)'
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_LOG_DIR", p 0)'
+    ${If} $0 == 0
+    ${AndIf} $1 != ""
+      StrCpy $t3RollbackDir $1
+      StrCpy $t3SkipOldUninstaller "true"
+      CreateDirectory "$INSTDIR"
+    ${ElseIf} ${Silent}
+      ; In silent mode, never fall through to stock uninstallOldVersion or pop a modal dialog.
+      ; Old $INSTDIR is still intact so the recovery watchdog can immediately relaunch it.
+      DetailPrint "T3 transactional directory swap failed ($0); aborting silent upgrade with previous install intact."
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+!macroend
+
+!macro customAfterInstallFiles
+  Push $0
+  Push $1
+  ${If} $t3RollbackDir != ""
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
+    ${AndIf} ${FileExists} "$INSTDIR\resources\server.asar"
+      ClearErrors
+      FileOpen $0 "$INSTDIR\.t3-install-committed" w
+      ${IfNot} ${Errors}
+      ${AndIf} $0 != ""
+        FileWrite $0 "ok"
+        FileClose $0
+      ${EndIf}
+      ${IfNot} ${Errors}
+      ${AndIf} ${FileExists} "$INSTDIR\.t3-install-committed"
+        RMDir /r "$t3RollbackDir"
+      ${Else}
+        RMDir /r "$INSTDIR"
+        Rename "$t3RollbackDir" "$INSTDIR"
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+    ${Else}
+      ; Partial or failed extraction — restore rollback directory atomically.
+      RMDir /r "$INSTDIR"
+      Rename "$t3RollbackDir" "$INSTDIR"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
   ${EndIf}
   Pop $1
   Pop $0

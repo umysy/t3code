@@ -349,8 +349,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-oauth-token",
   );
   const readKeyringSecret = input.readKeyringSecret ?? readCliKeyringSecret(platform, architecture);
+  const verifiedAccounts = new Map<string, string>();
   let cached:
-    | { fingerprint: string; account: string; accessToken: string; expiresAt: number }
+    | {
+        fingerprint: string;
+        account: string;
+        accountVerified: boolean;
+        accessToken: string;
+        expiresAt: number;
+      }
     | undefined;
   let generation = 0;
 
@@ -361,6 +368,17 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       Effect.flatMap((response) => response.json),
       Effect.timeout("10 seconds"),
     );
+  const fetchVerifiedAccount = (accessToken: string) => {
+    const attempt = request(
+      HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
+        HttpClientRequest.setHeaders({ Authorization: `Bearer ${accessToken}` }),
+      ),
+    ).pipe(Effect.flatMap(antigravityAccountFingerprint));
+    return attempt.pipe(
+      Effect.catch(() => attempt),
+      Effect.option,
+    );
+  };
   const readOnce = Effect.fn("AntigravityUsageProbe.readOnce")(function* (
     allowRetryOnUnauthorized: boolean,
   ) {
@@ -399,14 +417,16 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         });
       }
       accessToken = token.access_token;
-      account = yield* request(
-        HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
-          HttpClientRequest.setHeaders({ Authorization: `Bearer ${accessToken}` }),
-        ),
-      ).pipe(
-        Effect.flatMap(antigravityAccountFingerprint),
-        Effect.catch(() => sha256(`antigravity-cli\0${token.refresh_token || accessToken}`)),
+      const cliFingerprint = yield* sha256(
+        `antigravity-cli\0${token.refresh_token || accessToken}`,
       );
+      const verifiedAccount = yield* fetchVerifiedAccount(accessToken);
+      if (verifiedAccount._tag === "Some") {
+        verifiedAccounts.set(cliFingerprint, verifiedAccount.value);
+        account = verifiedAccount.value;
+      } else {
+        account = verifiedAccounts.get(cliFingerprint) ?? cliFingerprint;
+      }
     } else {
       const token = yield* fs.readFileString(tokenPath).pipe(Effect.flatMap(decodeTokenFile));
       projectId = token.project_id;
@@ -427,18 +447,24 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         ).pipe(Effect.flatMap(decodeTokenResponse));
         accessToken = refreshed.access_token;
         // Use Google account IDs to merge accounts across environments; refresh tokens differ per machine.
-        account = yield* request(
-          HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
-            HttpClientRequest.setHeaders({ Authorization: `Bearer ${accessToken}` }),
-          ),
-        ).pipe(
-          Effect.flatMap(antigravityAccountFingerprint),
-          Effect.orElseSucceed(() => fingerprint),
-        );
+        const verifiedAccount = yield* fetchVerifiedAccount(accessToken);
+        const previouslyVerified = verifiedAccounts.get(fingerprint);
+        let accountVerified = false;
+        if (verifiedAccount._tag === "Some") {
+          verifiedAccounts.set(fingerprint, verifiedAccount.value);
+          account = verifiedAccount.value;
+          accountVerified = true;
+        } else if (previouslyVerified) {
+          account = previouslyVerified;
+          accountVerified = true;
+        } else {
+          account = fingerprint;
+        }
         if (generation === startedGeneration) {
           cached = {
             fingerprint,
             account,
+            accountVerified,
             accessToken,
             expiresAt: now + refreshed.expires_in * 1000,
           };
@@ -446,6 +472,16 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       } else {
         accessToken = cached.accessToken;
         account = cached.account;
+        if (!cached.accountVerified) {
+          const verifiedAccount = yield* fetchVerifiedAccount(accessToken);
+          if (verifiedAccount._tag === "Some") {
+            verifiedAccounts.set(fingerprint, verifiedAccount.value);
+            account = verifiedAccount.value;
+            if (generation === startedGeneration && cached?.fingerprint === fingerprint) {
+              cached = { ...cached, account, accountVerified: true };
+            }
+          }
+        }
         usedCachedToken = true;
       }
     }
