@@ -295,6 +295,13 @@ function hubIdentity(environmentId: EnvironmentId, source: UsageLimitSourceSnaps
   return endpoint && !local ? endpoint : `${environmentId}:${source.id}`;
 }
 
+export interface LimitAccountPoolTarget {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly providerLabel: string;
+  readonly accountKey: `cma:${string}` | `instance:${string}`;
+}
+
 export interface LimitAccount extends CmaLimitAccountMetadata {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
@@ -307,6 +314,7 @@ export interface LimitAccount extends CmaLimitAccountMetadata {
     readonly label: string;
   }>;
   readonly sourceLabel: string | null;
+  readonly poolTargets?: readonly LimitAccountPoolTarget[];
   readonly redeem: {
     readonly environmentId: EnvironmentId;
     readonly input: ProviderConsumeResetCreditInput;
@@ -395,6 +403,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
+      poolTargets: [...(previous.poolTargets ?? []), ...(next.poolTargets ?? [])],
       sourceLabel: environments.length > 0 ? null : (previous.sourceLabel ?? next.sourceLabel),
       redeem:
         hubRedeems.get(key)?.redeem ??
@@ -427,6 +436,17 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         accentColor: provider.accentColor,
         environments: [{ environmentId, label }],
         sourceLabel: null,
+        poolTargets: [
+          {
+            environmentId,
+            environmentLabel: label,
+            providerLabel:
+              provider.displayName?.trim() ||
+              PROVIDER_DISPLAY_NAMES[provider.driver] ||
+              provider.driver,
+            accountKey: `instance:${provider.instanceId}`,
+          },
+        ],
         redeem: { environmentId, input: { instanceId: provider.instanceId } },
         limits: provider.usageLimits,
       });
@@ -434,6 +454,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   }
   const labelEnvironment = presentations.size > 1;
   for (const [environmentId, presentation] of presentations) {
+    const label = presentation.entry.target.label;
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       const sourceLabel = labelEnvironment
         ? `${presentation.entry.target.label} · ${source.label}`
@@ -458,7 +479,19 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           sourceCheckedAt: source.checkedAt,
           sourceError: source.error,
           ...(account.workspaceId ? { workspaceId: account.workspaceId } : {}),
-          ...(isCmaSource(source) ? { cmaAccountId: account.id } : {}),
+          ...(isCmaSource(source)
+            ? {
+                cmaAccountId: account.id,
+                poolTargets: [
+                  {
+                    environmentId,
+                    environmentLabel: label,
+                    providerLabel: source.label,
+                    accountKey: `cma:${account.id}`,
+                  },
+                ],
+              }
+            : {}),
           accentColor: undefined,
           environments: [],
           sourceLabel,

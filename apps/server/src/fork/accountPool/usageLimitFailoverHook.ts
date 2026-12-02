@@ -1,0 +1,411 @@
+import {
+  AccountPoolRpcError,
+  CommandId,
+  MessageId,
+  ProviderDriverKind,
+  type ModelSelection,
+  type OrchestrationV2Command,
+  type ServerProvider,
+  type ServerProviderUsageLimits,
+} from "@t3tools/contracts";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+
+import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
+import type { limitRecoveryCommand } from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { windowLimitsModel } from "../../provider/claudeUsageLimits.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import { forkParked } from "../../serverActivation.ts";
+import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { AccountPoolService } from "./AccountPoolService.ts";
+import { selectAccount, type AccountPoolEntry } from "./accountPoolSelection.ts";
+
+const codex = ProviderDriverKind.make("codex");
+
+export class PoolRecoveryDispatch extends Context.Reference<"switch" | "pool-reset" | undefined>(
+  "t3/fork/accountPool/PoolRecoveryDispatch",
+  { defaultValue: () => undefined },
+) {}
+
+interface CommandResolution {
+  readonly command: OrchestrationV2Command | null;
+  readonly earliestWakeAt?: number;
+  readonly poolDispatch?: "switch" | "pool-reset";
+}
+
+interface RecoveryPreferences {
+  readonly autoResumeLimitedThreads: boolean;
+  readonly snoozeLimitedThreads: boolean;
+}
+
+export class UsageLimitFailoverHook extends Context.Service<
+  UsageLimitFailoverHook,
+  {
+    readonly streamInvalidations: Stream.Stream<unknown>;
+    readonly resolveCommand: (
+      thread: ProjectionLimitRecoveryCandidate,
+      preferences: RecoveryPreferences,
+      nowMs: number,
+      limitRecovery: typeof limitRecoveryCommand,
+    ) => Effect.Effect<CommandResolution>;
+    readonly getAccounts: (driverKind: ProviderDriverKind) => Effect.Effect<AccountPoolEntry[]>;
+    readonly pool: AccountPoolService["Service"];
+  }
+>()("t3/fork/accountPool/usageLimitFailoverHook") {}
+
+const quotaWindows = (limits: ServerProviderUsageLimits | undefined, model?: string) =>
+  (limits?.windows ?? [])
+    .filter(
+      (window) =>
+        model === undefined ||
+        (windowLimitsModel(window, model) &&
+          (window.modelIds === undefined || window.modelIds.includes(model))),
+    )
+    .map(({ usedPercent, resetsAt }) => ({
+      usedPercent,
+      ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) }),
+    }));
+
+const isReady = (provider: ServerProvider) =>
+  provider.enabled &&
+  provider.installed &&
+  provider.status === "ready" &&
+  provider.auth.status === "authenticated";
+
+const instanceEntry = (provider: ServerProvider, model?: string): AccountPoolEntry => ({
+  kind: "instance",
+  key: `instance:${provider.instanceId}`,
+  instanceId: provider.instanceId,
+  label: provider.displayName ?? provider.instanceId,
+  enabled: isReady(provider),
+  modelSlugs: provider.models.flatMap(({ slug, aliases }) => [slug, ...(aliases ?? [])]),
+  rateLimited: provider.usageLimits?.zeroSpendCap === true,
+  windows: quotaWindows(provider.usageLimits, model),
+});
+
+const make = Effect.gen(function* () {
+  const registry = yield* ProviderRegistry;
+  const sources = yield* UsageLimitSources;
+  const pool = yield* AccountPoolService;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const env = yield* HostProcess.Environment;
+  const ambientCodexHome = env.CODEX_HOME?.trim();
+  const cmaHome = path.resolve(
+    ambientCodexHome ? expandHomePath(ambientCodexHome, home) : path.join(home, ".codex"),
+  );
+  const usesCmaHome = ({ driver, runtimePaths }: ServerProvider) =>
+    driver === codex &&
+    runtimePaths?.shadowHomePath === null &&
+    path.relative(cmaHome, runtimePaths.homePath) === "";
+
+  const cmaEntries = (snapshots: Effect.Success<typeof sources.current>, model?: string) =>
+    snapshots
+      .filter(({ kind, error }) => kind === "cma" && error === undefined)
+      .flatMap(({ accounts }) =>
+        accounts.map((account): AccountPoolEntry => ({
+          kind: "cma",
+          key: `cma:${account.id}`,
+          accountRef: account.id,
+          label: account.email ?? "CMA account " + account.id,
+          enabled: account.enabled !== false,
+          current: account.current === true,
+          rateLimited:
+            account.usageLimits.unavailable !== undefined ||
+            account.usageLimits.zeroSpendCap === true,
+          windows: quotaWindows(account.usageLimits, model),
+        })),
+      );
+
+  const getAccounts = Effect.fn("UsageLimitFailoverHook.getAccounts")(function* (
+    driverKind: ProviderDriverKind,
+  ) {
+    const providers = yield* registry.getProviders;
+    const instances = providers
+      .filter((provider) => provider.driver === driverKind && provider.enabled)
+      .map((provider) => instanceEntry(provider));
+    return driverKind === codex ? [...instances, ...cmaEntries(yield* sources.current)] : instances;
+  });
+
+  const restoredAt = new Map<AccountPoolEntry["key"], number>();
+  const observesRestoration = (
+    stream: Stream.Stream<
+      ReadonlyArray<{
+        readonly driverKind: ProviderDriverKind;
+        readonly entry: AccountPoolEntry;
+      }>
+    >,
+  ) =>
+    stream.pipe(
+      Stream.mapAccum(
+        () => new Map<AccountPoolEntry["key"], AccountPoolEntry>(),
+        (previous, observed) => {
+          const next = new Map(observed.map(({ entry }) => [entry.key, entry]));
+          const restored = observed.flatMap(({ driverKind, entry }) => {
+            const before = previous.get(entry.key);
+            if (entry.enabled === false || entry.rateLimited === true) return [];
+            const recovered =
+              before !== undefined &&
+              (before.enabled === false ||
+                before.rateLimited === true ||
+                before.windows.some(
+                  (window, index) =>
+                    window.usedPercent >= 100 && (entry.windows[index]?.usedPercent ?? 100) < 100,
+                ));
+            const addedModel =
+              entry.kind === "instance" &&
+              before?.kind === "instance" &&
+              entry.modelSlugs.some((model) => !before.modelSlugs.includes(model));
+            return before === undefined || recovered || addedModel
+              ? [{ driverKind, key: entry.key, recovered }]
+              : [];
+          });
+          return [next, restored];
+        },
+      ),
+      Stream.mapEffect(({ driverKind, key, recovered }) =>
+        Effect.gen(function* () {
+          if (recovered) restoredAt.set(key, DateTime.toEpochMillis(yield* DateTime.now));
+          yield* pool.notifyQuotaRestored(driverKind);
+        }),
+      ),
+    );
+
+  yield* forkParked(
+    Stream.runDrain(
+      Stream.merge(
+        observesRestoration(
+          registry.streamChanges.pipe(
+            Stream.map((providers) =>
+              providers
+                .filter((provider) => provider.enabled)
+                .map((provider) => ({
+                  driverKind: provider.driver,
+                  entry: instanceEntry(provider),
+                })),
+            ),
+          ),
+        ),
+        observesRestoration(
+          sources.streamChanges.pipe(
+            Stream.map((snapshots) =>
+              cmaEntries(snapshots).map((entry) => ({ driverKind: codex, entry })),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const resolveCommand = Effect.fn("UsageLimitFailoverHook.resolveCommand")(function* (
+    thread: ProjectionLimitRecoveryCandidate,
+    preferences: RecoveryPreferences,
+    nowMs: number,
+    limitRecovery: typeof limitRecoveryCommand,
+  ): Effect.fn.Return<CommandResolution> {
+    const fallback = (candidate = thread) =>
+      limitRecovery(
+        candidate,
+        preferences.autoResumeLimitedThreads,
+        nowMs,
+        preferences.snoozeLimitedThreads,
+      );
+
+    const snoozedUntil =
+      thread.snoozedUntil == null ? undefined : DateTime.toEpochMillis(thread.snoozedUntil);
+    if (snoozedUntil !== undefined && snoozedUntil > nowMs) {
+      return { command: null, earliestWakeAt: snoozedUntil };
+    }
+
+    const { latestRunId, modelSelection, limitRecovery: recovery } = thread;
+    if (
+      thread.status !== "failed" ||
+      thread.lastErrorClass !== "usage_limit" ||
+      latestRunId === null ||
+      modelSelection === undefined ||
+      thread.archivedAt !== null ||
+      thread.settledOverride === "settled" ||
+      thread.pendingRuntimeRequest !== null ||
+      (recovery?.runId === latestRunId && !recovery.autoResume && !recovery.snooze)
+    ) {
+      return { command: fallback() };
+    }
+
+    const providers = yield* registry.getProviders;
+    const current = providers.find(({ instanceId }) => instanceId === modelSelection.instanceId);
+    if (!current) return { command: fallback() };
+
+    const driverKind = current.driver;
+    const cma =
+      driverKind === codex ? cmaEntries(yield* sources.current, modelSelection.model) : [];
+    const currentUsesCma = usesCmaHome(current) && cma.length > 0;
+    const instances = providers
+      .filter((provider) => provider.driver === driverKind)
+      .map((provider) => {
+        const entry = instanceEntry(provider, modelSelection.model);
+        return currentUsesCma && usesCmaHome(provider) ? { ...entry, enabled: false } : entry;
+      });
+    const currentAccount =
+      (currentUsesCma ? cma.find((account) => account.current) : undefined) ??
+      instanceEntry(current, modelSelection.model);
+    const currentAccountKey = currentAccount.key;
+    const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
+    const currentRecovered =
+      ((restoredAt.get(currentAccountKey) ?? -Infinity) > completedAt ||
+        currentAccount.windows.some(
+          ({ usedPercent, resetsAt }) =>
+            usedPercent >= 100 &&
+            resetsAt !== undefined &&
+            resetsAt > completedAt &&
+            resetsAt <= nowMs,
+        )) &&
+      selectAccount({ accounts: [currentAccount], modelSlug: modelSelection.model, now: nowMs })
+        .action === "switch";
+
+    const accounts = [
+      ...instances,
+      ...cma.map((account) => (currentUsesCma ? account : { ...account, enabled: false })),
+    ];
+    const input = { driverKind, accounts, modelSlug: modelSelection.model };
+    const result = yield* pool
+      .tryFailover({
+        ...input,
+        ...(currentRecovered ? {} : { currentAccountKey }),
+        failureRunId: latestRunId,
+        ...(thread.continuationOfRunId === undefined
+          ? {}
+          : { continuationOfRunId: thread.continuationOfRunId }),
+      })
+      .pipe(
+        Effect.tapError((cause) =>
+          Effect.logInfo("orchestration-v2.account-pool.failover-unavailable", {
+            threadId: thread.id,
+            cause,
+          }),
+        ),
+        Effect.option,
+      );
+
+    if (result._tag === "Some" && result.value.action === "switched") {
+      const { account } = result.value;
+      const lastSnooze =
+        snoozedUntil ??
+        (thread.lastSnoozeWakeAt == null
+          ? undefined
+          : DateTime.toEpochMillis(thread.lastSnoozeWakeAt));
+      const identity = ["limit-failover", thread.id, latestRunId, lastSnooze]
+        .filter((part) => part !== undefined)
+        .join(":");
+      const text =
+        account.key === currentAccountKey && currentRecovered
+          ? "Continue where you left off."
+          : `Continue where you left off. (Switched account to ${account.label ?? account.key} after hitting usage limit.)`;
+      const target: ModelSelection | undefined =
+        account.kind === "instance"
+          ? { ...modelSelection, instanceId: account.instanceId }
+          : undefined;
+      yield* Effect.logInfo("orchestration-v2.account-pool.failover-selected", {
+        threadId: thread.id,
+        accountKind: account.kind,
+        ...(target === undefined ? {} : { instanceId: target.instanceId }),
+      });
+      return {
+        poolDispatch: "switch",
+        command: {
+          type: "message.dispatch",
+          commandId: CommandId.make(identity),
+          messageId: MessageId.make(identity),
+          threadId: thread.id,
+          usageLimitContinuationOfRunId: latestRunId,
+          text,
+          ...(target === undefined ? {} : { modelSelection: target }),
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+        },
+      };
+    }
+
+    const wakeAt =
+      result._tag === "Some" && result.value.action === "exhausted"
+        ? result.value.wakeAt
+        : yield* pool.computePoolWakeAt(input).pipe(Effect.orElseSucceed(() => null));
+    const armedResetAt =
+      recovery?.runId === latestRunId && recovery.autoResume ? Date.parse(recovery.resetAt) : NaN;
+    const poolResetAt = wakeAt ?? (armedResetAt <= nowMs ? armedResetAt : null);
+    if (poolResetAt === null || poolResetAt <= completedAt) {
+      return { command: fallback() };
+    }
+    return {
+      command: fallback({
+        ...thread,
+        usageLimitResetAt: DateTime.formatIso(DateTime.makeUnsafe(poolResetAt)),
+      }),
+      ...(poolResetAt > nowMs ? { earliestWakeAt: poolResetAt } : {}),
+      poolDispatch: "pool-reset",
+    };
+  });
+
+  return UsageLimitFailoverHook.of({
+    getAccounts,
+    pool,
+    resolveCommand,
+    streamInvalidations: pool.poolAvailabilityChanges,
+  });
+});
+
+export const layer = Layer.effect(UsageLimitFailoverHook, make);
+
+export const accountPoolRpcHandlers = (hook: UsageLimitFailoverHook["Service"] | undefined) => {
+  const call = <A, E extends { readonly message: string }>(
+    run: (service: UsageLimitFailoverHook["Service"]) => Effect.Effect<A, E>,
+  ) =>
+    hook === undefined
+      ? Effect.fail(new AccountPoolRpcError({ detail: "Account pooling is unavailable." }))
+      : run(hook).pipe(
+          Effect.mapError((cause) => new AccountPoolRpcError({ detail: cause.message })),
+        );
+
+  return {
+    getState: ({ driverKind }: { readonly driverKind: ProviderDriverKind }) =>
+      call(({ getAccounts, pool }) =>
+        getAccounts(driverKind).pipe(
+          Effect.flatMap((accounts) => pool.getPoolState({ driverKind, accounts })),
+        ),
+      ),
+    pin: ({
+      driverKind,
+      accountKey,
+    }: Pick<
+      Parameters<AccountPoolService["Service"]["setAccountExcluded"]>[0],
+      "driverKind" | "accountKey"
+    >) =>
+      call(({ getAccounts, pool }) =>
+        Effect.gen(function* () {
+          const account = (yield* getAccounts(driverKind)).find(
+            (entry) => entry.key === accountKey && entry.enabled !== false,
+          );
+          if (!account)
+            return yield* new AccountPoolRpcError({ detail: "Account pool entry not found." });
+          yield* pool.pinAccount({ driverKind, account });
+        }),
+      ),
+    subscribe: () =>
+      hook === undefined
+        ? Stream.fail(new AccountPoolRpcError({ detail: "Account pooling is unavailable." }))
+        : hook.pool.streamChanges.pipe(Stream.map(() => null)),
+    unpin: (input: Parameters<AccountPoolService["Service"]["unpinAccount"]>[0]) =>
+      call(({ pool }) => pool.unpinAccount(input)),
+    setExcluded: (input: Parameters<AccountPoolService["Service"]["setAccountExcluded"]>[0]) =>
+      call(({ pool }) => pool.setAccountExcluded(input)),
+    setCmaRotation: ({ enabled }: { readonly enabled: boolean }) =>
+      call(({ pool }) => pool.setCmaRotationEnabled(enabled)),
+  };
+};

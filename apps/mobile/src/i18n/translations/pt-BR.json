@@ -5744,5 +5744,21 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "370aa80e162adbf6": "Ativa",
+  "8cf699ae75fd8067": "Fixada",
+  "6a2b862a6e55df9e": "Excluída",
+  "abacf69aee23be84": "Limite de uso atingido",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Desafixar",
+  "a10ff8b39e16d7f8": "Fixar",
+  "fa83f51250227b7f": "Incluir na rotação automática",
+  "1410238cd0cc3560": "Excluir da rotação automática",
+  "6a51dbbbf826e682": "Proxy de rotação",
+  "82750bfcaef60d24": "Ativado",
+  "42a02a4b27828027": "Indisponível",
+  "b949b82e792e349d": "Desativar",
+  "e76bfbe44a97f9e8": "Ativar",
+  "949476bd9972eebd": "Não foi possível carregar as configurações de rotação de contas.",
+  "61886c994116afe0": "Não foi possível atualizar as configurações de rotação de contas."
 }

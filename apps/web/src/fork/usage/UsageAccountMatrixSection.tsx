@@ -5,8 +5,10 @@ import type {
 } from "@t3tools/contracts";
 import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
 import {
+  type AccountPoolRow,
   type AccountSortMode,
   accountErrorMessage,
+  getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
   getSessionWindow,
@@ -28,7 +30,7 @@ import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsC
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, TicketIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -46,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { PaceIcon, ResetCredits, barColor } from "../../components/usage/UsageLimits";
 import {
   cmaSourceReadAt,
@@ -53,6 +56,13 @@ import {
   formatCmaDate,
   shouldShowCmaRefreshHint,
 } from "../cma/CmaUsage.logic";
+
+import {
+  AccountPoolActions,
+  AccountPoolBadges,
+  AccountPoolToolbar,
+  useAccountPools,
+} from "./AccountPoolControls";
 
 const SORT_STORAGE_KEY = "t3code:fork:usage-account-sort:v1";
 const EMAIL_REVEAL_STORAGE_KEY = "t3code:fork:usage-email-revealed:v1";
@@ -354,11 +364,19 @@ function ResetCreditsBadge({
   const m = useMessages();
   if (!credits || credits.availableCount <= 0) return null;
   const summary = resetCreditChoices(credits, READ_ONLY_RESET_INPUT, now, false, m)[0]?.summary;
-  return (
-    <Badge size="sm" variant="info" title={summary} aria-label={summary}>
+  const badge = (
+    <Badge size="sm" variant="info" aria-label={summary}>
       <TicketIcon className="size-3 shrink-0" aria-hidden />
       <span className="tabular-nums">{credits.availableCount}</span>
     </Badge>
+  );
+  return summary ? (
+    <Tooltip>
+      <TooltipTrigger render={badge} />
+      <TooltipPopup>{summary}</TooltipPopup>
+    </Tooltip>
+  ) : (
+    badge
   );
 }
 
@@ -371,8 +389,12 @@ function AccountAuditCard({
   onRetry,
   refreshing,
   embedded = false,
+  poolRows,
+  poolActions,
 }: {
   readonly account: LimitAccount;
+  readonly poolRows: readonly AccountPoolRow[];
+  readonly poolActions: ReactNode;
   readonly now: number;
   readonly emailsRevealed: boolean;
   readonly onToggleEmailsRevealed: () => void;
@@ -421,11 +443,7 @@ function AccountAuditCard({
             {plan}
           </Badge>
         ) : null}
-        {account.current === true ? (
-          <Badge size="sm" variant="success">
-            {gt("Current")}
-          </Badge>
-        ) : null}
+        {!embedded ? <AccountPoolBadges rows={poolRows} current={account.current} /> : null}
         {account.enabled === false ? (
           <Badge size="sm" variant="secondary">
             {gt("Disabled")}
@@ -480,6 +498,8 @@ function AccountAuditCard({
       ) : account.limits.resetCredits ? (
         <ResetCreditsReadOnly credits={account.limits.resetCredits} now={now} />
       ) : null}
+
+      {poolActions}
 
       <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-2xs text-muted-foreground">
         {subscriptionParts.length > 0 ? <span>{subscriptionParts.join(" · ")}</span> : null}
@@ -537,6 +557,7 @@ function MatrixRow({
   emailsRevealed,
   expanded,
   idlest,
+  poolRows,
   onToggle,
   onRetry,
   refreshing,
@@ -546,6 +567,7 @@ function MatrixRow({
   readonly emailsRevealed: boolean;
   readonly expanded: boolean;
   readonly idlest: boolean;
+  readonly poolRows: readonly AccountPoolRow[];
   readonly onToggle: () => void;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
@@ -586,16 +608,21 @@ function MatrixRow({
           MATRIX_COLUMNS,
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <AccountAvatar account={account} />
-          <RowAccountName account={account} revealed={emailsRevealed} />
-          {plan ? (
-            <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
-              {plan}
-            </Badge>
-          ) : null}
-          <ExpiryPill account={account} now={now} />
-          <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <AccountAvatar account={account} />
+            <RowAccountName account={account} revealed={emailsRevealed} />
+            {plan ? (
+              <Badge size="sm" variant="secondary" className="hidden md:inline-flex">
+                {plan}
+              </Badge>
+            ) : null}
+            <ExpiryPill account={account} now={now} />
+            <ResetCreditsBadge credits={account.limits.resetCredits} now={now} />
+          </span>
+          <span className="flex flex-wrap gap-1 empty:hidden">
+            <AccountPoolBadges rows={poolRows} current={account.current} />
+          </span>
         </span>
         {errored ? (
           <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
@@ -757,6 +784,7 @@ function MatrixGroup({
     }
   }, [matchedDeepLinkKey]);
   const accounts = sortProviderAccounts(group.accounts, sortMode, now);
+  const pools = useAccountPools(group.accounts, group.driver, refreshing);
   const columnHeaders = (
     <div
       aria-hidden
@@ -810,10 +838,12 @@ function MatrixGroup({
           <SortSelect value={sortMode} onChange={onSortModeChange} />
         </div>
       </div>
+      <AccountPoolToolbar pools={pools} driverKind={group.driver} />
       <div className="flex flex-col gap-0.5 rounded-lg border border-border/60 p-1.5">
         {columnHeaders}
         {accounts.map((account) => {
           const expanded = expandedKey === account.key;
+          const poolRows = getAccountPoolRows(account, pools, now);
           return (
             <div
               key={account.key}
@@ -826,6 +856,7 @@ function MatrixGroup({
                 emailsRevealed={emailsRevealed}
                 expanded={expanded}
                 idlest={group.idlestAccount?.key === account.key}
+                poolRows={poolRows}
                 onToggle={() => setExpandedKey(expanded ? null : account.key)}
                 onRetry={onRetry}
                 refreshing={refreshing}
@@ -838,6 +869,10 @@ function MatrixGroup({
                   onToggleEmailsRevealed={onToggleEmailsRevealed}
                   onRetry={onRetry}
                   refreshing={refreshing}
+                  poolRows={poolRows}
+                  poolActions={
+                    <AccountPoolActions rows={poolRows} pools={pools} driverKind={group.driver} />
+                  }
                   embedded
                 />
               ) : null}
@@ -864,13 +899,18 @@ function SingleAccountGroup({
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
 }) {
+  const pools = useAccountPools(group.accounts, group.driver, refreshing);
   const [account] = group.accounts;
   if (!account) return null;
+  const poolRows = getAccountPoolRows(account, pools, now);
   return (
     <section className="flex flex-col gap-3">
       <GroupHeading group={group} />
+      <AccountPoolToolbar pools={pools} driverKind={group.driver} />
       <AccountAuditCard
         account={account}
+        poolRows={poolRows}
+        poolActions={<AccountPoolActions rows={poolRows} pools={pools} driverKind={group.driver} />}
         now={now}
         emailsRevealed={emailsRevealed}
         onToggleEmailsRevealed={onToggleEmailsRevealed}

@@ -9220,6 +9220,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:no-provider-reset"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...limitItem, failure: { ...limitItem.failure, resetAt: null } },
+      });
+      const poolCandidate = (yield* store.getLimitRecoveryCandidates({
+        ...recoveryOptions,
+        includePoolFailover: true,
+      })).find((row) => row.id === threadId);
+      assert.strictEqual(poolCandidate?.usageLimitResetAt, null);
+      assert.deepEqual(poolCandidate?.modelSelection, limitThread.modelSelection);
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:restore-provider-reset"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: limitItem,
+      });
       const reset = DateTime.makeUnsafe(limitItem.failure.resetAt);
       const recovery = {
         runId: original.id,

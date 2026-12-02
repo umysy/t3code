@@ -44,6 +44,23 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it("requires provider management to change fork account pools", () => {
+    for (const method of [
+      WS_METHODS.forkAccountPoolGetState,
+      WS_METHODS.forkAccountPoolSubscribe,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [
+      WS_METHODS.forkAccountPoolPin,
+      WS_METHODS.forkAccountPoolUnpin,
+      WS_METHODS.forkAccountPoolSetExcluded,
+      WS_METHODS.forkAccountPoolSetCmaRotation,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthProvidersManageScope);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

@@ -10,6 +10,7 @@ import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as UsageLimitSources from "../../usage/UsageLimitSources.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
+import { AccountPoolService } from "../accountPool/AccountPoolService.ts";
 import * as CmaUsageSource from "./cmaUsageSource.ts";
 
 const account = {
@@ -29,7 +30,7 @@ const readerLayer = (
   read: CmaUsageReader.CmaUsageReader["Service"]["read"],
   redeemResetCredit: CmaUsageReader.CmaUsageReader["Service"]["redeemResetCredit"] = () =>
     Effect.succeed({ outcome: "reset" }),
-) => Layer.succeed(CmaUsageReader.CmaUsageReader, { read, redeemResetCredit });
+) => Layer.mock(CmaUsageReader.CmaUsageReader)({ read, redeemResetCredit });
 
 it.effect("shares a CMA CLI read across concurrent extension calls", () => {
   let reads = 0;
@@ -101,6 +102,7 @@ it.effect("feeds a CMA snapshot through the official usage source hook", () =>
 it.effect("redeems a CMA reset credit through UsageLimitSources and immediately refreshes", () => {
   let remainingCredits = 2;
   const redeemedAccounts: string[] = [];
+  const restoredDrivers: string[] = [];
   return Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
     yield* sources.refresh;
@@ -114,6 +116,7 @@ it.effect("redeems a CMA reset credit through UsageLimitSources and immediately 
     });
     expect(result).toEqual({ outcome: "reset" });
     expect(redeemedAccounts).toEqual(["account-a"]);
+    expect(restoredDrivers).toEqual(["codex"]);
 
     const after = (yield* sources.current).find((source) => source.kind === "cma");
     expect(after?.accounts[0]?.usageLimits.resetCredits?.availableCount).toBe(1);
@@ -134,6 +137,14 @@ it.effect("redeems a CMA reset credit through UsageLimitSources and immediately 
       ),
       NodeCrypto.layer,
       CmaUsageSource.layer.pipe(
+        Layer.provide(
+          Layer.mock(AccountPoolService)({
+            notifyQuotaRestored: (driverKind) =>
+              Effect.sync(() => {
+                restoredDrivers.push(driverKind);
+              }),
+          }),
+        ),
         Layer.provide(
           readerLayer(
             Effect.sync(() => [

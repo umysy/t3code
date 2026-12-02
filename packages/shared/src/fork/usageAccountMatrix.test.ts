@@ -1,4 +1,5 @@
 import {
+  type AccountPoolState,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -9,6 +10,9 @@ import { describe, expect, it } from "vite-plus/test";
 import type { LimitAccount } from "../usageLimits.ts";
 import {
   deduplicateUsageAccounts,
+  getAccountPoolBadges,
+  getAccountPoolEnvironments,
+  getAccountPoolRows,
   getComposerQuotaSeverity,
   getExpiryWarning,
   getQuotaSeverity,
@@ -339,6 +343,24 @@ describe("usageAccountMatrix", () => {
   it("merges duplicate CMA accounts across environments and native Codex into one row", () => {
     const cloudEnv = EnvironmentId.make("env-cloud");
     const pcEnv = EnvironmentId.make("env-pc");
+    const cloudTarget = {
+      environmentId: cloudEnv,
+      environmentLabel: "Cloud",
+      providerLabel: "CMA",
+      accountKey: "cma:89bbe3",
+    } as const;
+    const pcTarget = {
+      environmentId: pcEnv,
+      environmentLabel: "PC",
+      providerLabel: "CMA",
+      accountKey: "cma:89bbe3",
+    } as const;
+    const nativeTarget = {
+      environmentId: cloudEnv,
+      environmentLabel: "Cloud",
+      providerLabel: "Codex",
+      accountKey: "instance:codex",
+    } as const;
     const cmaSourceId = UsageLimitSourceId.make("cma");
 
     const cloudCma = makeAccount({
@@ -348,6 +370,7 @@ describe("usageAccountMatrix", () => {
       cmaAccountId: "89bbe3",
       sourceKind: "cma",
       sourceLabel: "Cloud · CMA",
+      poolTargets: [cloudTarget],
       redeem: {
         environmentId: cloudEnv,
         input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
@@ -365,6 +388,7 @@ describe("usageAccountMatrix", () => {
       cmaAccountId: "89bbe3",
       sourceKind: "cma",
       sourceLabel: "PC · CMA",
+      poolTargets: [pcTarget],
       redeem: {
         environmentId: pcEnv,
         input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
@@ -382,6 +406,7 @@ describe("usageAccountMatrix", () => {
       workspaceId: "410dddab-79bd-4888-b0d3-b9bda789bbe3",
       sourceKind: undefined,
       sourceLabel: null,
+      poolTargets: [nativeTarget],
       environments: [{ environmentId: cloudEnv, label: "Cloud" }],
       redeem: {
         environmentId: cloudEnv,
@@ -401,6 +426,7 @@ describe("usageAccountMatrix", () => {
       workspaceId: "410dddab-79bd-4888-b0d3-b9bda789bbe3",
       sourceKind: "cma",
       sourceLabel: "Cloud · CMA, PC · CMA, Cloud · Codex",
+      poolTargets: [cloudTarget, pcTarget, nativeTarget],
       redeem: {
         environmentId: pcEnv,
         input: { sourceId: cmaSourceId, accountId: "89bbe3", creditId: "cma-next" },
@@ -411,6 +437,106 @@ describe("usageAccountMatrix", () => {
         resetCredits: { availableCount: 2, nextCreditId: "cma-next" },
       },
     });
+  });
+
+  it("matches pool entries within each environment and derives a single current badge", () => {
+    const desk = EnvironmentId.make("desk");
+    const cloud = EnvironmentId.make("cloud");
+    const cma = {
+      environmentId: desk,
+      environmentLabel: "Desk",
+      providerLabel: "CMA",
+      accountKey: "cma:account",
+    } as const;
+    const native = {
+      environmentId: cloud,
+      environmentLabel: "Cloud",
+      providerLabel: "Codex",
+      accountKey: "instance:codex",
+    } as const;
+    const account = makeAccount({ key: "merged", poolTargets: [cma, native, cma] });
+    const states = new Map<EnvironmentId, { state: AccountPoolState }>([
+      [
+        desk,
+        {
+          state: {
+            cmaRotationEnabled: true,
+            pinnedAccountKey: "cma:account",
+            excludedAccountKeys: [],
+            accounts: [
+              {
+                kind: "cma",
+                key: "cma:account",
+                current: true,
+                windows: [{ usedPercent: 100, resetsAt: NOW + 1 }],
+              },
+              {
+                kind: "instance",
+                key: "instance:codex",
+                instanceId: ProviderInstanceId.make("codex"),
+                modelSlugs: [],
+                rateLimited: true,
+                windows: [],
+              },
+            ],
+          },
+        },
+      ],
+      [
+        cloud,
+        {
+          state: {
+            cmaRotationEnabled: null,
+            pinnedAccountKey: "cma:account",
+            excludedAccountKeys: ["instance:codex"],
+            accounts: [
+              {
+                kind: "instance",
+                key: "instance:codex",
+                instanceId: ProviderInstanceId.make("codex"),
+                modelSlugs: [],
+                current: true,
+                windows: [{ usedPercent: 100, resetsAt: NOW }],
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+
+    expect([...getAccountPoolEnvironments([account])]).toEqual([
+      [desk, { label: "Desk", hasCma: true }],
+      [cloud, { label: "Cloud", hasCma: false }],
+    ]);
+    const rows = getAccountPoolRows(account, states, NOW);
+    expect(rows).toMatchObject([
+      {
+        environmentId: desk,
+        accountKey: "cma:account",
+        pinned: true,
+        excluded: false,
+        current: "cma",
+        rateLimited: true,
+      },
+      {
+        environmentId: cloud,
+        accountKey: "instance:codex",
+        pinned: false,
+        excluded: true,
+        current: "instance",
+        rateLimited: false,
+      },
+    ]);
+    expect(getAccountPoolBadges(rows, true)).toEqual({
+      current: true,
+      active: false,
+      pinned: true,
+      excluded: true,
+      rateLimited: true,
+    });
+    const staleQuota = getAccountPoolRows(account, states, NOW + 1);
+    expect(getAccountPoolBadges(staleQuota, true).rateLimited).toBe(false);
+    expect(getAccountPoolBadges(rows.slice(1), undefined).active).toBe(true);
   });
 
   it("keeps two separate rows when the same email has two distinct workspaces", () => {

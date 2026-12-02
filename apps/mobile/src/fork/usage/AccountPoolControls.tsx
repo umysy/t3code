@@ -1,0 +1,246 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  createAccountPoolEnvironment,
+  type AccountPoolView,
+} from "@t3tools/client-runtime/fork/accountPool";
+import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import { getAccountPoolBadges, type AccountPoolRow } from "@t3tools/shared/fork/usageAccountMatrix";
+import type { LimitAccount } from "@t3tools/shared/usageLimits";
+import { useGT } from "gt-react-native";
+import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { Pressable, View } from "react-native";
+import { AppText as Text } from "../../components/ui/AppText";
+import { connectionAtomRuntime } from "../../connection/runtime";
+
+const accountPool = createAccountPoolEnvironment(connectionAtomRuntime);
+
+export function useAccountPools(
+  accounts: readonly LimitAccount[],
+  driverKind: ProviderDriverKind,
+  refreshing: boolean,
+) {
+  const registry = useContext(RegistryContext);
+  const view = useMemo(() => accountPool.view(accounts, driverKind), [accounts, driverKind]);
+  const pools = useAtomValue(view);
+  const wasRefreshing = useRef(refreshing);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- rereads pool state when the external quota refresh completes
+  useEffect(() => {
+    if (wasRefreshing.current && !refreshing) {
+      for (const environmentId of pools.keys())
+        accountPool.refresh(registry, environmentId, driverKind);
+    }
+    wasRefreshing.current = refreshing;
+  }, [driverKind, pools, refreshing, registry]);
+  return pools;
+}
+
+export function AccountPoolBadges({
+  rows,
+  current,
+}: {
+  readonly rows: readonly AccountPoolRow[];
+  readonly current: boolean | undefined;
+}) {
+  const gt = useGT();
+  const badges = getAccountPoolBadges(rows, current);
+  return (
+    <>
+      {badges.current || badges.active ? (
+        <Text className="rounded-full bg-subtle-strong px-2 py-0.5 text-xs font-t3-medium text-foreground">
+          {badges.current ? gt("Current") : gt("Active")}
+        </Text>
+      ) : null}
+      {badges.pinned ? (
+        <Text className="rounded-full bg-subtle px-2 py-0.5 text-xs font-t3-medium text-foreground-muted">
+          {gt("Pinned")}
+        </Text>
+      ) : null}
+      {badges.excluded ? (
+        <Text className="rounded-full bg-subtle px-2 py-0.5 text-xs font-t3-medium text-foreground-muted">
+          {gt("Excluded")}
+        </Text>
+      ) : null}
+      {badges.rateLimited ? (
+        <Text className="rounded-full border border-warning-border bg-warning px-2 py-0.5 text-xs font-t3-medium text-warning-foreground">
+          {gt("Rate-limited")}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+function PoolButton({
+  children,
+  disabled,
+  onPress,
+}: {
+  readonly children: ReactNode;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
+      onPress={onPress}
+      className="min-h-10 justify-center rounded-full bg-subtle px-3 active:opacity-60 disabled:opacity-50"
+    >
+      <Text className="text-xs font-t3-medium text-foreground">{children}</Text>
+    </Pressable>
+  );
+}
+
+export function AccountPoolActions({
+  rows,
+  pools,
+  driverKind,
+}: {
+  readonly rows: readonly AccountPoolRow[];
+  readonly pools: ReadonlyMap<EnvironmentId, AccountPoolView>;
+  readonly driverKind: ProviderDriverKind;
+}) {
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  return (
+    <>
+      {rows.map((row) => {
+        const pool = pools.get(row.environmentId);
+        if (!pool) return null;
+        const canPin = row.pinned ? pool.canUnpin : pool.canPin && row.enabled;
+        if (!canPin && !pool.canExclude) return null;
+        const disabled = pool.pending !== null || pool.loading || pool.loadFailed;
+        const pending =
+          pool.pending && "accountKey" in pool.pending && pool.pending.accountKey === row.accountKey
+            ? pool.pending.kind
+            : null;
+        return (
+          <View
+            key={JSON.stringify([row.environmentId, row.accountKey])}
+            className="flex-row flex-wrap items-center gap-2"
+          >
+            {pools.size > 1 || rows.length > 1 ? (
+              <Text className="text-xs text-foreground-muted">
+                {rows.some((other) => other !== row && other.environmentId === row.environmentId)
+                  ? gt("{environment} · {provider}", {
+                      environment: row.environmentLabel,
+                      provider: row.providerLabel,
+                    })
+                  : row.environmentLabel}
+              </Text>
+            ) : null}
+            {canPin ? (
+              <PoolButton
+                disabled={disabled}
+                onPress={() =>
+                  void accountPool.mutate(registry, row.environmentId, driverKind, {
+                    kind: row.pinned ? "unpin" : "pin",
+                    accountKey: row.accountKey,
+                  })
+                }
+              >
+                {pending === "pin" || pending === "unpin"
+                  ? gt("Updating…")
+                  : row.pinned
+                    ? gt("Unpin")
+                    : gt("Pin")}
+              </PoolButton>
+            ) : null}
+            {pool.canExclude ? (
+              <PoolButton
+                disabled={disabled}
+                onPress={() =>
+                  void accountPool.mutate(registry, row.environmentId, driverKind, {
+                    kind: "exclude",
+                    accountKey: row.accountKey,
+                    excluded: !row.excluded,
+                  })
+                }
+              >
+                {pending === "exclude"
+                  ? gt("Updating…")
+                  : row.excluded
+                    ? gt("Include in auto-rotation")
+                    : gt("Exclude from auto-rotation")}
+              </PoolButton>
+            ) : null}
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+export function AccountPoolToolbar({
+  pools,
+  driverKind,
+}: {
+  readonly pools: ReadonlyMap<EnvironmentId, AccountPoolView>;
+  readonly driverKind: ProviderDriverKind;
+}) {
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  return (
+    <>
+      {[...pools.values()].map((pool) => {
+        if (!pool.hasCma && !pool.loadFailed && !pool.mutationFailed) return null;
+        const rotation = pool.state?.cmaRotationEnabled;
+        return (
+          <View key={pool.environmentId} className="flex-row flex-wrap items-center gap-2">
+            {pools.size > 1 ? (
+              <Text className="text-xs text-foreground-muted">{pool.label}</Text>
+            ) : null}
+            {pool.hasCma ? (
+              <>
+                <Text className="text-xs text-foreground-muted">{gt("Rotation proxy")}</Text>
+                <Text className="rounded-full bg-subtle px-2 py-0.5 text-xs font-t3-medium text-foreground-muted">
+                  {rotation === true
+                    ? gt("On")
+                    : rotation === false
+                      ? gt("Off")
+                      : pool.loading
+                        ? gt("Loading…")
+                        : gt("Unavailable")}
+                </Text>
+                {typeof rotation === "boolean" && pool.canSetRotation ? (
+                  <PoolButton
+                    disabled={pool.pending !== null || pool.loading || pool.loadFailed}
+                    onPress={() =>
+                      void accountPool.mutate(registry, pool.environmentId, driverKind, {
+                        kind: "rotation",
+                        enabled: !rotation,
+                      })
+                    }
+                  >
+                    {pool.pending?.kind === "rotation"
+                      ? gt("Updating…")
+                      : rotation
+                        ? gt("Turn off")
+                        : gt("Turn on")}
+                  </PoolButton>
+                ) : null}
+              </>
+            ) : null}
+            {pool.loadFailed ? (
+              <>
+                <Text accessibilityRole="alert" className="text-xs text-warning-foreground">
+                  {gt("Could not load account rotation settings.")}
+                </Text>
+                <PoolButton
+                  onPress={() => accountPool.refresh(registry, pool.environmentId, driverKind)}
+                >
+                  {gt("Retry")}
+                </PoolButton>
+              </>
+            ) : null}
+            {pool.mutationFailed ? (
+              <Text accessibilityRole="alert" className="text-xs text-warning-foreground">
+                {gt("Could not update account rotation settings.")}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+    </>
+  );
+}

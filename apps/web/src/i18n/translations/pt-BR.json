@@ -13061,5 +13061,17 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "370aa80e162adbf6": "Ativa",
+  "6a2b862a6e55df9e": "Excluída",
+  "abacf69aee23be84": "Limite de uso atingido",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Desafixar",
+  "fa83f51250227b7f": "Incluir na rotação automática",
+  "1410238cd0cc3560": "Excluir da rotação automática",
+  "6a51dbbbf826e682": "Proxy de rotação",
+  "82750bfcaef60d24": "Ativado",
+  "b949b82e792e349d": "Desativar",
+  "949476bd9972eebd": "Não foi possível carregar as configurações de rotação de contas.",
+  "61886c994116afe0": "Não foi possível atualizar as configurações de rotação de contas."
 }

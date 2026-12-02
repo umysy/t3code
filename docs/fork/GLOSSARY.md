@@ -51,3 +51,21 @@ A T3 home used only to build and verify a fork build, never to change code.
 **Live environment**:
 The fork owner's real T3 Code data, which neither the development nor the test environment may use.
 _Avoid_: production database, userdata
+
+### Multi-account governance
+
+**Account pool** (账号池):
+The set of eligible accounts available to a provider driver within one environment, unifying both a CMA account pool under one Codex instance and multiple enabled provider instances of the same driver.
+_Avoid_: cluster, rotation group
+
+**Account failover** (自动故障转移):
+Automatically moving a rate-limited thread to another eligible account in the same account pool that has remaining quota and supports the thread's model, then resuming work without surfacing a usage-limit failure.
+_Avoid_: fallback, hot-swap
+
+**Account pin** (账号锁定):
+A manual override that keeps a provider bound to one chosen account and pauses automatic failover until the user unpins it.
+_Avoid_: lock, sticky session
+
+**Pool wake time** (全池唤醒时间):
+The earliest moment any eligible account in an exhausted account pool is expected to regain usable quota, or immediately if quota is restored early (such as after redeeming a reset credit).
+_Avoid_: alarm time, snooze target

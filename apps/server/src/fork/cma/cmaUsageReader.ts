@@ -88,6 +88,7 @@ export class CmaUsageReader extends Context.Service<
   CmaUsageReader,
   {
     readonly read: Effect.Effect<ReadonlyArray<CmaUsageAccount>, CmaProbeFailure>;
+    readonly resolveAccountRef: (accountId: string) => Effect.Effect<string, UsageLimitSourceError>;
     readonly redeemResetCredit: (
       accountId: string,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -615,17 +616,20 @@ const failureKind = (error: ProcessRunner.ProcessRunError): CmaProbeFailureKind 
   return "commandFailed";
 };
 
-const make = Effect.gen(function* () {
-  const processRunner = yield* ProcessRunner.ProcessRunner;
+export const cliInvocation = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
-  const cmaInvocation =
-    platform === "win32"
-      ? {
-          command: environment.ComSpec ?? "cmd.exe",
-          prefix: ["/d", "/s", "/c", "codex-multi-auth.cmd"],
-        }
-      : { command: "codex-multi-auth", prefix: [] as ReadonlyArray<string> };
+  return platform === "win32"
+    ? {
+        command: environment.ComSpec ?? "cmd.exe",
+        prefix: ["/d", "/s", "/c", "codex-multi-auth.cmd"],
+      }
+    : { command: "codex-multi-auth", prefix: [] as ReadonlyArray<string> };
+});
+
+const make = Effect.gen(function* () {
+  const processRunner = yield* ProcessRunner.ProcessRunner;
+  const cmaInvocation = yield* cliInvocation;
   const runJson = Effect.fn("CmaUsageReader.runJson")(function* (
     command: CmaCommand,
     extraArgs: ReadonlyArray<string> = [],
@@ -702,9 +706,9 @@ const make = Effect.gen(function* () {
     return normalizeAccounts(status, subscriptions, observedAt, limits, resets);
   });
 
-  const redeemResetCredit = Effect.fn("CmaUsageReader.redeemResetCredit")(function* (
+  const resolveAccountRef = Effect.fn("CmaUsageReader.resolveAccountRef")(function* (
     accountId: string,
-  ): Effect.fn.Return<ProviderConsumeResetCreditResult, UsageLimitSourceError> {
+  ) {
     const statusValue = yield* runJson("status").pipe(
       Effect.mapError((error) => new UsageLimitSourceError({ detail: error.message })),
     );
@@ -716,7 +720,8 @@ const make = Effect.gen(function* () {
     const matches = status
       .map((record, index) => ({ record, index }))
       .filter(({ record, index }) => accountIdentity(record, index) === accountId);
-    if (matches.length === 0) {
+    const target = matches[0];
+    if (target === undefined) {
       return yield* new UsageLimitSourceError({
         detail: "The CMA account is missing or no longer configured.",
       });
@@ -726,7 +731,6 @@ const make = Effect.gen(function* () {
         detail: "The CMA account identity is ambiguous.",
       });
     }
-    const target = matches[0]!;
     if (optionalBoolean(target.record, "enabled") === false) {
       return yield* new UsageLimitSourceError({
         detail: "The CMA account is disabled.",
@@ -734,15 +738,22 @@ const make = Effect.gen(function* () {
     }
     const accountIndex = optionalNumber(target.record, "index") ?? target.index;
     const accountNumber = Math.floor(accountIndex) + 1;
-    if (!Number.isInteger(accountNumber) || accountNumber < 1) {
+    if (!Number.isSafeInteger(accountNumber) || accountNumber < 1) {
       return yield* new UsageLimitSourceError({
         detail: "Could not determine the CMA account number.",
       });
     }
+    return String(accountNumber);
+  });
+
+  const redeemResetCredit = Effect.fn("CmaUsageReader.redeemResetCredit")(function* (
+    accountId: string,
+  ): Effect.fn.Return<ProviderConsumeResetCreditResult, UsageLimitSourceError> {
+    const accountRef = yield* resolveAccountRef(accountId);
     const result = yield* processRunner
       .run({
         command: cmaInvocation.command,
-        args: [...cmaInvocation.prefix, "resets", "redeem", String(accountNumber)],
+        args: [...cmaInvocation.prefix, "resets", "redeem", accountRef],
         timeout: "30 seconds",
       })
       .pipe(
@@ -775,7 +786,7 @@ const make = Effect.gen(function* () {
     return { outcome } satisfies ProviderConsumeResetCreditResult;
   });
 
-  return { read, redeemResetCredit } satisfies CmaUsageReader["Service"];
+  return { read, resolveAccountRef, redeemResetCredit } satisfies CmaUsageReader["Service"];
 });
 
 export const layer = Layer.effect(CmaUsageReader, make);

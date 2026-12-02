@@ -5752,5 +5752,21 @@
   "ad208e3e32c85029": "Hide all",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "370aa80e162adbf6": "Active",
+  "8cf699ae75fd8067": "Pinned",
+  "6a2b862a6e55df9e": "Excluded",
+  "abacf69aee23be84": "Rate-limited",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Unpin",
+  "a10ff8b39e16d7f8": "Pin",
+  "fa83f51250227b7f": "Include in auto-rotation",
+  "1410238cd0cc3560": "Exclude from auto-rotation",
+  "6a51dbbbf826e682": "Rotation proxy",
+  "82750bfcaef60d24": "On",
+  "42a02a4b27828027": "Unavailable",
+  "b949b82e792e349d": "Turn off",
+  "e76bfbe44a97f9e8": "Turn on",
+  "949476bd9972eebd": "Could not load account rotation settings.",
+  "61886c994116afe0": "Could not update account rotation settings."
 }

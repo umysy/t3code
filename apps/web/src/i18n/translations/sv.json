@@ -13068,5 +13068,17 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "370aa80e162adbf6": "Aktivt",
+  "6a2b862a6e55df9e": "Undantaget",
+  "abacf69aee23be84": "Användningsgräns nådd",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Lossa",
+  "fa83f51250227b7f": "Inkludera i automatisk rotation",
+  "1410238cd0cc3560": "Undanta från automatisk rotation",
+  "6a51dbbbf826e682": "Rotationsproxy",
+  "82750bfcaef60d24": "På",
+  "b949b82e792e349d": "Stäng av",
+  "949476bd9972eebd": "Det gick inte att läsa in inställningarna för kontorotation.",
+  "61886c994116afe0": "Det gick inte att uppdatera inställningarna för kontorotation."
 }

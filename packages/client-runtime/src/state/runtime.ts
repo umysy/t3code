@@ -1060,6 +1060,30 @@ export function createEnvironmentRpcQueryAtomFamily<
   });
 }
 
+export function createGuardedEnvironmentRpcQueryAtomFamily<
+  R,
+  ER,
+  TTag extends Extract<EnvironmentUnaryRpcTag, ClientGuardedRpcTag>,
+>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: { readonly label: string; readonly tag: TTag },
+) {
+  const permissions = createCommandPermissions(runtime, options.tag);
+  const query = createEnvironmentQueryAtomFamily(runtime, {
+    label: options.label,
+    execute: (input: EnvironmentRpcInput<TTag>) =>
+      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        requestGuarded(options.tag, input).pipe(
+          Effect.provideService(RpcPermissionGuard, {
+            authorize: (environmentId, method, payload) =>
+              createCommandPermissions(runtime, method).authorize(registry, environmentId, payload),
+          }),
+        ),
+      ),
+  });
+  return { query, permissionAtom: permissions.permissionAtom };
+}
+
 export function createEnvironmentRpcSubscriptionAtomFamily<
   R,
   ER,
