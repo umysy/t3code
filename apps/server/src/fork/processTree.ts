@@ -33,9 +33,13 @@ export function killWindowsProcessTreeSync(pid: number): void {
   }
 }
 
-/** Verifies that a live Windows PID still belongs to the recorded `agent-device` daemon before force-killing. */
-export function isWindowsAgentDeviceDaemonPidSync(pid: number, stateDir: string): boolean {
-  if (HostProcess.Platform.defaultValue() !== "win32" || !isValidPid(pid) || !stateDir.trim()) {
+/** Verifies that a live Windows PID still belongs to this T3 home's pinned `agent-device` daemon before force-killing. */
+export function isWindowsAgentDeviceDaemonPidSync(pid: number, daemonPackageRoot: string): boolean {
+  if (
+    HostProcess.Platform.defaultValue() !== "win32" ||
+    !isValidPid(pid) ||
+    !daemonPackageRoot.trim()
+  ) {
     return false;
   }
   try {
@@ -54,12 +58,11 @@ export function isWindowsAgentDeviceDaemonPidSync(pid: number, stateDir: string)
       },
     );
     const lower = stdout.toLowerCase();
-    const normalizedStateDir = stateDir.trim().toLowerCase();
+    const normalizedRoot = daemonPackageRoot.trim().toLowerCase();
     return (
       lower.includes("agent-device") &&
       lower.includes("daemon") &&
-      (lower.includes(normalizedStateDir) ||
-        lower.includes(normalizedStateDir.replaceAll("\\", "/")))
+      (lower.includes(normalizedRoot) || lower.includes(normalizedRoot.replaceAll("\\", "/")))
     );
   } catch {
     return false;
@@ -271,9 +274,10 @@ function ensureWindowsJobBroker(): NodeChildProcess.ChildProcess | undefined {
 }
 
 /**
- * Assigns a Windows process (and all future descendants) to a kernel Job Object configured with
- * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Even if intermediate parents exit, terminating the job
- * or crashing the server kills the entire descendant tree atomically.
+ * Assigns a spawned Windows process to a kernel Job Object configured with
+ * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Descendants created after assignment stay in the job even
+ * if intermediate parents exit; `reapWindowsDirectChildren` remains as a fallback for anything
+ * spawned before post-spawn assignment completes.
  */
 export function assignWindowsProcessToJob(
   jobId: string,

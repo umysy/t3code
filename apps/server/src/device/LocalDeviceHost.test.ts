@@ -545,6 +545,7 @@ describe("AgentDevice startup", () => {
         ),
         "daemon",
         "stop",
+        "--json",
         "--state-dir",
         stateDir,
       ]);
@@ -585,6 +586,7 @@ describe("AgentDevice startup", () => {
       expect((yield* Deferred.await(daemonStopRequested)).slice(1)).toEqual([
         "daemon",
         "stop",
+        "--json",
         "--state-dir",
         stateDir,
       ]);

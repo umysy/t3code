@@ -281,6 +281,25 @@ describe("windowsUpdaterResilience", () => {
         expect(NodeFS.existsSync(instDir)).toBe(false);
         expect(NodeFS.existsSync(NodePath.join(rollbackDir, "T3 Code Fork.exe"))).toBe(true);
         expect(NodeFS.existsSync(NodePath.join(logDir, "nsis-install.log"))).toBe(true);
+
+        // Also validate that the embedded rollback guard script parses cleanly in PowerShell 5.1.
+        const swapSource = NodeFS.readFileSync(scriptPath, "utf8");
+        const guardMatch = /\$guardScript = @'\r?\n([\s\S]*?)\r?\n'@/.exec(swapSource);
+        expect(guardMatch?.[1]).toBeTruthy();
+        const parseCheck = NodeChildProcess.spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$errs = $null; [System.Management.Automation.PSParser]::Tokenize($env:T3_TEST_GUARD, [ref]$errs) | Out-Null; if ($errs.Count -gt 0) { $errs | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }",
+          ],
+          {
+            encoding: "utf8",
+            env: { ...process.env, T3_TEST_GUARD: guardMatch?.[1] ?? "" },
+          },
+        );
+        expect(parseCheck.status).toBe(0);
       } finally {
         NodeFS.rmSync(tmpRoot, { recursive: true, force: true });
       }

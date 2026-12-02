@@ -103,13 +103,15 @@ Var /GLOBAL t3RollbackDir
       ${AndIf} ${FileExists} "$INSTDIR\.t3-install-committed"
         RMDir /r "$t3RollbackDir"
       ${Else}
+        SetOutPath "$PLUGINSDIR"
         RMDir /r "$INSTDIR"
         Rename "$t3RollbackDir" "$INSTDIR"
         SetErrorLevel 2
         Quit
       ${EndIf}
     ${Else}
-      ; Partial or failed extraction — restore rollback directory atomically.
+      ; Partial or failed extraction — release $INSTDIR cwd before restoring rollback directory.
+      SetOutPath "$PLUGINSDIR"
       RMDir /r "$INSTDIR"
       Rename "$t3RollbackDir" "$INSTDIR"
       SetErrorLevel 2

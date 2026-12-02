@@ -759,7 +759,10 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
           combinedOutput.includes("daemon-owner-embedded") ||
           combinedOutput.includes("daemon_retirement_unconfirmed");
         if (!refusedUnowned) {
-          const owned = yield* Effect.sync(() => isWindowsAgentDeviceDaemonPidSync(pid, stateDir));
+          const daemonPackageRoot = path.dirname(path.dirname(entryPath));
+          const owned = yield* Effect.sync(() =>
+            isWindowsAgentDeviceDaemonPidSync(pid, daemonPackageRoot),
+          );
           if (owned) {
             killWindowsProcessTreeSync(pid);
             terminated = !(yield* isProcessAlive(pid));
