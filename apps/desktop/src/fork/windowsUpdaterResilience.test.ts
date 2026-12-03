@@ -322,6 +322,18 @@ describe("windowsUpdaterResilience", () => {
           },
         );
         expect(parseCheck.status).toBe(0);
+
+        // Verify installer.nsh releases NSIS's own $INSTDIR CWD before running the swap script.
+        const installerNsh = NodeFS.readFileSync(
+          NodePath.resolve(import.meta.dirname, "../../resources/installer.nsh"),
+          "utf8",
+        );
+        const beforeUninstall =
+          /!macro customBeforeUninstallOldVersion([\s\S]*?)!macroend/.exec(installerNsh)?.[1] ?? "";
+        const setOutPluginsIdx = beforeUninstall.indexOf('SetOutPath "$PLUGINSDIR"');
+        const execSwapIdx = beforeUninstall.indexOf("nsExec::ExecToStack");
+        expect(setOutPluginsIdx).toBeGreaterThan(-1);
+        expect(execSwapIdx).toBeGreaterThan(setOutPluginsIdx);
       } finally {
         helper.kill();
         NodeFS.rmSync(tmpRoot, { recursive: true, force: true });

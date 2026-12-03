@@ -56,6 +56,9 @@ Var /GLOBAL t3RollbackDir
   ${AndIf} $INSTDIR != ""
   ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   ${AndIf} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ; Release NSIS's own CWD handle on $INSTDIR (set by .onInit's `SetOutPath $INSTDIR`)
+    ; so t3-update-swap.ps1 can atomically move $INSTDIR to the rollback directory.
+    SetOutPath "$PLUGINSDIR"
     ; Same-volume transactional directory swap bypasses old-uninstaller.exe --updated recursive move
     ; into $PLUGINSDIR\old-install and logs Restart Manager lock holders if the rename is blocked.
     File "/oname=$PLUGINSDIR\t3-update-swap.ps1" "${T3_INSTALLER_NSH_DIR}\t3-update-swap.ps1"
@@ -73,6 +76,7 @@ Var /GLOBAL t3RollbackDir
       StrCpy $t3RollbackDir $1
       StrCpy $t3SkipOldUninstaller "true"
       CreateDirectory "$INSTDIR"
+      SetOutPath "$INSTDIR"
     ${ElseIf} ${Silent}
       ; In silent mode, never fall through to stock uninstallOldVersion or pop a modal dialog.
       ; Old $INSTDIR is still intact so the recovery watchdog can immediately relaunch it.
