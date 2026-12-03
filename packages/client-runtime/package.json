@@ -399,6 +399,10 @@
       "types": "./src/state/shell.ts",
       "default": "./src/state/shell.ts"
     },
+    "./state/sync-diagnostics": {
+      "types": "./src/state/syncDiagnostics.ts",
+      "default": "./src/state/syncDiagnostics.ts"
+    },
     "./state/issue-trackers": {
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"

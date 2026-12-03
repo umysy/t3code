@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,6 +22,7 @@ import { isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
+  connectionRouteKind,
   connectionRoutes,
   routeEntry,
   routeHttpBaseUrl,
@@ -31,6 +33,11 @@ import {
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import {
+  elapsedMillis,
+  environmentSyncCycleMeta,
+  logSyncMilestone,
+} from "../state/syncDiagnostics.ts";
 
 export type ConnectionDriverProgress =
   | {
@@ -212,7 +219,26 @@ export const make = Effect.gen(function* () {
   const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
     const httpBaseUrl = routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
-    return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(
+    const routeKind = connectionRouteKind(route);
+    return Effect.gen(function* () {
+      const startedAt = yield* Clock.monotonicTimeNanos;
+      const outcome = yield* checkDescriptor(
+        httpBaseUrl,
+        entry.target.environmentId,
+        routeKeepsItsHost(route),
+      );
+      const finishedAt = yield* Clock.monotonicTimeNanos;
+      yield* logSyncMilestone("connection.route_check", () => ({
+        environmentId: entry.target.environmentId,
+        label: entry.target.label,
+        routeKind,
+        targetKind: route.target._tag,
+        outcome,
+        durationMs: elapsedMillis(startedAt, finishedAt),
+        ...environmentSyncCycleMeta(entry.target.environmentId, finishedAt),
+      }));
+      return outcome;
+    }).pipe(
       Effect.withSpan("ConnectionDriver.checkRoute", {
         attributes: { "connection.target.kind": route.target._tag },
       }),
@@ -245,12 +271,30 @@ export const make = Effect.gen(function* () {
       entry,
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
+        const routeKind = connectionRouteKind(route);
+        const routeStartedAt = yield* Clock.monotonicTimeNanos;
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
+        const preparedAt = yield* Clock.monotonicTimeNanos;
         yield* reportProgress({ stage: "opening", prepared });
         const session = yield* sessions.connect(prepared);
+        const connectedAt = yield* Clock.monotonicTimeNanos;
         yield* reportProgress({ stage: "synchronizing", prepared });
         yield* session.ready;
+        const readyAt = yield* Clock.monotonicTimeNanos;
+        yield* logSyncMilestone("connection.route.ready", () => ({
+          environmentId: prepared.environmentId,
+          label: prepared.label,
+          targetKind: route.target._tag,
+          routeKind,
+          authKind: prepared.httpAuthorization?._tag ?? "none",
+          hasDescriptor: prepared.descriptor !== undefined,
+          prepareMs: elapsedMillis(routeStartedAt, preparedAt),
+          connectMs: elapsedMillis(preparedAt, connectedAt),
+          readyMs: elapsedMillis(connectedAt, readyAt),
+          totalMs: elapsedMillis(routeStartedAt, readyAt),
+          ...environmentSyncCycleMeta(prepared.environmentId, readyAt),
+        }));
         // The server closes a socket when its session expires, unless the same key renewed it.
         if (prepared.httpAuthorization?._tag === "Dpop") {
           yield* remote

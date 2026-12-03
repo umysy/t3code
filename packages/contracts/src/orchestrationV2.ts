@@ -2598,6 +2598,8 @@ export type OrchestrationV2ShellResumable = typeof OrchestrationV2ShellResumable
 export const OrchestrationV2ShellStreamItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("synchronized"),
+    /** Replay high-water sequence caught up to by this marker; omitted by older servers. */
+    sequence: Schema.optionalKey(NonNegativeInt),
   }),
   /**
    * The only item of a resume the server cannot replay when the client asked for

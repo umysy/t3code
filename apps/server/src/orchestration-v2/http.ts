@@ -3,7 +3,9 @@ import {
   EnvironmentHttpApi,
   type OrchestrationProjectShell,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as LogLevel from "effect/LogLevel";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -34,9 +36,11 @@ import {
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
+  estimateJsonUtf8Bytes,
   loadShellUnlessResumable,
   loadSubscriberShellSnapshot,
   projectIdentitiesDigest,
+  type ShellResumeCheck,
 } from "./ShellStream.ts";
 import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
@@ -83,11 +87,15 @@ export const layer = HttpApiBuilder.group(
         ),
     );
 
+    const roundMs = (startNanos: bigint, endNanos: bigint) =>
+      Math.round((Number(endNanos - startNanos) / 1e6) * 10) / 10;
+
     const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(
       function* (options: {
         readonly omitIdleSubagents: boolean;
         readonly omitOlderSettled: boolean;
       }) {
+        const buildStartedAt = yield* Clock.monotonicTimeNanos;
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: threadManagement.listActiveShellIndex(),
@@ -100,27 +108,115 @@ export const layer = HttpApiBuilder.group(
           latestSequence: applicationEvents.latestApplicationSequence,
           options,
         });
+        const enrichStartedAt = yield* Clock.monotonicTimeNanos;
         const projects = yield* enrichProjectShells(snapshot.projects);
-        return { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) };
+        const finishedAt = yield* Clock.monotonicTimeNanos;
+        return {
+          snapshot: { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) },
+          buildMs: roundMs(buildStartedAt, enrichStartedAt),
+          enrichMs: roundMs(enrichStartedAt, finishedAt),
+        };
       },
     );
 
     // A client that holds rows names their cursor; a small answer tells it to keep them.
-    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")((query: {
-      readonly omitIdleSubagents?: string;
-      readonly omitOlderSettled?: string;
-      readonly resumeFrom?: string;
-    }) => {
-      const resumeFrom = query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
-      return loadShellUnlessResumable({
-        events: applicationEvents,
-        resumeFrom: Number.isSafeInteger(resumeFrom) && resumeFrom >= 0 ? resumeFrom : undefined,
-        loadSnapshot: loadShellSnapshot({
-          omitIdleSubagents: query.omitIdleSubagents === "1",
-          omitOlderSettled: query.omitOlderSettled === "1",
-        }),
-      });
-    });
+    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")(
+      function* (query: {
+        readonly omitIdleSubagents?: string;
+        readonly omitOlderSettled?: string;
+        readonly resumeFrom?: string;
+      }) {
+        const debugEnabled = yield* LogLevel.isEnabled("Debug");
+        const startedAt = debugEnabled ? yield* Clock.monotonicTimeNanos : 0n;
+        const rawResumeFrom =
+          query.resumeFrom === undefined ? Number.NaN : Number(query.resumeFrom);
+        const resumeFrom =
+          Number.isSafeInteger(rawResumeFrom) && rawResumeFrom >= 0 ? rawResumeFrom : undefined;
+        const omitIdleSubagents = query.omitIdleSubagents === "1";
+        const omitOlderSettled = query.omitOlderSettled === "1";
+        let resumeCheck: ShellResumeCheck | undefined;
+        let lookupFinishedAt = startedAt;
+        let buildMs = 0;
+        let enrichMs = 0;
+        const answer = yield* loadShellUnlessResumable({
+          events: applicationEvents,
+          resumeFrom,
+          onResumeCheck: Effect.fnUntraced(function* (check) {
+            resumeCheck = check;
+            if (debugEnabled) {
+              lookupFinishedAt = yield* Clock.monotonicTimeNanos;
+            }
+          }),
+          loadSnapshot: loadShellSnapshot({ omitIdleSubagents, omitOlderSettled }).pipe(
+            Effect.map((loaded) => {
+              buildMs = loaded.buildMs;
+              enrichMs = loaded.enrichMs;
+              return loaded.snapshot;
+            }),
+          ),
+        });
+        const reason = resumeCheck === undefined ? "no-cursor" : resumeCheck.reason;
+        if ("resumable" in answer) {
+          yield* Effect.annotateCurrentSpan({
+            "shell.outcome": "resumable",
+            "shell.resume_reason": reason,
+          });
+          if (debugEnabled) {
+            const finishedAt = yield* Clock.monotonicTimeNanos;
+            yield* Effect.logDebug("sync.server.shell.http", {
+              outcome: "resumable",
+              reason,
+              resumeFrom,
+              headSequence: resumeCheck?.headSequence,
+              replayGap: resumeCheck?.replayGap,
+              eventCount: resumeCheck?.eventCount,
+              rawPayloadBytes: resumeCheck?.rawPayloadBytes,
+              omitIdleSubagents,
+              omitOlderSettled,
+              lookupMs: roundMs(startedAt, lookupFinishedAt),
+              totalMs: roundMs(startedAt, finishedAt),
+              payloadBytes: estimateJsonUtf8Bytes(answer),
+            });
+          }
+          return answer;
+        }
+        yield* Effect.annotateCurrentSpan({
+          "shell.outcome": "snapshot",
+          "shell.resume_reason": reason,
+          "shell.snapshot_sequence": answer.snapshotSequence,
+          "shell.projects": answer.projects.length,
+          "shell.threads": answer.threads.length,
+        });
+        if (debugEnabled) {
+          const finishedAt = yield* Clock.monotonicTimeNanos;
+          yield* Effect.logDebug("sync.server.shell.http", {
+            outcome: "snapshot",
+            reason,
+            resumeFrom,
+            headSequence: resumeCheck?.headSequence,
+            replayGap: resumeCheck?.replayGap,
+            prunedThrough:
+              resumeCheck !== undefined && !resumeCheck.resumable
+                ? resumeCheck.prunedThrough
+                : undefined,
+            rawPayloadBytes: resumeCheck?.rawPayloadBytes,
+            snapshotSequence: answer.snapshotSequence,
+            projects: answer.projects.length,
+            threads: answer.threads.length,
+            archivedThreads: answer.archivedThreads.length,
+            olderSettledProjects: answer.olderSettled?.counts.length ?? 0,
+            omitIdleSubagents,
+            omitOlderSettled,
+            lookupMs: resumeCheck === undefined ? 0 : roundMs(startedAt, lookupFinishedAt),
+            buildMs,
+            enrichMs,
+            totalMs: roundMs(startedAt, finishedAt),
+            payloadBytes: estimateJsonUtf8Bytes(answer),
+          });
+        }
+        return answer;
+      },
+    );
 
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
       threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
@@ -203,23 +299,39 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const body = yield* loadThreadSnapshot(
+          const debugEnabled = yield* LogLevel.isEnabled("Debug");
+          const startedAt = debugEnabled ? yield* Clock.monotonicTimeNanos : 0n;
+          const snapshot = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
-          ).pipe(
-            Effect.flatMap((snapshot) =>
-              encodeThreadSnapshotBody({
-                snapshotSequence: snapshot.snapshotSequence,
-                projection: snapshot.projection,
-              }).pipe(
-                // The same defect, and the same empty 500, as a failed response encoding.
-                Effect.catch((cause) =>
-                  Effect.die(new HttpApiSchemaError({ kind: "Body", cause })),
-                ),
-              ),
-            ),
+          ).pipe(traceLocalHandlerWork);
+          const payload = {
+            snapshotSequence: snapshot.snapshotSequence,
+            projection: snapshot.projection,
+          };
+          yield* Effect.annotateCurrentSpan({
+            "thread.snapshot.mode": "full",
+            "thread.snapshot_sequence": snapshot.snapshotSequence,
+            "thread.turn_items": snapshot.projection.turnItems.length,
+            "thread.visible_turn_items": snapshot.projection.visibleTurnItems.length,
+          });
+          const body = yield* encodeThreadSnapshotBody(payload).pipe(
+            // The same defect, and the same empty 500, as a failed response encoding.
+            Effect.catch((cause) => Effect.die(new HttpApiSchemaError({ kind: "Body", cause }))),
             traceLocalHandlerWork,
           );
+          if (debugEnabled) {
+            const finishedAt = yield* Clock.monotonicTimeNanos;
+            yield* Effect.logDebug("sync.server.thread.http", {
+              threadId: args.params.threadId,
+              mode: "full",
+              snapshotSequence: snapshot.snapshotSequence,
+              turnItems: snapshot.projection.turnItems.length,
+              visibleTurnItems: snapshot.projection.visibleTurnItems.length,
+              totalMs: roundMs(startedAt, finishedAt),
+              payloadBytes: estimateJsonUtf8Bytes(payload),
+            });
+          }
           return HttpServerResponse.stream(body, { contentType: "application/json" });
         }),
       )
@@ -253,17 +365,19 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const startedAt = yield* Clock.monotonicTimeNanos;
           const snapshot = yield* loadThreadSnapshotWindow(
             args.params.threadId,
             undefined,
             undefined,
             args.query.deferWork === "1",
           ).pipe(traceLocalHandlerWork);
+          const loadedAt = yield* Clock.monotonicTimeNanos;
           const bounded = buildBoundedThreadProjection({
             projection: snapshot.projection,
             snapshotSequence: snapshot.snapshotSequence,
           });
-          return {
+          const response = {
             snapshotSequence: snapshot.snapshotSequence,
             ...boundedSnapshotResponseFields({
               bounded,
@@ -272,6 +386,33 @@ export const layer = HttpApiBuilder.group(
               compactIds: args.query.compactIds === "1",
             }),
           };
+          yield* Effect.annotateCurrentSpan({
+            "thread.snapshot.mode": "bounded",
+            "thread.snapshot_sequence": snapshot.snapshotSequence,
+            "thread.turn_items": response.projection.turnItems.length,
+            "thread.visible_turn_items": response.projection.visibleTurnItems.length,
+            "thread.has_more_history": response.hasMoreHistory,
+          });
+          if (yield* LogLevel.isEnabled("Debug")) {
+            const finishedAt = yield* Clock.monotonicTimeNanos;
+            yield* Effect.logDebug("sync.server.thread.http", {
+              threadId: args.params.threadId,
+              mode: "bounded",
+              snapshotSequence: snapshot.snapshotSequence,
+              turnItems: response.projection.turnItems.length,
+              visibleTurnItems: response.projection.visibleTurnItems.length,
+              hasMoreHistory: response.hasMoreHistory,
+              deferWork: args.query.deferWork === "1",
+              compactTurnItems: args.query.compactTurnItems === "1",
+              dedupeBodies: args.query.dedupeBodies === "1",
+              compactIds: args.query.compactIds === "1",
+              loadMs: roundMs(startedAt, loadedAt),
+              boundMs: roundMs(loadedAt, finishedAt),
+              totalMs: roundMs(startedAt, finishedAt),
+              payloadBytes: estimateJsonUtf8Bytes(response),
+            });
+          }
+          return response;
         }),
       )
       .handle(
