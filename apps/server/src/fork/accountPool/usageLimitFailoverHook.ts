@@ -3,6 +3,7 @@ import {
   CommandId,
   MessageId,
   ProviderDriverKind,
+  type RunId,
   type ModelSelection,
   type OrchestrationV2Command,
   type ServerProvider,
@@ -73,6 +74,21 @@ const quotaWindows = (limits: ServerProviderUsageLimits | undefined, model?: str
       ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) }),
     }));
 
+/** Quota measured after `since` that still has room: the failure was a transient 429, not exhaustion. */
+const hasQuotaLeftSince = (
+  limits: ServerProviderUsageLimits | undefined,
+  since: number,
+  nowMs: number,
+  model: string,
+) => {
+  if (!limits || limits.unavailable || limits.zeroSpendCap) return false;
+  if (!(Date.parse(limits.checkedAt) >= since)) return false;
+  const active = quotaWindows(limits, model).filter(
+    ({ resetsAt }) => resetsAt === undefined || resetsAt > nowMs,
+  );
+  return active.length > 0 && active.every(({ usedPercent }) => usedPercent < 100);
+};
+
 const isReady = (provider: ServerProvider) =>
   provider.enabled &&
   provider.installed &&
@@ -135,6 +151,9 @@ const make = Effect.gen(function* () {
   });
 
   const restoredAt = new Map<AccountPoolEntry["key"], number>();
+  // In memory only: a restart at worst re-reads quota or retries the same account once more.
+  const quotaRereadFailures = new Set<RunId>();
+  const sameAccountRetries = new Set<RunId>();
   const observesRestoration = (
     stream: Stream.Stream<
       ReadonlyArray<{
@@ -265,8 +284,16 @@ const make = Effect.gen(function* () {
     if (!current) return { command: fallback() };
 
     const driverKind = current.driver;
-    const cma =
-      driverKind === codex ? cmaEntries(yield* sources.current, modelSelection.model) : [];
+    const firstLook = !quotaRereadFailures.has(latestRunId);
+    if (firstLook) {
+      quotaRereadFailures.add(latestRunId);
+      // A slow CMA read must not stall recovery of other threads; stale data falls back to failover.
+      if (usesCmaHome(current)) {
+        yield* sources.refresh.pipe(Effect.timeout("10 seconds"), Effect.ignore);
+      }
+    }
+    const snapshots = driverKind === codex ? yield* sources.current : [];
+    const cma = cmaEntries(snapshots, modelSelection.model);
     const currentUsesCma = usesCmaHome(current) && cma.length > 0;
     const instances = providers
       .filter((provider) => provider.driver === driverKind)
@@ -290,6 +317,44 @@ const make = Effect.gen(function* () {
         )) &&
       selectAccount({ accounts: [currentAccount], modelSlug: modelSelection.model, now: nowMs })
         .action === "switch";
+
+    const retriedSameAccount =
+      thread.continuationOfRunId !== undefined &&
+      sameAccountRetries.delete(thread.continuationOfRunId);
+    const currentLimits = currentUsesCma
+      ? snapshots
+          .filter(({ kind, error }) => kind === "cma" && error === undefined)
+          .flatMap(({ accounts }) => accounts)
+          .find((account) => account.current === true)?.usageLimits
+      : current.usageLimits;
+    if (
+      firstLook &&
+      !currentRecovered &&
+      !retriedSameAccount &&
+      hasQuotaLeftSince(currentLimits, completedAt, nowMs, modelSelection.model)
+    ) {
+      sameAccountRetries.add(latestRunId);
+      const identity = `limit-retry:${thread.id}:${latestRunId}`;
+      yield* Effect.logInfo("orchestration-v2.account-pool.same-account-retry", {
+        threadId: thread.id,
+        accountKind: currentAccount.kind,
+      });
+      return {
+        poolDispatch: "switch",
+        command: {
+          type: "message.dispatch",
+          commandId: CommandId.make(identity),
+          messageId: MessageId.make(identity),
+          threadId: thread.id,
+          usageLimitContinuationOfRunId: latestRunId,
+          text: "Continue where you left off.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+        },
+      };
+    }
 
     const accounts = [
       ...instances,

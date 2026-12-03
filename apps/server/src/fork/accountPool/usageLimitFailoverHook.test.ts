@@ -114,6 +114,7 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
     readonly providers?: ReadonlyArray<ServerProvider>;
     readonly sources?: ReadonlyArray<UsageLimitSourceSnapshot>;
     readonly commands?: string[];
+    readonly refreshes?: string[];
   },
   test: Effect.Effect<A, E, Failover.UsageLimitFailoverHook | AccountPool.AccountPoolService>,
 ) {
@@ -157,6 +158,7 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
             Layer.mock(UsageLimitSources)({
               current: Effect.succeed(input.sources ?? []),
               streamChanges: Stream.empty,
+              refresh: Effect.sync(() => input.refreshes?.push("refresh")),
             }),
           ),
         ),
@@ -200,6 +202,63 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         expect(commands).toEqual(["switch 2", "unpin"]);
       }),
     );
+  });
+
+  it.effect("retries the same account once when quota read after the failure has room", () => {
+    const commands: string[] = [];
+    const refreshes: string[] = [];
+    const sources = (checkedAtMs: number) =>
+      cmaSources().map((source) => ({
+        ...source,
+        accounts: source.accounts.map((account) =>
+          account.id === "1"
+            ? { ...account, usageLimits: { ...usage(40, 30_000), checkedAt: iso(checkedAtMs) } }
+            : account,
+        ),
+      }));
+    const program = Effect.gen(function* () {
+      const retry = yield* resolve();
+      expect(retry.poolDispatch).toBe("switch");
+      expect(retry.command).toMatchObject({
+        type: "message.dispatch",
+        commandId: "limit-retry:thread:limited:run:limited",
+        usageLimitContinuationOfRunId: "run:limited",
+        text: "Continue where you left off.",
+      });
+      expect(commands).toEqual([]);
+      const failedAgain = yield* resolve({
+        ...candidate,
+        latestRunId: RunId.make("run:retry-failed"),
+        continuationOfRunId: RunId.make("run:limited"),
+      });
+      expect(failedAgain.command).toMatchObject({
+        type: "message.dispatch",
+        text: "Continue where you left off. (Switched account to backup@example.com after hitting usage limit.)",
+      });
+      expect(commands).toEqual(["switch 2", "unpin"]);
+      expect(refreshes).toEqual(["refresh", "refresh"]);
+    });
+    const stale = Effect.gen(function* () {
+      const resolution = yield* resolve();
+      expect(resolution.command).toMatchObject({
+        commandId: "limit-failover:thread:limited:run:limited",
+      });
+    });
+    return Effect.all([
+      withPool(
+        {
+          providers: [provider(codex, primary, undefined)],
+          sources: sources(now),
+          commands,
+          refreshes,
+        },
+        program,
+      ),
+      withPool(
+        { providers: [provider(codex, primary, undefined)], sources: sources(-2_000) },
+        stale,
+      ),
+    ]);
   });
 
   it.effect("keeps independent Codex homes and auth overlays out of CMA routing", () => {
