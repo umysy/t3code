@@ -13,6 +13,7 @@ import {
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -57,6 +58,13 @@ import {
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 import { makeThreadRequestsResolvedAnnouncer } from "./threadRequests.ts";
+import {
+  elapsedMillis,
+  environmentSyncCycleMeta,
+  estimateJsonUtf8Bytes,
+  isSyncDiagnosticsEnabled,
+  logSyncMilestone,
+} from "./syncDiagnostics.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -258,6 +266,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const environmentLabel = supervisor.target.label;
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -267,6 +276,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       : candidate;
   const owner = {};
   if (resumeCache) resumeCache.owner = owner;
+  const cacheLoadStartedAt = yield* Clock.monotonicTimeNanos;
   const loaded =
     retained === undefined
       ? yield* cache.loadThread(environmentId, threadId).pipe(
@@ -282,6 +292,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ),
         )
       : Option.none<OrchestrationV2ThreadDetailSnapshot>();
+  const cacheLoadFinishedAt = yield* Clock.monotonicTimeNanos;
   // Old bounded caches can omit a pending question's card; replay alone cannot restore it.
   const cached = Option.filter(
     loaded,
@@ -305,10 +316,43 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }),
         sequence: initialSequence,
       };
+  const initialProjection = Option.getOrUndefined(initialState.data);
+  const cacheSource =
+    retained !== undefined ? "retained" : Option.isSome(cached) ? "cache" : "miss";
+  yield* logSyncMilestone("thread.cache.loaded", () => ({
+    environmentId,
+    label: environmentLabel,
+    threadId,
+    source: cacheSource,
+    durationMs: elapsedMillis(cacheLoadStartedAt, cacheLoadFinishedAt),
+    sequence: initialSequence,
+    turnItems: initialProjection?.turnItems.length ?? 0,
+    visibleTurnItems: initialProjection?.visibleTurnItems.length ?? 0,
+    hasMoreHistory: initialState.history.hasMoreHistory,
+    ...environmentSyncCycleMeta(environmentId, cacheLoadFinishedAt),
+  }));
+  if (initialProjection !== undefined) {
+    yield* logSyncMilestone("thread.visible", () => ({
+      environmentId,
+      label: environmentLabel,
+      threadId,
+      source: cacheSource,
+      sequence: initialSequence,
+      turnItems: initialProjection.turnItems.length,
+      visibleTurnItems: initialProjection.visibleTurnItems.length,
+      hasMoreHistory: initialState.history.hasMoreHistory,
+      ...environmentSyncCycleMeta(environmentId, cacheLoadFinishedAt),
+    }));
+  }
   const state = yield* SubscriptionRef.make(initialState);
   const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
   const acceptsBoundedSocketSnapshots = yield* Ref.make(canLoadHistory);
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
+  let synchronizingSinceNanos: bigint | null = null;
+  let subscribeStartedAtNanos: bigint | null = null;
+  let syncDeltasApplied = 0;
+  let syncDeltasApplyNanos = 0n;
+  let syncDeltasBytes = 0;
   let committed: ThreadResumeSnapshot = {
     state: initialState,
     sequence: initialSequence,
@@ -542,6 +586,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   >;
   // Per-batch streaming spans add trace volume without a useful timing boundary.
   const applyEventsLocked = Effect.fnUntraced(function* (items: ReadonlyArray<SequencedItem>) {
+    const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
+    const applyStartedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
     const appliedSequence = yield* SubscriptionRef.get(lastSequence);
     let sequence = appliedSequence;
     const fresh: EventItem[] = [];
@@ -566,6 +612,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     if (fresh.length === 0) return;
 
     const waiting = yield* Ref.get(awaitingCompletion);
+    if (waiting) {
+      syncDeltasApplied += fresh.length;
+      if (diagnosticsEnabled) {
+        syncDeltasBytes += estimateJsonUtf8Bytes(fresh);
+      }
+    }
     // Apply against the latest projection/history in one update so a concurrent
     // loadEarlier merge (or history-meta patch) cannot be clobbered by a stale
     // get-then-set rebuild.
@@ -647,6 +699,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       yield* setDeleted();
       return;
     }
+    if (waiting && diagnosticsEnabled) {
+      syncDeltasApplyNanos += (yield* Clock.monotonicTimeNanos) - applyStartedAt;
+    }
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
       const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
       yield* queuePersist(
@@ -665,22 +720,52 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   ) {
     if (item.kind === "synchronized") {
       yield* Ref.set(awaitingCompletion, false);
-      yield* SubscriptionRef.update(state, (current) =>
+      const updated = yield* SubscriptionRef.updateAndGet(state, (current) =>
         Option.isSome(current.data) && current.status !== "deleted" && Option.isNone(current.error)
           ? { ...current, status: "live" as const, error: Option.none() }
           : current,
       );
+      const syncedAt = yield* Clock.monotonicTimeNanos;
+      const subStarted = subscribeStartedAtNanos;
+      const syncSince = synchronizingSinceNanos;
+      const deltasApplied = syncDeltasApplied;
+      const deltasApplyMs = syncDeltasApplyNanos > 0n ? elapsedMillis(0n, syncDeltasApplyNanos) : 0;
+      const deltasBytes = syncDeltasBytes;
+      subscribeStartedAtNanos = null;
+      synchronizingSinceNanos = null;
+      syncDeltasApplied = 0;
+      syncDeltasApplyNanos = 0n;
+      syncDeltasBytes = 0;
+      const projection = Option.getOrUndefined(updated.data);
+      yield* logSyncMilestone("thread.ws.synchronized", () => ({
+        environmentId,
+        label: environmentLabel,
+        threadId,
+        sequence: updated.sequence,
+        status: updated.status,
+        deltasApplied,
+        deltasApplyMs,
+        deltasBytes,
+        syncDurationMs: subStarted === null ? null : elapsedMillis(subStarted, syncedAt),
+        synchronizingDurationMs: syncSince === null ? null : elapsedMillis(syncSince, syncedAt),
+        turnItems: projection?.turnItems.length ?? 0,
+        visibleTurnItems: projection?.visibleTurnItems.length ?? 0,
+        hasMoreHistory: updated.history.hasMoreHistory,
+        ...environmentSyncCycleMeta(environmentId, syncedAt),
+      }));
       return;
     }
 
     if (item.kind === "snapshot") {
+      const applyStartedAt = yield* Clock.monotonicTimeNanos;
       yield* SubscriptionRef.set(lastSequence, item.snapshotSequence);
       const hasProgressiveHistory =
         item.historyCursor !== undefined ||
         item.hasMoreHistory !== undefined ||
         item.latestLocalTurnOrdinal !== undefined;
+      const projection = boundedSnapshotProjection(item);
       yield* setThread(
-        boundedSnapshotProjection(item),
+        projection,
         hasProgressiveHistory
           ? {
               history: {
@@ -694,6 +779,32 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             }
           : { resetHistory: true },
       );
+      const appliedAt = yield* Clock.monotonicTimeNanos;
+      yield* logSyncMilestone("thread.ws.snapshot_applied", () => ({
+        environmentId,
+        label: environmentLabel,
+        threadId,
+        sequence: item.snapshotSequence,
+        bounded: hasProgressiveHistory,
+        turnItems: projection.turnItems.length,
+        visibleTurnItems: projection.visibleTurnItems.length,
+        hasMoreHistory: item.hasMoreHistory ?? false,
+        applyMs: elapsedMillis(applyStartedAt, appliedAt),
+        payloadBytes: estimateJsonUtf8Bytes(item),
+        ...environmentSyncCycleMeta(environmentId, appliedAt),
+      }));
+      yield* logSyncMilestone("thread.visible", () => ({
+        environmentId,
+        label: environmentLabel,
+        threadId,
+        source: "ws",
+        sequence: item.snapshotSequence,
+        turnItems: projection.turnItems.length,
+        visibleTurnItems: projection.visibleTurnItems.length,
+        hasMoreHistory: item.hasMoreHistory ?? false,
+        applyMs: elapsedMillis(applyStartedAt, appliedAt),
+        ...environmentSyncCycleMeta(environmentId, appliedAt),
+      }));
       return;
     }
 
@@ -1002,6 +1113,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const resubscribes = yield* Queue.unbounded<void>();
   const markSynchronizing = Effect.gen(function* () {
     if (yield* Ref.get(resumingLive)) return;
+    if (synchronizingSinceNanos === null) {
+      synchronizingSinceNanos = yield* Clock.monotonicTimeNanos;
+    }
     yield* SubscriptionRef.update(state, (current) =>
       current.status === "deleted"
         ? current
@@ -1032,6 +1146,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           return yield* Effect.never;
         }
 
+        const subStartedAt = yield* Clock.monotonicTimeNanos;
+        subscribeStartedAtNanos = subStartedAt;
+        syncDeltasApplied = 0;
+        syncDeltasApplyNanos = 0n;
+        syncDeltasBytes = 0;
+
         const config = yield* Effect.option(session.initialConfig);
         yield* Ref.set(awaitingCompletion, true);
         yield* markSynchronizing;
@@ -1039,14 +1159,36 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
         // A server that pages snapshots sends the same bounded window over the
         // socket, so a cold open can skip the HTTP round trip.
+        const hasProjection = Option.isSome(current.data);
+        const supportsPagination = Option.exists(
+          config,
+          (value) => value.threadSnapshotPagination === true,
+        );
+        const alreadyTriedSocketOpen =
+          !hasProjection && canLoadHistory && supportsPagination
+            ? yield* Ref.getAndSet(socketOpenTried, true)
+            : yield* Ref.get(socketOpenTried);
         const socketOnly =
-          Option.isNone(current.data) &&
-          canLoadHistory &&
-          Option.exists(config, (value) => value.threadSnapshotPagination === true) &&
-          !(yield* Ref.getAndSet(socketOpenTried, true));
+          !hasProjection && canLoadHistory && supportsPagination && !alreadyTriedSocketOpen;
         yield* Ref.set(socketOnlyOpen, socketOnly);
 
-        if (Option.isNone(current.data) && !socketOnly) {
+        const planChoice = hasProjection
+          ? "ws-resume"
+          : socketOnly
+            ? "ws-cold-snapshot"
+            : "http-cold-snapshot";
+        const planReason = hasProjection
+          ? "held-projection"
+          : socketOnly
+            ? "socket-pagination-cold-open"
+            : !canLoadHistory
+              ? "no-history-loader"
+              : !supportsPagination
+                ? "no-pagination-support"
+                : "socket-retry-fallback";
+
+        if (!hasProjection && !socketOnly) {
+          const httpStartedAt = yield* Clock.monotonicTimeNanos;
           const prepared = yield* SubscriptionRef.get(supervisor.prepared).pipe(
             Effect.flatMap(
               Option.match({
@@ -1063,6 +1205,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           );
           const httpResult: ThreadSnapshotLoader.ThreadSnapshotLoadResult =
             yield* snapshotLoader.load(prepared, threadId);
+          const httpFinishedAt = yield* Clock.monotonicTimeNanos;
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
@@ -1090,10 +1233,45 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   yield* remember;
                 }),
               );
+              const appliedAt = yield* Clock.monotonicTimeNanos;
+              yield* logSyncMilestone("thread.http.complete", () => ({
+                environmentId,
+                label: environmentLabel,
+                threadId,
+                outcome: "present",
+                sequence: httpResult.snapshot.snapshotSequence,
+                turnItems: httpResult.snapshot.projection.turnItems.length,
+                visibleTurnItems: httpResult.snapshot.projection.visibleTurnItems.length,
+                hasMoreHistory: httpResult.history?.hasMoreHistory ?? false,
+                httpMs: elapsedMillis(httpStartedAt, httpFinishedAt),
+                applyMs: elapsedMillis(httpFinishedAt, appliedAt),
+                totalMs: elapsedMillis(httpStartedAt, appliedAt),
+                ...environmentSyncCycleMeta(environmentId, appliedAt),
+              }));
+              yield* logSyncMilestone("thread.visible", () => ({
+                environmentId,
+                label: environmentLabel,
+                threadId,
+                source: "http",
+                sequence: httpResult.snapshot.snapshotSequence,
+                turnItems: httpResult.snapshot.projection.turnItems.length,
+                visibleTurnItems: httpResult.snapshot.projection.visibleTurnItems.length,
+                hasMoreHistory: httpResult.history?.hasMoreHistory ?? false,
+                applyMs: elapsedMillis(httpFinishedAt, appliedAt),
+                ...environmentSyncCycleMeta(environmentId, appliedAt),
+              }));
               current = yield* SubscriptionRef.get(state);
               break;
             }
             case "missing": {
+              yield* logSyncMilestone("thread.http.complete", () => ({
+                environmentId,
+                label: environmentLabel,
+                threadId,
+                outcome: "missing",
+                httpMs: elapsedMillis(httpStartedAt, httpFinishedAt),
+                ...environmentSyncCycleMeta(environmentId, httpFinishedAt),
+              }));
               if (current.status !== "deleted") yield* setDeleted();
               // A 404 also means "not created yet". Only a delete event may outlive this mount.
               if (resumeCache?.owner === owner) resumeCache.snapshot = undefined;
@@ -1104,6 +1282,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               return yield* Effect.never;
             }
             case "unavailable": {
+              yield* logSyncMilestone("thread.http.complete", () => ({
+                environmentId,
+                label: environmentLabel,
+                threadId,
+                outcome: "unavailable",
+                httpMs: elapsedMillis(httpStartedAt, httpFinishedAt),
+                ...environmentSyncCycleMeta(environmentId, httpFinishedAt),
+              }));
               break;
             }
           }
@@ -1112,6 +1298,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         const sequence = yield* SubscriptionRef.get(lastSequence);
         const canResume = Option.isSome(current.data);
         const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
+        const planReadyAt = yield* Clock.monotonicTimeNanos;
+        yield* logSyncMilestone("thread.sync.plan", () => ({
+          environmentId,
+          label: environmentLabel,
+          threadId,
+          choice: planChoice,
+          reason: planReason,
+          wsMode: canResume ? "resume" : "snapshot",
+          afterSequence: canResume ? sequence : null,
+          acceptBoundedSnapshot,
+          planMs: elapsedMillis(subStartedAt, planReadyAt),
+          ...environmentSyncCycleMeta(environmentId, planReadyAt),
+        }));
 
         return {
           threadId,

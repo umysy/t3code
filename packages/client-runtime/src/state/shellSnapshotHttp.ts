@@ -1,5 +1,6 @@
 import { EnvironmentHttpCommonError, OrchestrationV2ShellResumable } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +20,14 @@ import {
   decodeShellSnapshotDeferringPullRequests,
   type DeferredShellSnapshot,
 } from "./shellPullRequests.ts";
+import {
+  elapsedMillis,
+  environmentSyncCycleMeta,
+  estimateJsonUtf8Bytes,
+  isSyncDiagnosticsEnabled,
+  logSyncMilestone,
+  parseContentLengthHeader,
+} from "./syncDiagnostics.ts";
 
 export interface ShellSnapshotOptions {
   readonly omitIdleSubagents?: boolean;
@@ -71,7 +80,15 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
           ...endpoint,
           responseMode: "response-only",
         })
-        .pipe(Effect.flatMap(decodeShellSnapshotResponse)),
+        .pipe(
+          Effect.flatMap((response) =>
+            decodeShellSnapshotResponse(response, {
+              environmentId: input.prepared.environmentId,
+              label: input.prepared.label,
+              resumeFrom: input.resumeFrom,
+            }),
+          ),
+        ),
   });
 });
 
@@ -83,25 +100,70 @@ const isShellResumable = Schema.is(OrchestrationV2ShellResumable);
 
 const decodeShellSnapshotResponse = (
   response: HttpClientResponse.HttpClientResponse,
+  meta: {
+    readonly environmentId: string;
+    readonly label: string;
+    readonly resumeFrom: number | undefined;
+  },
 ): Effect.Effect<
   ShellHttpAnswer,
   HttpClientError.HttpClientError | Schema.SchemaError | EnvironmentHttpCommonError
 > => {
   if (response.status === 200) {
-    return response.json.pipe(
-      Effect.flatMap((json): Effect.Effect<ShellHttpAnswer, Schema.SchemaError> => {
-        if (isShellResumable(json)) return Effect.succeed(json);
-        const projectIdentities =
-          Predicate.isObject(json) && typeof json.projectIdentities === "string"
-            ? json.projectIdentities
-            : undefined;
-        return decodeShellSnapshotDeferringPullRequests(json).pipe(
-          Effect.map((snapshot) =>
-            projectIdentities === undefined ? snapshot : { ...snapshot, projectIdentities },
-          ),
-        );
-      }),
-    );
+    return Effect.gen(function* () {
+      const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
+      const readStartedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
+      const json = yield* response.json;
+      const readFinishedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
+      const wireBytes = diagnosticsEnabled
+        ? parseContentLengthHeader(response.headers["content-length"])
+        : null;
+      const decodedBytes = diagnosticsEnabled ? estimateJsonUtf8Bytes(json) : 0;
+      if (isShellResumable(json)) {
+        if (diagnosticsEnabled) {
+          yield* logSyncMilestone("shell.http.decode", () => ({
+            environmentId: meta.environmentId,
+            label: meta.label,
+            status: response.status,
+            outcome: "resumable",
+            resumeFrom: meta.resumeFrom ?? null,
+            wireBytes,
+            decodedBytes,
+            readMs: elapsedMillis(readStartedAt, readFinishedAt),
+            decodeMs: 0,
+            totalMs: elapsedMillis(readStartedAt, readFinishedAt),
+            ...environmentSyncCycleMeta(meta.environmentId, readFinishedAt),
+          }));
+        }
+        return json;
+      }
+      const projectIdentities =
+        Predicate.isObject(json) && typeof json.projectIdentities === "string"
+          ? json.projectIdentities
+          : undefined;
+      const snapshot = yield* decodeShellSnapshotDeferringPullRequests(json);
+      if (diagnosticsEnabled) {
+        const decodeFinishedAt = yield* Clock.monotonicTimeNanos;
+        yield* logSyncMilestone("shell.http.decode", () => ({
+          environmentId: meta.environmentId,
+          label: meta.label,
+          status: response.status,
+          outcome: "snapshot",
+          resumeFrom: meta.resumeFrom ?? null,
+          sequence: snapshot.snapshotSequence,
+          projects: snapshot.projects.length,
+          threads: snapshot.threads.length,
+          archivedThreads: snapshot.archivedThreads.length,
+          wireBytes,
+          decodedBytes,
+          readMs: elapsedMillis(readStartedAt, readFinishedAt),
+          decodeMs: elapsedMillis(readFinishedAt, decodeFinishedAt),
+          totalMs: elapsedMillis(readStartedAt, decodeFinishedAt),
+          ...environmentSyncCycleMeta(meta.environmentId, decodeFinishedAt),
+        }));
+      }
+      return projectIdentities === undefined ? snapshot : { ...snapshot, projectIdentities };
+    });
   }
   const statusError = new HttpClientError.HttpClientError({
     reason: new HttpClientError.StatusCodeError({ request: response.request, response }),

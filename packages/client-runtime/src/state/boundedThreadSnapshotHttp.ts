@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -13,6 +14,13 @@ import {
   executeAuthenticatedEnvironmentHttpRequest,
   withOrchestrationProtocolHeader,
 } from "./environmentHttpAuth.ts";
+import {
+  elapsedMillis,
+  environmentSyncCycleMeta,
+  estimateJsonUtf8Bytes,
+  isSyncDiagnosticsEnabled,
+  logSyncMilestone,
+} from "./syncDiagnostics.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 
 const DEFAULT_BOUNDED_THREAD_SNAPSHOT_TIMEOUT_MS = 6_000;
@@ -28,6 +36,8 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
   >;
   readonly timeoutMs?: number;
 }) {
+  const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
+  const startedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
   const endpoint = {
     params: { threadId: input.threadId },
     query: {
@@ -37,7 +47,7 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
       deferWork: "1",
     },
   };
-  return yield* executeAuthenticatedEnvironmentHttpRequest({
+  const raw = yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
     group: "orchestration",
     method: "GET",
@@ -48,12 +58,31 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
         ...endpoint,
         headers: withOrchestrationProtocolHeader(headers),
       }),
-  }).pipe(
-    Effect.map(({ turnItemsOmitLocalVisible, ...snapshot }) => ({
-      ...snapshot,
-      projection: boundedSnapshotProjection({ ...snapshot, turnItemsOmitLocalVisible }),
-    })),
-  );
+  });
+  const decodedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
+  const { turnItemsOmitLocalVisible, ...snapshot } = raw;
+  const result = {
+    ...snapshot,
+    projection: boundedSnapshotProjection({ ...snapshot, turnItemsOmitLocalVisible }),
+  };
+  if (diagnosticsEnabled) {
+    const projectedAt = yield* Clock.monotonicTimeNanos;
+    yield* logSyncMilestone("thread.http.decode", () => ({
+      environmentId: input.prepared.environmentId,
+      label: input.prepared.label,
+      threadId: input.threadId,
+      sequence: result.snapshotSequence,
+      turnItems: result.projection.turnItems.length,
+      visibleTurnItems: result.projection.visibleTurnItems.length,
+      hasMoreHistory: result.hasMoreHistory,
+      httpDecodeMs: elapsedMillis(startedAt, decodedAt),
+      projectionMs: elapsedMillis(decodedAt, projectedAt),
+      totalMs: elapsedMillis(startedAt, projectedAt),
+      payloadBytes: estimateJsonUtf8Bytes(raw),
+      ...environmentSyncCycleMeta(input.prepared.environmentId, projectedAt),
+    }));
+  }
+  return result;
 });
 
 /**
