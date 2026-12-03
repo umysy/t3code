@@ -1,3 +1,7 @@
+import {
+  accountPoolRpcHandlers,
+  UsageLimitFailoverHook,
+} from "./fork/accountPool/usageLimitFailoverHook.ts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1549,6 +1553,9 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
+      const accountPool = accountPoolRpcHandlers(
+        Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook)),
+      );
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const repositoryIdentityResolver =
@@ -2760,6 +2767,12 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverUpdateProvider]: (input) =>
           providerMaintenanceRunner.updateProvider(input),
+        [WS_METHODS.forkAccountPoolSubscribe]: accountPool.subscribe,
+        [WS_METHODS.forkAccountPoolGetState]: accountPool.getState,
+        [WS_METHODS.forkAccountPoolPin]: accountPool.pin,
+        [WS_METHODS.forkAccountPoolUnpin]: accountPool.unpin,
+        [WS_METHODS.forkAccountPoolSetExcluded]: accountPool.setExcluded,
+        [WS_METHODS.forkAccountPoolSetCmaRotation]: accountPool.setCmaRotation,
         [WS_METHODS.providerConsumeResetCredit]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {

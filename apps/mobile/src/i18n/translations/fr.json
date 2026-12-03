@@ -5744,5 +5744,21 @@
   "ad208e3e32c85029": "Tout masquer",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "370aa80e162adbf6": "Actif",
+  "8cf699ae75fd8067": "Épinglé",
+  "6a2b862a6e55df9e": "Exclu",
+  "abacf69aee23be84": "Limite d’utilisation atteinte",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Désépingler",
+  "a10ff8b39e16d7f8": "Épingler",
+  "fa83f51250227b7f": "Inclure dans la rotation automatique",
+  "1410238cd0cc3560": "Exclure de la rotation automatique",
+  "6a51dbbbf826e682": "Proxy de rotation",
+  "82750bfcaef60d24": "Activé",
+  "42a02a4b27828027": "Indisponible",
+  "b949b82e792e349d": "Désactiver",
+  "e76bfbe44a97f9e8": "Activer",
+  "949476bd9972eebd": "Impossible de charger les paramètres de rotation des comptes.",
+  "61886c994116afe0": "Impossible de mettre à jour les paramètres de rotation des comptes."
 }

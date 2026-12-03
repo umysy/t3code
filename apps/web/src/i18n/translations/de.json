@@ -13060,5 +13060,17 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "370aa80e162adbf6": "Aktiv",
+  "6a2b862a6e55df9e": "Ausgeschlossen",
+  "abacf69aee23be84": "Nutzungslimit erreicht",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Lösen",
+  "fa83f51250227b7f": "In die automatische Rotation aufnehmen",
+  "1410238cd0cc3560": "Von der automatischen Rotation ausschließen",
+  "6a51dbbbf826e682": "Rotationsproxy",
+  "82750bfcaef60d24": "Ein",
+  "b949b82e792e349d": "Ausschalten",
+  "949476bd9972eebd": "Die Einstellungen für die Kontorotation konnten nicht geladen werden.",
+  "61886c994116afe0": "Die Einstellungen für die Kontorotation konnten nicht aktualisiert werden."
 }

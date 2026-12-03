@@ -2,8 +2,13 @@ import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/cont
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  PoolRecoveryDispatch,
+  UsageLimitFailoverHook,
+} from "../fork/accountPool/usageLimitFailoverHook.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -93,6 +98,7 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const failoverHook = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook));
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -100,6 +106,9 @@ const makeSweep = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
+  if (failoverHook) {
+    yield* forkParked(Stream.runForEach(failoverHook.streamInvalidations, () => due.invalidate));
+  }
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
@@ -110,15 +119,31 @@ const makeSweep = Effect.gen(function* () {
       now,
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
+      ...(failoverHook === undefined ? {} : { includePoolFailover: true }),
     });
     let acted = false;
+    let poolWakeAt = Infinity;
     for (const thread of candidates) {
-      const command = limitRecoveryCommand(
-        thread,
-        preferences.autoResumeLimitedThreads,
-        nowMs,
-        preferences.snoozeLimitedThreads,
+      const recoveryAnchor = Math.max(
+        Date.parse(thread.usageLimitResetAt ?? "") || -Infinity,
+        DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt),
       );
+      const canFailOver =
+        thread.limitRecovery?.autoResume === true || nowMs - recoveryAnchor <= MAX_OVERDUE_ARM_MS;
+      const { command, earliestWakeAt, poolDispatch } =
+        failoverHook && canFailOver
+          ? yield* failoverHook.resolveCommand(thread, preferences, nowMs, limitRecoveryCommand)
+          : {
+              command: limitRecoveryCommand(
+                thread,
+                preferences.autoResumeLimitedThreads,
+                nowMs,
+                preferences.snoozeLimitedThreads,
+              ),
+              earliestWakeAt: undefined,
+              poolDispatch: undefined,
+            };
+      poolWakeAt = Math.min(poolWakeAt, earliestWakeAt ?? Infinity);
       if (command === null) continue;
       acted = true;
       yield* Effect.gen(function* () {
@@ -132,6 +157,7 @@ const makeSweep = Effect.gen(function* () {
           yield* threads.dispatch(command);
         }
       }).pipe(
+        Effect.provideService(PoolRecoveryDispatch, poolDispatch),
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
             threadId: thread.id,
@@ -143,7 +169,7 @@ const makeSweep = Effect.gen(function* () {
     // A sweep that acted, or failed to, re-checks on the next tick.
     if (acted) return;
     const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
-    yield* due.record(readVersion, wakeAt ?? Infinity, nowMs);
+    yield* due.record(readVersion, Math.min(wakeAt ?? Infinity, poolWakeAt), nowMs);
   });
 });
 

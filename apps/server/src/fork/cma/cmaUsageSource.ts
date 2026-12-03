@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as UsageLimitSources from "../../usage/UsageLimitSources.ts";
+import { AccountPoolService } from "../accountPool/AccountPoolService.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
 
 const CMA_SOURCE_ID = UsageLimitSourceId.make("cma");
@@ -72,6 +73,7 @@ type RefreshCompletion = Deferred.Deferred<UsageLimitSourceSnapshot>;
 
 const make = Effect.gen(function* () {
   const reader = yield* CmaUsageReader.CmaUsageReader;
+  const accountPool = yield* Effect.serviceOption(AccountPoolService);
   const lastAttemptAtMs = yield* Ref.make<number | undefined>(undefined);
   const inFlightRef = yield* Ref.make<Option.Option<RefreshCompletion>>(Option.none());
 
@@ -142,6 +144,12 @@ const make = Effect.gen(function* () {
     yield* Ref.set(lastAttemptAtMs, observedAtMs);
     const checkedAt = DateTime.formatIso(observedAt);
     const reread = yield* reader.read.pipe(Effect.result);
+    if (
+      Option.isSome(accountPool) &&
+      (result.outcome === "reset" || result.outcome === "alreadyRedeemed")
+    ) {
+      yield* accountPool.value.notifyQuotaRestored(ProviderDriverKind.make("codex"));
+    }
     if (reread._tag === "Success") {
       return Option.some({
         result,

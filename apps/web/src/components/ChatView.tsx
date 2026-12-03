@@ -2759,7 +2759,12 @@ export default function ChatView(props: ChatViewProps) {
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: serverRuntime?.usageLimitResetAt ?? null,
+          resetAt:
+            (activeThreadShell.limitRecovery?.runId === limitRecoveryRun.runId
+              ? activeThreadShell.limitRecovery.resetAt
+              : undefined) ??
+            serverRuntime?.usageLimitResetAt ??
+            null,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
           requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,

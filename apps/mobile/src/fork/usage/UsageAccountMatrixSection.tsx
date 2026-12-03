@@ -8,8 +8,10 @@ import type {
 } from "@t3tools/contracts";
 import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
 import {
+  type AccountPoolRow,
   type AccountSortMode,
   accountErrorMessage,
+  getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
   groupAccountsByProvider,
@@ -28,7 +30,7 @@ import {
 import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -44,6 +46,13 @@ import {
   formatCmaTimestamp,
   shouldShowCmaRefreshHint,
 } from "../cma/CmaUsageAccounts.logic";
+
+import {
+  AccountPoolActions,
+  AccountPoolBadges,
+  AccountPoolToolbar,
+  useAccountPools,
+} from "./AccountPoolControls";
 
 const SORT_MODES = ["idlest", "soonestReset", "soonestExpiry", "fixed"] as const;
 const SORT_LABELS = {
@@ -315,8 +324,12 @@ function AccountCard({
   onRetry,
   refreshing,
   embedded = false,
+  poolRows,
+  poolActions,
 }: {
   readonly account: LimitAccount;
+  readonly poolRows: readonly AccountPoolRow[];
+  readonly poolActions: ReactNode;
   readonly now: number;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
@@ -359,7 +372,7 @@ function AccountCard({
         </Text>
         <View className="flex-row flex-wrap gap-1.5">
           {plan ? <Pill label={plan} /> : null}
-          {account.current === true ? <Pill label={gt("Current")} /> : null}
+          {!embedded ? <AccountPoolBadges rows={poolRows} current={account.current} /> : null}
           {account.enabled === false ? <Pill label={gt("Disabled")} tone="muted" /> : null}
           <ExpiryPill account={account} now={now} />
         </View>
@@ -399,6 +412,8 @@ function AccountCard({
         <ResetCreditsReadOnly credits={account.limits.resetCredits} now={now} />
       ) : null}
 
+      {poolActions}
+
       {footer.length > 0 ? (
         <Text className="border-t border-border-subtle pt-3 text-xs text-foreground-muted">
           {footer.join(" · ")}
@@ -435,6 +450,8 @@ function MatrixRow({
   now,
   expanded,
   idlest,
+  poolRows,
+  poolActions,
   onToggle,
   onRetry,
   refreshing,
@@ -443,6 +460,8 @@ function MatrixRow({
   readonly now: number;
   readonly expanded: boolean;
   readonly idlest: boolean;
+  readonly poolRows: readonly AccountPoolRow[];
+  readonly poolActions: ReactNode;
   readonly onToggle: () => void;
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
@@ -487,6 +506,7 @@ function MatrixRow({
                   <View className="flex-row flex-wrap items-center gap-1.5">
                     <ExpiryPill account={account} now={now} />
                     <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
+                    <AccountPoolBadges rows={poolRows} current={account.current} />
                   </View>
                 </View>
                 <SymbolView
@@ -535,6 +555,7 @@ function MatrixRow({
                 <View className="flex-row flex-wrap items-center gap-1.5">
                   <ExpiryPill account={account} now={now} />
                   <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
+                  <AccountPoolBadges rows={poolRows} current={account.current} />
                   {!errored && singleReset ? (
                     <Text className="text-xs tabular-nums text-foreground-tertiary">
                       {gt("Next reset in {duration}", { duration: singleReset })}
@@ -568,6 +589,8 @@ function MatrixRow({
           now={now}
           onRetry={onRetry}
           refreshing={refreshing}
+          poolRows={poolRows}
+          poolActions={poolActions}
           embedded
         />
       ) : null}
@@ -603,6 +626,7 @@ function MatrixGroup({
   const m = useMessages();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const accounts = sortProviderAccounts(group.accounts, sortMode, now);
+  const pools = useAccountPools(group.accounts, group.driver, refreshing);
   const nextSortMode = SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]!;
   return (
     <View className="gap-3">
@@ -630,6 +654,7 @@ function MatrixGroup({
           <Text className="text-xs font-t3-medium text-foreground">{m(SORT_LABELS[sortMode])}</Text>
         </Pressable>
       </View>
+      <AccountPoolToolbar pools={pools} driverKind={group.driver} />
       {group.poolWinners.length > 0 ? (
         <View className="gap-1 px-1">
           {group.poolWinners.map((winner) => {
@@ -661,6 +686,7 @@ function MatrixGroup({
           const isWinner =
             group.poolWinners.length <= 1 &&
             group.poolWinners.some((winner) => winner.account.key === account.key);
+          const poolRows = getAccountPoolRows(account, pools, now);
           return (
             <MatrixRow
               key={account.key}
@@ -668,6 +694,10 @@ function MatrixGroup({
               now={now}
               expanded={expanded}
               idlest={isWinner}
+              poolRows={poolRows}
+              poolActions={
+                <AccountPoolActions rows={poolRows} pools={pools} driverKind={group.driver} />
+              }
               onToggle={() => setExpandedKey(expanded ? null : account.key)}
               onRetry={onRetry}
               refreshing={refreshing}
@@ -675,6 +705,37 @@ function MatrixGroup({
           );
         })}
       </View>
+    </View>
+  );
+}
+
+function SingleAccountGroup({
+  group,
+  now,
+  onRetry,
+  refreshing,
+}: {
+  readonly group: ProviderAccountGroup;
+  readonly now: number;
+  readonly onRetry: (() => void) | undefined;
+  readonly refreshing: boolean;
+}) {
+  const pools = useAccountPools(group.accounts, group.driver, refreshing);
+  const [account] = group.accounts;
+  if (!account) return null;
+  const poolRows = getAccountPoolRows(account, pools, now);
+  return (
+    <View className="gap-3">
+      <GroupHeading group={group} />
+      <AccountPoolToolbar pools={pools} driverKind={group.driver} />
+      <AccountCard
+        account={account}
+        now={now}
+        onRetry={onRetry}
+        refreshing={refreshing}
+        poolRows={poolRows}
+        poolActions={<AccountPoolActions rows={poolRows} pools={pools} driverKind={group.driver} />}
+      />
     </View>
   );
 }
@@ -734,13 +795,15 @@ export function UsageAccountMatrixSection({
       ) : null}
       {groups.map((group) => {
         if (group.mode === "single") {
-          const [account] = group.accounts;
-          return account ? (
-            <View key={group.driver} className="gap-3">
-              <GroupHeading group={group} />
-              <AccountCard account={account} now={now} onRetry={onRetry} refreshing={refreshing} />
-            </View>
-          ) : null;
+          return (
+            <SingleAccountGroup
+              key={group.driver}
+              group={group}
+              now={now}
+              onRetry={onRetry}
+              refreshing={refreshing}
+            />
+          );
         }
         const stored = sortPreferences[group.driver];
         return (

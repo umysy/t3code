@@ -5744,5 +5744,21 @@
   "ad208e3e32c85029": "Ocultar todo",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "370aa80e162adbf6": "Activa",
+  "8cf699ae75fd8067": "Fijada",
+  "6a2b862a6e55df9e": "Excluida",
+  "abacf69aee23be84": "Límite de uso alcanzado",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Desfijar",
+  "a10ff8b39e16d7f8": "Fijar",
+  "fa83f51250227b7f": "Incluir en la rotación automática",
+  "1410238cd0cc3560": "Excluir de la rotación automática",
+  "6a51dbbbf826e682": "Proxy de rotación",
+  "82750bfcaef60d24": "Activado",
+  "42a02a4b27828027": "No disponible",
+  "b949b82e792e349d": "Desactivar",
+  "e76bfbe44a97f9e8": "Activar",
+  "949476bd9972eebd": "No se pudo cargar la configuración de rotación de cuentas.",
+  "61886c994116afe0": "No se pudo actualizar la configuración de rotación de cuentas."
 }

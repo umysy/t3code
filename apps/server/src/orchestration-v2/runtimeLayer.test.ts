@@ -1,5 +1,6 @@
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
+import { PoolRecoveryDispatch } from "../fork/accountPool/usageLimitFailoverHook.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -13991,6 +13992,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "resume",
     "resume-started",
     "resume-untagged",
+    "pool-switch",
+    "pool-reset",
     "queued-resume",
     "rearm",
     "snooze-race",
@@ -14137,6 +14140,76 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         (thread) => thread.id === threadId,
       )!;
       assert.isNull(limitRecoveryCommand(shell, false, DateTime.toEpochMillis(now)));
+      if (scenario === "pool-switch") {
+        const resume = (id: string) =>
+          ({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            messageId: MessageId.make(id),
+            threadId,
+            usageLimitContinuationOfRunId: run.id,
+            text: "Continue where you left off.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "server",
+          }) as const;
+        yield* orchestrator.dispatch(resume("recovery:early-untrusted"));
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        yield* orchestrator
+          .dispatch(resume("recovery:early-pool"))
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "switch"));
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+        return;
+      }
+      if (scenario === "pool-reset") {
+        const earlier = DateTime.formatIso(DateTime.add(now, { seconds: 15 }));
+        const arm = limitRecoveryCommand(
+          { ...shell, usageLimitResetAt: earlier },
+          true,
+          DateTime.toEpochMillis(now),
+        );
+        assert(arm?.type === "thread.metadata.update" && arm.limitRecovery != null);
+        yield* orchestrator
+          .autoArmLimitRecovery({
+            commandId: arm.commandId,
+            threadId,
+            limitRecovery: arm.limitRecovery,
+          })
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "pool-reset"));
+        const armed = (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery;
+        assert.equal(armed?.resetAt, earlier);
+        // Ordinary client metadata updates must be able to cancel and re-enable an armed pool deadline.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:pool-reset-cancel"),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt: earlier, autoResume: false },
+        });
+        assert.isFalse(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.autoResume,
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:pool-reset-rearm"),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt: earlier, autoResume: true },
+        });
+        const rearmed = (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery;
+        assert.isTrue(rearmed?.autoResume);
+        yield* TestClock.adjust("15 seconds");
+        const resume = limitRecoveryCommand(
+          { ...shell, limitRecovery: rearmed ?? null, usageLimitResetAt: earlier },
+          true,
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
+        assert(resume?.type === "message.dispatch");
+        yield* orchestrator
+          .dispatch(resume)
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "pool-reset"));
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+        return;
+      }
       if (scenario === "invalid-snooze") {
         const result = yield* orchestrator
           .dispatch({

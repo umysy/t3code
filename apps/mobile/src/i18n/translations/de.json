@@ -5750,5 +5750,21 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "370aa80e162adbf6": "Aktiv",
+  "8cf699ae75fd8067": "Angeheftet",
+  "6a2b862a6e55df9e": "Ausgeschlossen",
+  "abacf69aee23be84": "Nutzungslimit erreicht",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Lösen",
+  "a10ff8b39e16d7f8": "Anheften",
+  "fa83f51250227b7f": "In die automatische Rotation aufnehmen",
+  "1410238cd0cc3560": "Von der automatischen Rotation ausschließen",
+  "6a51dbbbf826e682": "Rotationsproxy",
+  "82750bfcaef60d24": "Ein",
+  "42a02a4b27828027": "Nicht verfügbar",
+  "b949b82e792e349d": "Ausschalten",
+  "e76bfbe44a97f9e8": "Einschalten",
+  "949476bd9972eebd": "Die Einstellungen für die Kontorotation konnten nicht geladen werden.",
+  "61886c994116afe0": "Die Einstellungen für die Kontorotation konnten nicht aktualisiert werden."
 }

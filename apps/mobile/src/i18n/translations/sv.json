@@ -5750,5 +5750,21 @@
   "ad208e3e32c85029": "Dölj alla",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "370aa80e162adbf6": "Aktivt",
+  "8cf699ae75fd8067": "Fäst",
+  "6a2b862a6e55df9e": "Undantaget",
+  "abacf69aee23be84": "Användningsgräns nådd",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Lossa",
+  "a10ff8b39e16d7f8": "Fäst",
+  "fa83f51250227b7f": "Inkludera i automatisk rotation",
+  "1410238cd0cc3560": "Undanta från automatisk rotation",
+  "6a51dbbbf826e682": "Rotationsproxy",
+  "82750bfcaef60d24": "På",
+  "42a02a4b27828027": "Inte tillgängligt",
+  "b949b82e792e349d": "Stäng av",
+  "e76bfbe44a97f9e8": "Slå på",
+  "949476bd9972eebd": "Det gick inte att läsa in inställningarna för kontorotation.",
+  "61886c994116afe0": "Det gick inte att uppdatera inställningarna för kontorotation."
 }

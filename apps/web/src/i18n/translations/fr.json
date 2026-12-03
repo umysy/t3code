@@ -13061,5 +13061,17 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "370aa80e162adbf6": "Actif",
+  "6a2b862a6e55df9e": "Exclu",
+  "abacf69aee23be84": "Limite d’utilisation atteinte",
+  "eb0874d3953634cf": "{environment} · {provider}",
+  "876e7a8c229f3d07": "Désépingler",
+  "fa83f51250227b7f": "Inclure dans la rotation automatique",
+  "1410238cd0cc3560": "Exclure de la rotation automatique",
+  "6a51dbbbf826e682": "Proxy de rotation",
+  "82750bfcaef60d24": "Activé",
+  "b949b82e792e349d": "Désactiver",
+  "949476bd9972eebd": "Impossible de charger les paramètres de rotation des comptes.",
+  "61886c994116afe0": "Impossible de mettre à jour les paramètres de rotation des comptes."
 }

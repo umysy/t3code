@@ -198,13 +198,22 @@ export const CodexDriver: ProviderDriver<
         : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
-    const stampIdentity = withInstanceIdentity({
+    const withIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
+    const stampIdentity = (draft: Parameters<typeof withIdentity>[0]) =>
+      withIdentity({
+        ...draft,
+        runtimePaths: {
+          homePath: homeLayout.sharedHomePath,
+          shadowHomePath:
+            homeLayout.mode === "authOverlay" ? (homeLayout.effectiveHomePath ?? null) : null,
+        },
+      });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
         (cause) =>

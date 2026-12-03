@@ -1,5 +1,6 @@
 import {
   PROVIDER_DISPLAY_NAMES,
+  type AccountPoolState,
   type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -7,7 +8,12 @@ import {
   type UsageLimitSourceSubscription,
 } from "@t3tools/contracts";
 
-import { mergeLimitAccountOrigins, remainingPercent, type LimitAccount } from "../usageLimits.ts";
+import {
+  mergeLimitAccountOrigins,
+  remainingPercent,
+  type LimitAccount,
+  type LimitAccountPoolTarget,
+} from "../usageLimits.ts";
 
 export type AccountSortMode = "idlest" | "soonestReset" | "soonestExpiry" | "fixed";
 
@@ -50,6 +56,82 @@ export interface ProviderAccountGroup {
   readonly accounts: readonly LimitAccount[];
   readonly idlestAccount: LimitAccount | undefined;
   readonly poolWinners: readonly PoolAvailabilityWinner[];
+}
+
+export function getAccountPoolEnvironments(accounts: readonly LimitAccount[]) {
+  const environments = new Map<EnvironmentId, { label: string; hasCma: boolean }>();
+  for (const account of accounts) {
+    for (const target of account.poolTargets ?? []) {
+      environments.set(target.environmentId, {
+        label: target.environmentLabel,
+        hasCma:
+          target.accountKey.startsWith("cma:") ||
+          environments.get(target.environmentId)?.hasCma === true,
+      });
+    }
+  }
+  return environments;
+}
+
+function getAccountPoolRow(
+  target: LimitAccountPoolTarget,
+  states: ReadonlyMap<EnvironmentId, { readonly state: AccountPoolState | undefined }>,
+  now: number,
+) {
+  const state = states.get(target.environmentId)?.state;
+  const entry = state?.accounts.find(({ key }) => key === target.accountKey);
+  if (!state || !entry) return undefined;
+  return {
+    ...target,
+    enabled: entry.enabled !== false,
+    pinned: state.pinnedAccountKey === entry.key,
+    excluded: entry.excluded === true || state.excludedAccountKeys.includes(entry.key),
+    current: entry.current === true ? entry.kind : undefined,
+    rateLimited:
+      entry.rateLimited === true ||
+      entry.windows.some(
+        ({ usedPercent, resetsAt }) =>
+          usedPercent >= 100 && (resetsAt === undefined || resetsAt > now),
+      ),
+  };
+}
+
+export type AccountPoolRow = NonNullable<ReturnType<typeof getAccountPoolRow>>;
+
+export function getAccountPoolRows(
+  account: LimitAccount,
+  states: ReadonlyMap<EnvironmentId, { readonly state: AccountPoolState | undefined }>,
+  now: number,
+): AccountPoolRow[] {
+  const rows: AccountPoolRow[] = [];
+  for (const target of account.poolTargets ?? []) {
+    if (
+      rows.some(
+        ({ environmentId, accountKey }) =>
+          environmentId === target.environmentId && accountKey === target.accountKey,
+      )
+    )
+      continue;
+    const row = getAccountPoolRow(target, states, now);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+export function getAccountPoolBadges(
+  rows: readonly AccountPoolRow[],
+  reportedCurrent: boolean | undefined,
+) {
+  const current =
+    rows.some((row) => row.current === "cma") ||
+    (reportedCurrent === true && !rows.some(({ accountKey }) => accountKey.startsWith("cma:")));
+  return {
+    current,
+    active: !current && rows.some((row) => row.current === "instance"),
+    pinned: rows.some((row) => row.pinned),
+    excluded: rows.some((row) => row.excluded),
+    rateLimited: rows.some((row) => row.rateLimited),
+  };
 }
 
 export interface ComposerFiveHourQuota {
@@ -610,6 +692,7 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
     accentColor: group.find((account) => account.accentColor)?.accentColor,
     environments,
     ...(origins.length > 0 ? { origins } : {}),
+    poolTargets: group.flatMap((account) => account.poolTargets ?? []),
     sourceLabel:
       seenSources.length > 0 ? seenSources.join(", ") : (winner.sourceLabel ?? first.sourceLabel),
     redeem,

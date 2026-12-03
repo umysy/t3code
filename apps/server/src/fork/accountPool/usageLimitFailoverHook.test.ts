@@ -1,0 +1,356 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  UsageLimitSourceId,
+  type ServerProvider,
+  type UsageLimitSourceSnapshot,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
+import { limitRecoveryCommand } from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import * as AccountPool from "./AccountPoolService.ts";
+import * as Failover from "./usageLimitFailoverHook.ts";
+
+const now = 0;
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+const codex = ProviderDriverKind.make("codex");
+const claude = ProviderDriverKind.make("claudeAgent");
+const primary = ProviderInstanceId.make("primary");
+const backup = ProviderInstanceId.make("backup");
+const model = "requested-model";
+const cmaHome = "/fixture/home/.codex";
+const cmaSources = () =>
+  [
+    {
+      id: UsageLimitSourceId.make("cma"),
+      kind: "cma",
+      label: "CMA",
+      checkedAt: iso(now),
+      accounts: [
+        { id: "1", driver: codex, current: true, usageLimits: usage(100, 30_000) },
+        { id: "2", driver: codex, email: "backup@example.com", usageLimits: usage(20, 20_000) },
+      ],
+    },
+  ] satisfies ReadonlyArray<UsageLimitSourceSnapshot>;
+
+const usage = (usedPercent: number, resetMs: number) => ({
+  checkedAt: iso(now),
+  windows: [
+    {
+      id: "primary",
+      kind: "session" as const,
+      label: "5-hour",
+      usedPercent,
+      resetsAt: iso(resetMs),
+    },
+  ],
+});
+
+const provider = (
+  driver: ProviderDriverKind,
+  instanceId: ProviderInstanceId,
+  usageLimits: ServerProvider["usageLimits"],
+  slug = model,
+): ServerProvider => ({
+  driver,
+  instanceId,
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: iso(now),
+  models: [{ slug, name: slug, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+  ...(usageLimits === undefined ? {} : { usageLimits }),
+  ...(driver === codex ? { runtimePaths: { homePath: cmaHome, shadowHomePath: null } } : {}),
+});
+
+const candidate: ProjectionLimitRecoveryCandidate = {
+  id: ThreadId.make("thread:limited"),
+  status: "failed",
+  lastErrorClass: "usage_limit",
+  latestRunId: RunId.make("run:limited"),
+  usageLimitResetAt: iso(30_000),
+  latestRunCompletedAt: DateTime.makeUnsafe(-1_000),
+  updatedAt: DateTime.makeUnsafe(-1_000),
+  archivedAt: null,
+  settledOverride: null,
+  pendingRuntimeRequest: null,
+  limitRecovery: null,
+  snoozedUntil: null,
+  modelSelection: { instanceId: primary, model },
+};
+
+const resolve = (thread = candidate) =>
+  Effect.gen(function* () {
+    const hook = yield* Failover.UsageLimitFailoverHook;
+    return yield* hook.resolveCommand(
+      thread,
+      { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
+      now,
+      limitRecoveryCommand,
+    );
+  });
+
+const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, E>(
+  input: {
+    readonly providers?: ReadonlyArray<ServerProvider>;
+    readonly sources?: ReadonlyArray<UsageLimitSourceSnapshot>;
+    readonly commands?: string[];
+  },
+  test: Effect.Effect<A, E, Failover.UsageLimitFailoverHook | AccountPool.AccountPoolService>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-failover-hook-" });
+  const pool = AccountPool.layer(stateDir).pipe(
+    Layer.provide(
+      Layer.merge(
+        Layer.succeed(HostProcess.Platform, "linux"),
+        Layer.succeed(ProcessRunner.ProcessRunner, {
+          run: ({ args }) =>
+            Effect.sync(() => {
+              input.commands?.push(args.join(" "));
+              return {
+                stdout: "",
+                stderr: "",
+                code: ChildProcessSpawner.ExitCode(0),
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              };
+            }),
+        }),
+      ),
+    ),
+  );
+  return yield* test.pipe(
+    Effect.provide(
+      Failover.layer.pipe(
+        Layer.provideMerge(pool),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.HomeDirectory, "/fixture/home"),
+            Layer.succeed(HostProcess.Environment, {}),
+            Layer.mock(ProviderRegistry)({
+              getProviders: Effect.succeed(input.providers ?? []),
+              streamChanges: Stream.empty,
+            }),
+            Layer.mock(UsageLimitSources)({
+              current: Effect.succeed(input.sources ?? []),
+              streamChanges: Stream.empty,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
+it.layer(NodeServices.layer)("usage limit failover", (it) => {
+  it.effect("switches CMA and resumes immediately even without a provider reset timestamp", () => {
+    const commands: string[] = [];
+    return withPool(
+      {
+        providers: [provider(codex, primary, usage(100, 30_000))],
+        sources: cmaSources(),
+        commands,
+      },
+      Effect.gen(function* () {
+        const resolution = yield* resolve({ ...candidate, usageLimitResetAt: null });
+        expect(resolution.poolDispatch).toBe("switch");
+        expect(resolution.command).toMatchObject({
+          type: "message.dispatch",
+          commandId: "limit-failover:thread:limited:run:limited",
+          usageLimitContinuationOfRunId: "run:limited",
+          text: "Continue where you left off. (Switched account to backup@example.com after hitting usage limit.)",
+          dispatchMode: { type: "start_immediately" },
+        });
+        expect(resolution.command).not.toHaveProperty("modelSelection");
+        const another = yield* resolve({
+          ...candidate,
+          id: ThreadId.make("thread:also-limited"),
+          latestRunId: RunId.make("run:also-limited"),
+        });
+        expect(another.command?.type).toBe("message.dispatch");
+        const failedContinuation = yield* resolve({
+          ...candidate,
+          latestRunId: RunId.make("run:failed-continuation"),
+          continuationOfRunId: RunId.make("run:limited"),
+        });
+        expect(failedContinuation.command?.type).toBe("thread.metadata.update");
+        expect(commands).toEqual(["switch 2", "unpin"]);
+      }),
+    );
+  });
+
+  it.effect("keeps independent Codex homes and auth overlays out of CMA routing", () => {
+    const commands: string[] = [];
+    const other = ProviderInstanceId.make("overlay");
+    const independent = provider(codex, primary, usage(100, 30_000));
+    return withPool(
+      {
+        providers: [
+          { ...independent, runtimePaths: { homePath: "/fixture/custom", shadowHomePath: null } },
+          {
+            ...provider(codex, other, usage(100, 30_000)),
+            runtimePaths: { homePath: cmaHome, shadowHomePath: "/fixture/overlay" },
+          },
+          {
+            ...provider(codex, backup, usage(5, 25_000)),
+            runtimePaths: { homePath: "/fixture/backup", shadowHomePath: null },
+          },
+        ],
+        sources: cmaSources(),
+        commands,
+      },
+      Effect.gen(function* () {
+        for (const instanceId of [primary, other]) {
+          const resolution = yield* resolve({
+            ...candidate,
+            modelSelection: { instanceId, model },
+            latestRunId: RunId.make(instanceId),
+          });
+          expect(resolution.command).toMatchObject({
+            type: "message.dispatch",
+            modelSelection: { instanceId: backup, model },
+          });
+        }
+        expect(commands).toEqual([]);
+      }),
+    );
+  });
+
+  it.effect("hands off to a compatible instance with the same model slug", () =>
+    withPool(
+      {
+        providers: [
+          provider(claude, primary, usage(100, 30_000)),
+          provider(claude, ProviderInstanceId.make("incompatible"), usage(0, 2_000), "other-model"),
+          {
+            ...provider(claude, ProviderInstanceId.make("unauthenticated"), usage(0, 3_000)),
+            auth: { status: "unauthenticated" },
+          },
+          {
+            ...provider(claude, ProviderInstanceId.make("uninstalled"), usage(0, 4_000)),
+            installed: false,
+          },
+          {
+            ...provider(claude, ProviderInstanceId.make("pending"), usage(0, 5_000)),
+            status: "warning",
+          },
+          provider(claude, backup, usage(5, 20_000)),
+        ],
+      },
+      Effect.gen(function* () {
+        const resolution = yield* resolve();
+        expect(resolution.command).toMatchObject({
+          type: "message.dispatch",
+          modelSelection: { instanceId: backup, model },
+          text: "Continue where you left off. (Switched account to backup after hitting usage limit.)",
+        });
+      }),
+    ),
+  );
+
+  it.effect(
+    "arms the earliest eligible pool reset when every compatible account is exhausted",
+    () =>
+      withPool(
+        {
+          providers: [
+            provider(claude, primary, usage(100, 30_000)),
+            provider(claude, backup, usage(100, 12_000)),
+            provider(
+              claude,
+              ProviderInstanceId.make("incompatible"),
+              usage(100, 2_000),
+              "other-model",
+            ),
+          ],
+        },
+        Effect.gen(function* () {
+          const result = yield* resolve({ ...candidate, usageLimitResetAt: iso(8_000) });
+          expect(result.earliestWakeAt).toBe(12_000);
+          expect(result.command).toMatchObject({
+            type: "thread.metadata.update",
+            limitRecovery: { resetAt: iso(12_000), runId: candidate.latestRunId, autoResume: true },
+          });
+          const waiting = yield* resolve({
+            ...candidate,
+            usageLimitResetAt: iso(8_000),
+            limitRecovery: {
+              resetAt: iso(12_000),
+              runId: RunId.make("run:limited"),
+              autoResume: true,
+            },
+          });
+          expect(waiting).toMatchObject({ command: null, earliestWakeAt: 12_000 });
+        }),
+      ),
+  );
+
+  it.effect("waits through a manual snooze and keeps the next attempt idempotent", () =>
+    withPool(
+      {
+        providers: [
+          provider(claude, primary, usage(100, 30_000)),
+          provider(claude, backup, usage(5, 20_000)),
+        ],
+      },
+      Effect.gen(function* () {
+        const thread = { ...candidate, snoozedUntil: DateTime.makeUnsafe(5_000) };
+        expect(yield* resolve(thread)).toEqual({ command: null, earliestWakeAt: 5_000 });
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        const attempt = (candidate: ProjectionLimitRecoveryCandidate) =>
+          hook.resolveCommand(
+            candidate,
+            { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
+            5_000,
+            limitRecoveryCommand,
+          );
+        const earlier = yield* attempt(candidate);
+        const next = yield* attempt(thread);
+        expect(next.command?.type).toBe("message.dispatch");
+        expect(next.command?.commandId).not.toBe(earlier.command?.commandId);
+        expect((yield* attempt(thread)).command?.commandId).toBe(next.command?.commandId);
+        expect(
+          (yield* attempt({ ...thread, snoozedUntil: null, lastSnoozeWakeAt: thread.snoozedUntil }))
+            .command?.commandId,
+        ).toBe(next.command?.commandId);
+      }),
+    ),
+  );
+
+  it.effect("invalidates the worker stream when the pool reports quota restoration", () =>
+    withPool(
+      {},
+      Effect.gen(function* () {
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        const pool = yield* AccountPool.AccountPoolService;
+        const pull = yield* Stream.toPull(hook.streamInvalidations);
+        const next = yield* Effect.forkChild(pull, { startImmediately: true });
+        yield* pool.notifyQuotaRestored(codex);
+        expect(yield* Fiber.join(next)).toEqual([{ driverKind: codex }]);
+      }).pipe(Effect.scoped),
+    ),
+  );
+});
