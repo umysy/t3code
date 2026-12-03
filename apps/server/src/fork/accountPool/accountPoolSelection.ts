@@ -1,9 +1,12 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId, ServerProviderUsageWindow } from "@t3tools/contracts";
 
 interface QuotaWindow {
+  readonly kind?: ServerProviderUsageWindow["kind"];
   readonly usedPercent: number;
   readonly resetsAt?: number;
 }
+
+const NEAR_EXHAUSTED_SESSION_USED_PERCENT = 95;
 
 interface AccountPoolEntryFields {
   readonly label?: string;
@@ -88,10 +91,30 @@ export const computePoolWakeAt = (input: PoolSelectionInput): number | null => {
   return Number.isFinite(wakeAt) ? wakeAt : null;
 };
 
+const activeWindowsOf = (account: AccountPoolEntry, now: number) =>
+  account.windows.filter(({ resetsAt }) => resetsAt === undefined || resetsAt > now);
+
+const hasHealthySessionQuota = (account: AccountPoolEntry, now: number) => {
+  const active = activeWindowsOf(account, now);
+  if (active.some(({ usedPercent }) => usedPercent >= 100)) return false;
+  return active.some(
+    ({ kind, usedPercent }) =>
+      kind === "session" && usedPercent < NEAR_EXHAUSTED_SESSION_USED_PERCENT,
+  );
+};
+
+const isNearExhaustedSession = (account: AccountPoolEntry, now: number) =>
+  activeWindowsOf(account, now).some(
+    ({ kind, usedPercent }) =>
+      kind === "session" && usedPercent >= NEAR_EXHAUSTED_SESSION_USED_PERCENT,
+  );
+
 export const selectAccount = (input: PoolSelectionInput) => {
   if (presentPin(input)) return { action: "pinned" } as const;
 
-  let best: { account: AccountPoolEntry; reset: number; remaining: number } | undefined;
+  let best:
+    | { account: AccountPoolEntry; tier: number; reset: number; remaining: number }
+    | undefined;
   for (const account of input.accounts) {
     if (
       !isMember(input, account) ||
@@ -100,22 +123,66 @@ export const selectAccount = (input: PoolSelectionInput) => {
     ) {
       continue;
     }
-    const activeWindows = account.windows.filter(
-      ({ resetsAt }) => resetsAt === undefined || resetsAt > input.now,
-    );
+    const activeWindows = activeWindowsOf(account, input.now);
     const remaining = activeWindows.reduce(
       (quota, { usedPercent }) => Math.min(quota, 100 - usedPercent),
       activeWindows.length === 0 ? Number.NEGATIVE_INFINITY : 100,
     );
     if (activeWindows.length > 0 && remaining <= 0) continue;
 
+    // Tier 0: accounts with a healthy 5h (session) window; Tier 1: weekly-only or near-exhausted 5h.
+    const tier = hasHealthySessionQuota(account, input.now) ? 0 : 1;
     const reset = earliestReset(account, input.now);
-    if (!best || reset < best.reset || (reset === best.reset && remaining > best.remaining)) {
-      best = { account, remaining, reset };
+    if (
+      !best ||
+      tier < best.tier ||
+      (tier === best.tier &&
+        (reset < best.reset || (reset === best.reset && remaining > best.remaining)))
+    ) {
+      best = { account, tier, remaining, reset };
     }
   }
 
   return best
     ? ({ action: "switch", account: best.account } as const)
     : ({ action: "exhausted", wakeAt: computePoolWakeAt(input) } as const);
+};
+
+export const selectProactiveSwitch = (
+  input: PoolSelectionInput & { readonly currentAccountKey: AccountPoolEntry["key"] },
+) => {
+  if (presentPin(input)) return { action: "keep" } as const;
+  const current = input.accounts.find(({ key }) => key === input.currentAccountKey);
+  if (!current) return { action: "keep" } as const;
+
+  // Case 1: Current 5h account is nearly exhausted (<= 5% left) -> proactively switch away
+  // to an account that is not itself near-exhausted on 5h (avoiding A <-> B oscillation).
+  if (isNearExhaustedSession(current, input.now)) {
+    const failed = new Set(input.failedAccountKeys);
+    failed.add(current.key);
+    for (const account of input.accounts) {
+      if (isNearExhaustedSession(account, input.now)) {
+        failed.add(account.key);
+      }
+    }
+    const next = selectAccount({ ...input, failedAccountKeys: failed });
+    if (next.action === "switch" && next.account.key !== current.key) {
+      return { action: "switch", reason: "near_exhausted", account: next.account } as const;
+    }
+    return { action: "keep" } as const;
+  }
+
+  // Case 2: Currently on a weekly-only (non-5h) account, and a 5h account has healthy quota -> fail back.
+  if (!hasHealthySessionQuota(current, input.now)) {
+    const next = selectAccount(input);
+    if (
+      next.action === "switch" &&
+      next.account.key !== current.key &&
+      hasHealthySessionQuota(next.account, input.now)
+    ) {
+      return { action: "switch", reason: "session_restored", account: next.account } as const;
+    }
+  }
+
+  return { action: "keep" } as const;
 };

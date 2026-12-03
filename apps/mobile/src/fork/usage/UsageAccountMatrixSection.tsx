@@ -630,8 +630,8 @@ function MatrixGroup({
   const nextSortMode = SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]!;
   return (
     <View className="gap-3">
-      <View className="flex-row items-center justify-between gap-3">
-        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+      <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <View className="min-w-0 flex-row items-center gap-2">
           <GroupHeading group={group} />
           <Pill
             label={gt("{count, plural, one {{count} account} other {{count} accounts}}", {

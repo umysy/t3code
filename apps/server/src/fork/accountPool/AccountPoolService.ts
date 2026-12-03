@@ -9,7 +9,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as Preferences from "./accountPoolPreferences.ts";
-import { computePoolWakeAt, selectAccount, type AccountPoolEntry } from "./accountPoolSelection.ts";
+import {
+  computePoolWakeAt,
+  selectAccount,
+  selectProactiveSwitch,
+  type AccountPoolEntry,
+} from "./accountPoolSelection.ts";
 import * as Cma from "./cmaPoolAdapter.ts";
 
 interface PoolInput {
@@ -80,6 +85,17 @@ export class AccountPoolService extends Context.Service<
   {
     // Instance targets are applied separately by each thread's continuation.
     readonly tryFailover: (input: TryFailoverInput) => Effect.Effect<FailoverResult, PoolError>;
+    readonly reconcileProactiveSwitch: (
+      input: PoolModelInput & { readonly currentAccountKey: AccountPoolEntry["key"] },
+    ) => Effect.Effect<
+      | { readonly action: "keep" }
+      | {
+          readonly action: "switched";
+          readonly reason: "near_exhausted" | "session_restored";
+          readonly account: AccountPoolEntry;
+        },
+      PoolError
+    >;
     readonly computePoolWakeAt: (
       input: PoolModelInput,
     ) => Effect.Effect<number | null, Preferences.AccountPoolPreferencesError>;
@@ -469,8 +485,35 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const reconcileProactiveSwitch = Effect.fn("AccountPoolService.reconcileProactiveSwitch")(
+    function* (input: PoolModelInput & { readonly currentAccountKey: AccountPoolEntry["key"] }) {
+      const pool = getPool(input.driverKind);
+      return yield* pool.lock.withPermit(
+        Effect.gen(function* () {
+          const selectionInput = yield* readSelectionInput(input);
+          const decision = selectProactiveSwitch({
+            ...selectionInput,
+            currentAccountKey: input.currentAccountKey,
+            failedAccountKeys: pool.cycle.failedByModel.get(input.modelSlug) ?? new Set(),
+          });
+          if (decision.action !== "switch") return { action: "keep" as const };
+          const { account, reason } = decision;
+          if (account.kind === "cma") {
+            yield* cma.switchAccount(account.accountRef);
+            pool.activeCmaAccountKey = account.key;
+            yield* PubSub.publish(changes, undefined);
+          } else {
+            yield* recordActiveInstance(pool, account);
+          }
+          return { action: "switched" as const, reason, account };
+        }),
+      );
+    },
+  );
+
   return AccountPoolService.of({
     tryFailover,
+    reconcileProactiveSwitch,
     computePoolWakeAt: getWakeAt,
     notifyQuotaRestored,
     poolAvailabilityChanges: Stream.fromPubSub(availability),

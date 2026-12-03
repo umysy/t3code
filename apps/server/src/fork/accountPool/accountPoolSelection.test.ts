@@ -1,7 +1,12 @@
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { computePoolWakeAt, selectAccount, type AccountPoolEntry } from "./accountPoolSelection.ts";
+import {
+  computePoolWakeAt,
+  selectAccount,
+  selectProactiveSwitch,
+  type AccountPoolEntry,
+} from "./accountPoolSelection.ts";
 
 const instance = (name: string, resetsAt: number, usedPercent = 25, modelSlugs = ["requested"]) =>
   ({
@@ -108,5 +113,87 @@ describe("account pool selection", () => {
         excludedAccountKeys: new Set(["instance:weekly"]),
       }),
     ).toBe(sooner);
+  });
+
+  it("prefers accounts with healthy 5h quota over weekly-only accounts and proactively switches / fails back", () => {
+    const now = 1_000;
+    const with5h: AccountPoolEntry = {
+      kind: "cma",
+      key: "cma:with-5h",
+      accountRef: "1",
+      windows: [
+        { kind: "session", usedPercent: 20, resetsAt: now + 5 * 3_600_000 },
+        { kind: "weekly", usedPercent: 40, resetsAt: now + 6 * 86_400_000 },
+      ],
+    };
+    const weeklyOnly: AccountPoolEntry = {
+      kind: "cma",
+      key: "cma:weekly-only",
+      accountRef: "2",
+      windows: [{ kind: "weekly", usedPercent: 0, resetsAt: now + 2 * 3_600_000 }],
+    };
+
+    // Even though weeklyOnly resets sooner and has 100% left, selectAccount prefers healthy 5h.
+    expect(selectAccount({ accounts: [weeklyOnly, with5h], modelSlug: "gpt", now })).toEqual({
+      action: "switch",
+      account: with5h,
+    });
+
+    // When 5h account is nearly exhausted (>= 95% used), proactively switch to weeklyOnly.
+    const nearlyExhausted5h: AccountPoolEntry = {
+      ...with5h,
+      windows: [
+        { kind: "session", usedPercent: 96, resetsAt: now + 3_600_000 },
+        { kind: "weekly", usedPercent: 40, resetsAt: now + 6 * 86_400_000 },
+      ],
+    };
+    expect(
+      selectProactiveSwitch({
+        accounts: [nearlyExhausted5h, weeklyOnly],
+        currentAccountKey: nearlyExhausted5h.key,
+        modelSlug: "gpt",
+        now,
+      }),
+    ).toEqual({ action: "switch", reason: "near_exhausted", account: weeklyOnly });
+
+    // Once 5h recovers, proactively fail back from weeklyOnly to the 5h account.
+    expect(
+      selectProactiveSwitch({
+        accounts: [with5h, weeklyOnly],
+        currentAccountKey: weeklyOnly.key,
+        modelSlug: "gpt",
+        now,
+      }),
+    ).toEqual({ action: "switch", reason: "session_restored", account: with5h });
+
+    // Respects manual pin (never proactively switches while pinned).
+    expect(
+      selectProactiveSwitch({
+        accounts: [with5h, weeklyOnly],
+        currentAccountKey: weeklyOnly.key,
+        pinnedAccountKey: weeklyOnly.key,
+        modelSlug: "gpt",
+        now,
+      }),
+    ).toEqual({ action: "keep" });
+
+    // Never oscillate between two near-exhausted 5h accounts.
+    const secondNearEmpty: AccountPoolEntry = {
+      kind: "cma",
+      key: "cma:second-near-empty",
+      accountRef: "3",
+      windows: [
+        { kind: "session", usedPercent: 96, resetsAt: now + 90_000 },
+        { kind: "weekly", usedPercent: 25, resetsAt: now + 86_400_000 },
+      ],
+    };
+    expect(
+      selectProactiveSwitch({
+        accounts: [nearlyExhausted5h, secondNearEmpty],
+        currentAccountKey: nearlyExhausted5h.key,
+        modelSlug: "gpt",
+        now,
+      }),
+    ).toEqual({ action: "keep" });
   });
 });

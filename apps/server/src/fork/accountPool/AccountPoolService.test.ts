@@ -360,4 +360,82 @@ it.layer(NodeServices.layer)("account pool service", (it) => {
       );
     }),
   );
+
+  it.effect(
+    "proactively switches away from near-exhausted 5h accounts and fails back when 5h recovers unless pinned",
+    () =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const commands: string[] = [];
+        yield* withPool(
+          ({ args }) =>
+            Effect.sync(() => {
+              commands.push(args.join(" "));
+              return success;
+            }),
+          Effect.gen(function* () {
+            const pool = yield* AccountPool.AccountPoolService;
+            const weeklyBackup = {
+              kind: "cma",
+              key: "cma:2",
+              accountRef: "2",
+              windows: [{ kind: "weekly", usedPercent: 30, resetsAt: now + 86_400_000 }],
+            } satisfies AccountPoolEntry;
+            const sessionNearEmpty = {
+              kind: "cma",
+              key: "cma:1",
+              accountRef: "1",
+              windows: [
+                { kind: "session", usedPercent: 96, resetsAt: now + 60_000 },
+                { kind: "weekly", usedPercent: 20, resetsAt: now + 86_400_000 },
+              ],
+            } satisfies AccountPoolEntry;
+            const sessionRestored = {
+              ...sessionNearEmpty,
+              windows: [
+                { kind: "session", usedPercent: 10, resetsAt: now + 18_000_000 },
+                { kind: "weekly", usedPercent: 20, resetsAt: now + 86_400_000 },
+              ],
+            } satisfies AccountPoolEntry;
+
+            // Near-exhausted 5h -> proactively switch to weekly backup.
+            expect(
+              yield* pool.reconcileProactiveSwitch({
+                driverKind: codex,
+                accounts: [sessionNearEmpty, weeklyBackup],
+                currentAccountKey: sessionNearEmpty.key,
+                modelSlug: "requested",
+              }),
+            ).toEqual({ action: "switched", account: weeklyBackup, reason: "near_exhausted" });
+
+            // Once 5h recovers -> proactively fail back to the 5h account.
+            expect(
+              yield* pool.reconcileProactiveSwitch({
+                driverKind: codex,
+                accounts: [sessionRestored, weeklyBackup],
+                currentAccountKey: weeklyBackup.key,
+                modelSlug: "requested",
+              }),
+            ).toEqual({
+              action: "switched",
+              account: sessionRestored,
+              reason: "session_restored",
+            });
+
+            // Manual pin disables proactive switching.
+            yield* pool.pinAccount({ driverKind: codex, account: weeklyBackup });
+            expect(
+              yield* pool.reconcileProactiveSwitch({
+                driverKind: codex,
+                accounts: [sessionRestored, weeklyBackup],
+                currentAccountKey: weeklyBackup.key,
+                modelSlug: "requested",
+              }),
+            ).toEqual({ action: "keep" });
+
+            expect(commands).toEqual(["switch 2", "unpin", "switch 1", "unpin", "switch 2"]);
+          }),
+        );
+      }),
+  );
 });

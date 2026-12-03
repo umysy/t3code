@@ -67,7 +67,8 @@ const quotaWindows = (limits: ServerProviderUsageLimits | undefined, model?: str
         (windowLimitsModel(window, model) &&
           (window.modelIds === undefined || window.modelIds.includes(model))),
     )
-    .map(({ usedPercent, resetsAt }) => ({
+    .map(({ kind, usedPercent, resetsAt }) => ({
+      kind,
       usedPercent,
       ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) }),
     }));
@@ -194,6 +195,28 @@ const make = Effect.gen(function* () {
         ),
         observesRestoration(
           sources.streamChanges.pipe(
+            Stream.tap((snapshots) =>
+              Effect.gen(function* () {
+                const cma = cmaEntries(snapshots);
+                const current = cma.find((entry) => entry.current);
+                if (!current || cma.length < 2) return;
+                const switched = yield* pool
+                  .reconcileProactiveSwitch({
+                    driverKind: codex,
+                    accounts: cma,
+                    currentAccountKey: current.key,
+                    modelSlug: "",
+                  })
+                  .pipe(Effect.orElseSucceed(() => ({ action: "keep" as const })));
+                if (switched.action === "switched") {
+                  yield* Effect.logInfo("orchestration-v2.account-pool.proactive-switch", {
+                    driverKind: codex,
+                    reason: switched.reason,
+                    accountKey: switched.account.key,
+                  });
+                }
+              }),
+            ),
             Stream.map((snapshots) =>
               cmaEntries(snapshots).map((entry) => ({ driverKind: codex, entry })),
             ),
