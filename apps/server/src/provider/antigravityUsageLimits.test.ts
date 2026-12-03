@@ -705,7 +705,10 @@ describe("Antigravity subscription limits", () => {
         missingToken: true,
         keyringSecret: keyringSecret("2026-10-09T12:00:30Z"),
       });
-      expect((yield* expired.probe).unavailable?.reason).toBe("probeFailed");
+      expect((yield* expired.probe).unavailable).toMatchObject({
+        reason: "probeFailed",
+        awaitingTurn: true,
+      });
       expect(expired.requests).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );

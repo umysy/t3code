@@ -1323,6 +1323,7 @@
   "3abbefc7732635ff": "Usage allowance for third-party models such as Claude, GPT, and Gemini.",
   "7d72af75b2812d60": "{provider} on {environment}",
   "bb34eaf6ddc55a72": "This account has no subscription limits.",
+  "f93977f8ac7b9a53": "Limits update after the next turn.",
   "42a2622893a6bced": "Could not read limits.",
   "4897e228d3185c96": "No limits reported.",
   "e27d2cb964df5dd5": "{source}: No accounts reported.",

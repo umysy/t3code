@@ -180,6 +180,11 @@ export function isAccountInErrorState(account: LimitAccount): boolean {
   return account.limits.windows.length === 0 && Boolean(account.sourceError);
 }
 
+/** No limits yet, but expected: the provider's next turn renews what the read needs. */
+export function isAccountAwaitingTurn(account: LimitAccount): boolean {
+  return account.limits.unavailable?.awaitingTurn === true;
+}
+
 export function accountErrorMessage(account: LimitAccount): string | undefined {
   if (account.limits.unavailable?.message) return account.limits.unavailable.message;
   if (account.sourceError) return account.sourceError;

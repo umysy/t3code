@@ -412,8 +412,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "probeFailed",
-          message:
-            "Antigravity's saved sign-in has expired. Start an Antigravity turn to renew it, then refresh limits.",
+          message: "Antigravity limits update after your next Antigravity turn.",
+          awaitingTurn: true,
         });
       }
       accessToken = token.access_token;

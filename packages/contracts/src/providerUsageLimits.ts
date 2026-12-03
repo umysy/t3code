@@ -61,6 +61,8 @@ export const ServerProviderUsageLimits = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["unsupported", "probeFailed"]),
       message: Schema.optional(TrimmedNonEmptyString),
+      /** Not a fault: the provider's next turn renews the credential the read needs. */
+      awaitingTurn: Schema.optional(Schema.Boolean),
     }),
   ),
 });

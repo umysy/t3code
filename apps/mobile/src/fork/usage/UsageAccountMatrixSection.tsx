@@ -15,6 +15,7 @@ import {
   getExpiryWarning,
   getQuotaSeverity,
   groupAccountsByProvider,
+  isAccountAwaitingTurn,
   isAccountInErrorState,
   type ProviderAccountGroup,
   type QuotaSeverity,
@@ -214,6 +215,13 @@ function ErrorNotice({
   readonly refreshing: boolean;
 }) {
   const gt = useGT();
+  if (isAccountAwaitingTurn(account)) {
+    return (
+      <Text className="px-3 py-2 text-xs text-foreground-tertiary">
+        {gt("Limits update after the next turn.")}
+      </Text>
+    );
+  }
   return (
     <View
       accessibilityRole="alert"
@@ -564,8 +572,17 @@ function MatrixRow({
                 </View>
               </View>
               {errored ? (
-                <Text className="max-w-[45%] text-xs text-warning-foreground" numberOfLines={2}>
-                  {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+                <Text
+                  className={
+                    isAccountAwaitingTurn(account)
+                      ? "max-w-[45%] text-xs text-foreground-tertiary"
+                      : "max-w-[45%] text-xs text-warning-foreground"
+                  }
+                  numberOfLines={2}
+                >
+                  {isAccountAwaitingTurn(account)
+                    ? gt("Limits update after the next turn.")
+                    : (accountErrorMessage(account) ?? gt("Quota data is unavailable."))}
                 </Text>
               ) : (
                 <>

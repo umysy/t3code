@@ -1323,6 +1323,7 @@
   "3abbefc7732635ff": "Claude、GPT 和 Gemini 等第三方模型的用量额度。",
   "7d72af75b2812d60": "{environment} 上的 {provider}",
   "bb34eaf6ddc55a72": "此账户没有订阅限制。",
+  "f93977f8ac7b9a53": "额度会在下一次对话后更新。",
   "42a2622893a6bced": "无法读取限额。",
   "4897e228d3185c96": "没有报告限额。",
   "e27d2cb964df5dd5": "{source}：未报告任何账户。",

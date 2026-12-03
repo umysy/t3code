@@ -1323,6 +1323,7 @@
   "3abbefc7732635ff": "Asignación de uso para modelos de terceros como Claude, GPT y Gemini.",
   "7d72af75b2812d60": "{provider} en {environment}",
   "bb34eaf6ddc55a72": "Esta cuenta no tiene límites de suscripción.",
+  "f93977f8ac7b9a53": "Los límites se actualizan después del próximo turno.",
   "42a2622893a6bced": "No se pudieron leer los límites.",
   "4897e228d3185c96": "No se informaron límites.",
   "e27d2cb964df5dd5": "{source}: no se informaron cuentas.",

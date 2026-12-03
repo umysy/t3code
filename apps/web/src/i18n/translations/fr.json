@@ -1323,6 +1323,7 @@
   "3abbefc7732635ff": "Quota d’utilisation des modèles tiers comme Claude, GPT et Gemini.",
   "7d72af75b2812d60": "{provider} sur {environment}",
   "bb34eaf6ddc55a72": "Ce compte n’a pas de limites d’abonnement.",
+  "f93977f8ac7b9a53": "Les limites se mettent à jour après le prochain tour.",
   "42a2622893a6bced": "Impossible de lire les limites.",
   "4897e228d3185c96": "Aucune limite signalée.",
   "e27d2cb964df5dd5": "{source} : aucun compte signalé.",

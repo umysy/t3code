@@ -1323,6 +1323,7 @@
   "3abbefc7732635ff": "Nutzungskontingent für Modelle von Drittanbietern wie Claude, GPT und Gemini.",
   "7d72af75b2812d60": "{provider} auf {environment}",
   "bb34eaf6ddc55a72": "Dieses Konto hat keine Abonnementlimits.",
+  "f93977f8ac7b9a53": "Limits werden nach dem nächsten Turn aktualisiert.",
   "42a2622893a6bced": "Limits konnten nicht gelesen werden.",
   "4897e228d3185c96": "Keine Limits gemeldet.",
   "e27d2cb964df5dd5": "{source}: Keine Konten gemeldet.",

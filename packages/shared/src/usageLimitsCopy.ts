@@ -73,6 +73,9 @@ export function limitsNotice(
   if (limits.unavailable?.reason === "unsupported") {
     return limits.unavailable.message ?? resolve(msg("This account has no subscription limits."));
   }
+  if (limits.unavailable?.awaitingTurn) {
+    return resolve(msg("Limits update after the next turn."));
+  }
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? resolve(msg("Could not read limits."));
   }
@@ -100,6 +103,8 @@ export function collectLimitNotices(
       ) {
         continue;
       }
+      // Waiting for the next turn is expected, not a warning; the provider's own row says so.
+      if (limits?.unavailable?.awaitingTurn) continue;
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);

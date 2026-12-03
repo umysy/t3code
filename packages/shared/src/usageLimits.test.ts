@@ -1960,7 +1960,18 @@ describe("external usage settings", () => {
         unavailable: { reason: "probeFailed" },
       },
     });
-    const host = { entry: { target: { label: "Host" } }, serverConfig: { providers: [failing] } };
+    const awaitingTurn = provider({
+      instanceId: ProviderInstanceId.make("antigravity"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [],
+        unavailable: { reason: "probeFailed", message: "Sign-in expired.", awaitingTurn: true },
+      },
+    });
+    const host = {
+      entry: { target: { label: "Host" } },
+      serverConfig: { providers: [failing, awaitingTurn] },
+    };
     const presentations = new Map([
       [EnvironmentId.make("a"), host],
       [EnvironmentId.make("b"), host],
