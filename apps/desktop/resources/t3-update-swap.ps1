@@ -15,36 +15,72 @@ function Write-SwapLog {
 
 Write-SwapLog ('begin swap inst=' + $inst)
 
-$self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID) -ErrorAction SilentlyContinue
-$skip = @($PID)
-if ($self) { $skip += [int]$self.ParentProcessId }
-
 $prefix = $inst + '\'
-for ($i = 0; $i -lt 15; $i++) {
-  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.ExecutablePath -and
-    $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
-    ($skip -notcontains [int]$_.ProcessId)
-  })
-  if ($procs.Count -eq 0) { break }
-  foreach ($p in $procs) {
-    Write-SwapLog ('stop pid=' + $p.ProcessId + ' exe=' + $p.ExecutablePath)
-    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-  }
-  Start-Sleep -Milliseconds 400
-}
+$skip = [Collections.Generic.HashSet[int]]::new()
+$self = $null
 
+function Find-InstallProcesses {
+  param([switch]$IncludeProtected)
+  $snapshot = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath,CommandLine -ErrorAction Stop)
+  $byId = @{}
+  foreach ($p in $snapshot) { $byId[[int]$p.ProcessId] = $p }
+  $current = $byId[$PID]
+  if (-not $current) { throw 'Updater missing from process snapshot' }
+  $script:self = $current
+  while ($current) {
+    [void]$skip.Add([int]$current.ProcessId)
+    $parent = $byId[[int]$current.ParentProcessId]
+    if (-not $parent -or $parent.ProcessId -eq $current.ProcessId -or $parent.CreationDate -gt $current.CreationDate) { break }
+    $current = $parent
+  }
+
+  $roots = @{}
+  foreach ($p in $snapshot) {
+    if (-not $IncludeProtected -and $skip.Contains([int]$p.ProcessId)) { continue }
+    if (($p.ExecutablePath -and $p.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
+        ($p.CommandLine -and $p.CommandLine.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+      $roots[[int]$p.ProcessId] = $p
+    }
+  }
+  foreach ($p in $snapshot) {
+    if (-not $IncludeProtected -and $skip.Contains([int]$p.ProcessId)) { continue }
+    $parent = $roots[[int]$p.ParentProcessId]
+    if ($roots.ContainsKey([int]$p.ProcessId) -or ($parent -and $parent.CreationDate -le $p.CreationDate)) { $p }
+  }
+}
 $rollback = $inst + '.t3-rollback-' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 $moved = $false
 $lastErr = ''
-for ($j = 0; $j -lt 10; $j++) {
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$delay = 200
+while ($true) {
+  try {
+    foreach ($p in Find-InstallProcesses) {
+      $live = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+      if (-not $live) { continue }
+      try {
+        # Pin the process handle and check CIM's microsecond timestamp before terminating it.
+        $null = $live.Handle
+        if ([Math]::Abs(($live.StartTime - $p.CreationDate).Ticks) -ge 10) { continue }
+        $live.Kill()
+        Write-SwapLog ('stop pid=' + $p.ProcessId + ' exe=' + $p.ExecutablePath)
+      } catch {
+        Write-SwapLog ('stop_failed pid=' + $p.ProcessId + ' err=' + $_.Exception.Message)
+      } finally { $live.Dispose() }
+    }
+  } catch {
+    Write-SwapLog ('process_query_error err=' + $_.Exception.Message)
+    exit 2
+  }
   try {
     [System.IO.Directory]::Move($inst, $rollback)
     $moved = $true
     break
   } catch {
     $lastErr = $_.Exception.Message
-    Start-Sleep -Milliseconds 500
+    if ($timer.Elapsed.TotalSeconds -ge 15) { break }
+    Start-Sleep -Milliseconds $delay
+    $delay = [Math]::Min(1500, $delay * 2)
   }
 }
 
@@ -149,6 +185,13 @@ public static class T3RestartManager {
       $candidates = @()
       if ($exe) { $candidates += (Join-Path $inst $exe) }
       $candidates += (Join-Path $inst 'resources\app.asar')
+      $candidates += (Join-Path $inst 'resources\server.asar')
+      $candidates += (Join-Path $inst 'resources\resource-monitor\t3-resource-monitor.exe')
+      $candidates += @(Get-ChildItem -LiteralPath $inst -File | Where-Object { $_.Extension -in '.dll','.node' } | Select-Object -First 64 -ExpandProperty FullName)
+      foreach ($unpacked in Get-ChildItem -LiteralPath (Join-Path $inst 'resources') -Directory -Filter '*.asar.unpacked') {
+        if ($candidates.Count -ge 128) { break }
+        $candidates += @(Get-ChildItem -LiteralPath $unpacked.FullName -File -Recurse | Where-Object { $_.Extension -in '.dll','.node' } | Select-Object -First (128 - $candidates.Count) -ExpandProperty FullName)
+      }
       $targets = [string[]]@($candidates | Where-Object { Test-Path -LiteralPath $_ })
       if ($targets.Length -gt 0 -and [T3RestartManager]::RmRegisterResources($handle, [uint32]$targets.Length, $targets, 0, $null, 0, $null) -eq 0) {
         $needed = [uint32]0
@@ -172,6 +215,12 @@ public static class T3RestartManager {
 } catch {
   Write-SwapLog ('rm_query_error err=' + $_.Exception.Message)
 }
+
+try {
+  foreach ($p in Find-InstallProcesses -IncludeProtected) {
+    Write-SwapLog ('still_running pid=' + $p.ProcessId + ' exe=' + $p.ExecutablePath)
+  }
+} catch { Write-SwapLog ('process_query_error err=' + $_.Exception.Message) }
 
 Write-SwapLog ('move_failed err=' + $lastErr)
 exit 2

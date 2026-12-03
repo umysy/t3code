@@ -247,7 +247,7 @@ describe("windowsUpdaterResilience", () => {
   );
 
   it.runIf(HostProcess.Platform.defaultValue() === "win32")(
-    "parses and executes t3-update-swap.ps1 cleanly on an unlocked Windows install directory",
+    "stops an external process referencing server.asar and preserves the installer ancestors",
     () => {
       const scriptPath = NodePath.resolve(
         import.meta.dirname,
@@ -256,6 +256,15 @@ describe("windowsUpdaterResilience", () => {
       const tmpRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-swap-test-"));
       const instDir = NodePath.join(tmpRoot, "t3code");
       const logDir = NodePath.join(tmpRoot, "logs");
+      const archive = NodePath.join(instDir, "resources", "server.asar");
+      const helper = NodeChildProcess.spawn(
+        process.execPath,
+        ["-e", "setInterval(() => {}, 60000)", archive],
+        {
+          windowsHide: true,
+          stdio: "ignore",
+        },
+      );
       try {
         NodeFS.mkdirSync(NodePath.join(instDir, "resources"), { recursive: true });
         NodeFS.writeFileSync(NodePath.join(instDir, "T3 Code Fork.exe"), "stub", "utf8");
@@ -263,11 +272,22 @@ describe("windowsUpdaterResilience", () => {
 
         const result = NodeChildProcess.spawnSync(
           "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "& powershell.exe -NoProfile -NonInteractive -EncodedCommand $env:T3_TEST_LAUNCHER; exit $LASTEXITCODE # " +
+              archive,
+          ],
           {
             encoding: "utf8",
             env: {
               ...process.env,
+              T3_TEST_LAUNCHER: Buffer.from(
+                "& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $env:T3_TEST_SCRIPT; exit $LASTEXITCODE",
+                "utf16le",
+              ).toString("base64"),
+              T3_TEST_SCRIPT: scriptPath,
               T3CODE_INSTALL_DIR: instDir,
               T3CODE_APP_EXE: "T3 Code Fork.exe",
               T3CODE_LOG_DIR: logDir,
@@ -280,7 +300,9 @@ describe("windowsUpdaterResilience", () => {
         expect(rollbackDir.startsWith(`${instDir}.t3-rollback-`)).toBe(true);
         expect(NodeFS.existsSync(instDir)).toBe(false);
         expect(NodeFS.existsSync(NodePath.join(rollbackDir, "T3 Code Fork.exe"))).toBe(true);
-        expect(NodeFS.existsSync(NodePath.join(logDir, "nsis-install.log"))).toBe(true);
+        expect(NodeFS.readFileSync(NodePath.join(logDir, "nsis-install.log"), "utf8")).toContain(
+          `stop pid=${helper.pid} exe=`,
+        );
 
         // Also validate that the embedded rollback guard script parses cleanly in PowerShell 5.1.
         const swapSource = NodeFS.readFileSync(scriptPath, "utf8");
@@ -301,6 +323,7 @@ describe("windowsUpdaterResilience", () => {
         );
         expect(parseCheck.status).toBe(0);
       } finally {
+        helper.kill();
         NodeFS.rmSync(tmpRoot, { recursive: true, force: true });
       }
     },
