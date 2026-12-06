@@ -35,11 +35,6 @@ const runServerCommand = Effect.fnUntraced(function* (
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
-  // fork: refuse a dev or test server on the live state directory before any layer opens it.
-  const { resolveSafeEnvironmentRole } = yield* Effect.promise(
-    () => import("../environment/ServerEnvironment.ts"),
-  );
-  yield* resolveSafeEnvironmentRole(config);
   const run = Effect.raceFirst(
     runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
     awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),

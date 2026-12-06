@@ -915,7 +915,7 @@ export function selectComposerFiveHourQuota(
           account.environments.some((env) => env.environmentId === activeEnvironmentId) ||
           account.origins?.some((origin) => origin.environmentId === activeEnvironmentId) ||
           account.redeem?.environmentId === activeEnvironmentId ||
-          (account.sourceKind !== "cma" && account.environments.length === 0),
+          (account.environments.length === 0 && !account.origins?.length),
       )
     : matchingDriver;
   const candidates = deduplicateUsageAccounts(envScoped);

@@ -371,6 +371,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   }
   const serverTracePath = env.traceFile ?? derivedPaths.serverTracePath;
   if (options?.prepareDirectories !== false) {
+    // fork: refuse a dev or test server on the live state directory before creating anything in it.
+    const { resolveSafeEnvironmentRole } = yield* Effect.promise(
+      () => import("../environment/ServerEnvironment.ts"),
+    );
+    yield* resolveSafeEnvironmentRole({ stateDir: derivedPaths.stateDir, devUrl });
     yield* fs.makeDirectory(cwd, { recursive: true });
     yield* ServerConfig.ensureServerDirectories(derivedPaths);
     yield* fs.makeDirectory(path.dirname(serverTracePath), { recursive: true });

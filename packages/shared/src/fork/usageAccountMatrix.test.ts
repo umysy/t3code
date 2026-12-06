@@ -441,7 +441,32 @@ describe("usageAccountMatrix", () => {
       },
     });
 
-    const selected = selectComposerFiveHourQuota([accountB, disabled, accountA], CODEX, envA, NOW);
+    // A non-CMA hub on machine B is still machine B's, though it lists no environments.
+    const proxyB = makeAccount({
+      key: "proxy-b",
+      current: false,
+      sourceKind: "cliproxy",
+      environments: [],
+      origins: [
+        {
+          environmentId: envB,
+          environmentLabel: "Machine B",
+          sourceKind: "hub",
+          sourceAccountId: "proxy-b",
+        },
+      ],
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 0 }],
+      },
+    });
+
+    const selected = selectComposerFiveHourQuota(
+      [accountB, proxyB, disabled, accountA],
+      CODEX,
+      envA,
+      NOW,
+    );
     expect(selected).toMatchObject({ accountKey: "machine-a", remainingPercent: 20 });
     expect(selected?.idlestAccount).toBeUndefined();
   });
