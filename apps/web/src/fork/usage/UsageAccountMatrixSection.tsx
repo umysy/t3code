@@ -30,7 +30,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, TicketIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -126,7 +126,7 @@ function AccountAvatar({ account }: { readonly account: LimitAccount }) {
   return (
     <span
       role="img"
-      aria-label={gt("Account {initials}", { initials: accountInitials(account.email) })}
+      aria-label={gt`Account ${{ initials: accountInitials(account.email) }}`}
       className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold"
       style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
     >
@@ -151,7 +151,7 @@ function AccountName({
     return (
       <button
         type="button"
-        aria-label={gt("Toggle account email visibility")}
+        aria-label={gt`Toggle account email visibility`}
         aria-pressed={revealed}
         onClick={onToggleReveal}
         className={cn(
@@ -204,18 +204,14 @@ function ExpiryPill({ account, now }: { readonly account: LimitAccount; readonly
   const renews = !account.subscription?.expiresAt;
   if (warning.isExpired && renews) return null;
   const label = warning.isExpired
-    ? gt("Expired")
+    ? gt`Expired`
     : renews
       ? count === 0
-        ? gt("Renews today")
-        : gt("{count, plural, one {Renews in {count} day} other {Renews in {count} days}}", {
-            count,
-          })
+        ? gt`Renews today`
+        : gt`${plural({ count: count }, { one: part`Renews in ${{ count }} day`, other: part`Renews in ${{ count }} days` })}`
       : count === 0
-        ? gt("Expires today")
-        : gt("{count, plural, one {Expires in {count} day} other {Expires in {count} days}}", {
-            count,
-          });
+        ? gt`Expires today`
+        : gt`${plural({ count: count }, { one: part`Expires in ${{ count }} day`, other: part`Expires in ${{ count }} days` })}`;
   return (
     <Badge size="sm" variant={warning.isExpired ? "error" : renews ? "info" : "warning"}>
       {label}
@@ -278,15 +274,15 @@ function PaceLine({
   const resetsIn = formatResetsIn(window, now, m);
   const paceLabel =
     pace === "ahead"
-      ? gt("Ahead of pace")
+      ? gt`Ahead of pace`
       : pace === "under"
-        ? gt("Under pace")
+        ? gt`Under pace`
         : pace === "on"
-          ? gt("On pace")
+          ? gt`On pace`
           : null;
   const parts = [
     paceLabel,
-    timeLeft === null ? null : gt("even pace {timeLeft}% left by now", { timeLeft }),
+    timeLeft === null ? null : gt`even pace ${{ timeLeft }}% left by now`,
     resetsIn,
   ].filter((part): part is string => Boolean(part));
   if (parts.length === 0) return null;
@@ -311,7 +307,7 @@ function ErrorNotice({
   if (isAccountAwaitingTurn(account)) {
     return (
       <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-        {gt("Limits update after the next turn.")}
+        {gt`Limits update after the next turn.`}
       </p>
     );
   }
@@ -323,12 +319,12 @@ function ErrorNotice({
       <span className="flex min-w-0 items-center gap-1.5">
         <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
         <span className="min-w-0 break-words">
-          {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+          {accountErrorMessage(account) ?? gt`Quota data is unavailable.`}
         </span>
       </span>
       {onRetry ? (
         <Button size="xs" variant="outline" disabled={refreshing} onClick={onRetry}>
-          {refreshing ? gt("Retrying…") : gt("Retry")}
+          {refreshing ? gt`Retrying…` : gt`Retry`}
         </Button>
       ) : null}
     </div>
@@ -418,12 +414,12 @@ function AccountAuditCard({
   const renewsAt = formatCmaDate(subscription?.renewsAt, timestampFormat);
   const billingPeriod = formatCmaBillingPeriod(subscription?.billingPeriod);
   const subscriptionParts = [
-    subscription?.active === false ? gt("Inactive") : null,
-    expiresAt ? gt("Expires {date}", { date: expiresAt }) : null,
+    subscription?.active === false ? gt`Inactive` : null,
+    expiresAt ? gt`Expires ${{ date: expiresAt }}` : null,
     renewsAt
       ? subscription?.willRenew === false
-        ? gt("Ends {date}", { date: renewsAt })
-        : gt("Renews {date}", { date: renewsAt })
+        ? gt`Ends ${{ date: renewsAt }}`
+        : gt`Renews ${{ date: renewsAt }}`
       : null,
     billingPeriod ?? null,
   ].filter((part): part is string => Boolean(part));
@@ -450,7 +446,7 @@ function AccountAuditCard({
         {!embedded ? <AccountPoolBadges rows={poolRows} current={account.current} /> : null}
         {account.enabled === false ? (
           <Badge size="sm" variant="secondary">
-            {gt("Disabled")}
+            {gt`Disabled`}
           </Badge>
         ) : null}
         <ExpiryPill account={account} now={now} />
@@ -460,7 +456,7 @@ function AccountAuditCard({
         <ErrorNotice account={account} onRetry={onRetry} refreshing={refreshing} />
       ) : account.sourceError ? (
         <p role="status" className="text-xs text-warning-foreground">
-          {gt("Showing the last known quota data: {error}", { error: account.sourceError })}
+          {gt`Showing the last known quota data: ${{ error: account.sourceError }}`}
         </p>
       ) : null}
 
@@ -478,7 +474,7 @@ function AccountAuditCard({
                       severityTextClass(getQuotaSeverity(remaining)),
                     )}
                   >
-                    {gt("{remaining}% left", { remaining })}
+                    {gt`${{ remaining }}% left`}
                   </span>
                 </div>
                 <RemainingBar remaining={remaining} color={color} size="wide" />
@@ -488,7 +484,7 @@ function AccountAuditCard({
           })}
         </div>
       ) : errored ? null : (
-        <p className="text-xs text-muted-foreground">{gt("No quota windows")}</p>
+        <p className="text-xs text-muted-foreground">{gt`No quota windows`}</p>
       )}
 
       {account.redeem && account.limits.resetCredits ? (
@@ -507,10 +503,10 @@ function AccountAuditCard({
 
       <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-2xs text-muted-foreground">
         {subscriptionParts.length > 0 ? <span>{subscriptionParts.join(" · ")}</span> : null}
-        {source ? <span>{gt("Via {source}", { source })}</span> : null}
+        {source ? <span>{gt`Via ${{ source }}`}</span> : null}
         {account.limits.checkedAt ? (
           <span>
-            {gt("Updated {time}", {
+            {gt`Updated ${{
               time: formatUpcomingTimestamp(
                 account.limits.checkedAt,
                 timestampFormat,
@@ -518,7 +514,7 @@ function AccountAuditCard({
                 undefined,
                 m,
               ),
-            })}
+            }}`}
           </span>
         ) : null}
       </footer>
@@ -695,13 +691,13 @@ function MatrixRow({
             </span>
             {errored && isAccountAwaitingTurn(account) ? (
               <span className="col-span-2 truncate text-2xs text-muted-foreground sm:col-span-3">
-                {gt("Limits update after the next turn.")}
+                {gt`Limits update after the next turn.`}
               </span>
             ) : errored ? (
               <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
                 <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">
-                  {accountErrorMessage(account) ?? gt("Quota data is unavailable.")}
+                  {accountErrorMessage(account) ?? gt`Quota data is unavailable.`}
                 </span>
               </span>
             ) : (
@@ -725,7 +721,7 @@ function MatrixRow({
       </button>
       {errored && onRetry ? (
         <Button size="xs" variant="outline" disabled={refreshing} onClick={onRetry}>
-          {refreshing ? gt("Retrying…") : gt("Retry")}
+          {refreshing ? gt`Retrying…` : gt`Retry`}
         </Button>
       ) : null}
     </div>
@@ -741,10 +737,10 @@ function SortSelect({
 }) {
   const gt = useGT();
   const labels: Record<AccountSortMode, string> = {
-    idlest: gt("Most available"),
-    soonestReset: gt("Soonest reset"),
-    soonestExpiry: gt("Soonest expiry"),
-    fixed: gt("Fixed order"),
+    idlest: gt`Most available`,
+    soonestReset: gt`Soonest reset`,
+    soonestExpiry: gt`Soonest expiry`,
+    fixed: gt`Fixed order`,
   };
   return (
     <Select
@@ -753,7 +749,7 @@ function SortSelect({
         if (isSortMode(next)) onChange(next);
       }}
     >
-      <SelectTrigger aria-label={gt("Sort accounts")} size="xs" className="w-36 min-w-0">
+      <SelectTrigger aria-label={gt`Sort accounts`} size="xs" className="w-36 min-w-0">
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
@@ -778,15 +774,15 @@ function IdlestSummary({
 }) {
   const gt = useGT();
   if (winners.length === 0) return null;
-  const label7d = gt("7d", { $context: "seven-day usage window, column header" });
+  const label7d = gt`7d`;
   return (
     <>
       {winners.map((winner) => (
         <Badge key={winner.poolId} size="sm" variant="success" className="max-w-full">
           <span>
             {winner.poolLabel
-              ? `${gt("Most available:")} ${winner.poolLabel} ·`
-              : gt("Most available:")}
+              ? `${gt`Most available:`} ${winner.poolLabel} ·`
+              : gt`Most available:`}
           </span>
           <AccountName
             account={winner.account}
@@ -796,14 +792,14 @@ function IdlestSummary({
           />
           {winner.fiveHourRemaining !== null ? (
             <span className="tabular-nums">
-              {gt("(5h {remaining}%)", { remaining: winner.fiveHourRemaining })}
+              {gt`(5h ${{ remaining: winner.fiveHourRemaining }}%)`}
               {winner.sevenDayRemaining !== null
                 ? ` · ${label7d} ${winner.sevenDayRemaining}%`
                 : ""}
             </span>
           ) : winner.sevenDayRemaining !== null ? (
             <span className="tabular-nums">
-              {gt("(7d {remaining}%)", { remaining: winner.sevenDayRemaining })}
+              {gt`(7d ${{ remaining: winner.sevenDayRemaining }}%)`}
             </span>
           ) : null}
         </Badge>
@@ -881,10 +877,10 @@ function MatrixGroup({
         "me-1",
       )}
     >
-      <span>{gt("Account")}</span>
-      <span>{gt("5h", { $context: "five-hour usage window, column header" })}</span>
-      <span>{gt("7d", { $context: "seven-day usage window, column header" })}</span>
-      <span className="hidden sm:block">{gt("Next reset")}</span>
+      <span>{gt`Account`}</span>
+      <span>{gt`5h`}</span>
+      <span>{gt`7d`}</span>
+      <span className="hidden sm:block">{gt`Next reset`}</span>
       <span />
     </div>
   );
@@ -894,9 +890,7 @@ function MatrixGroup({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <GroupHeading group={group} />
           <Badge size="sm" variant="secondary">
-            {gt("{count, plural, one {{count} account} other {{count} accounts}}", {
-              count: group.accounts.length,
-            })}
+            {gt`${plural({ count: group.accounts.length }, { one: part`${{ count: group.accounts.length }} account`, other: part`${{ count: group.accounts.length }} accounts` })}`}
           </Badge>
           {group.poolWinners.length > 0 ? (
             <IdlestSummary
@@ -911,7 +905,7 @@ function MatrixGroup({
             <Button
               size="icon-xs"
               variant="outline"
-              aria-label={gt("Toggle account email visibility")}
+              aria-label={gt`Toggle account email visibility`}
               aria-pressed={emailsRevealed}
               onClick={onToggleEmailsRevealed}
             >
@@ -1071,7 +1065,7 @@ export function UsageAccountMatrixSection({
     <div className="flex flex-col gap-8">
       {showCmaHint ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {gt("CMA can read account data at most once every 5 minutes")}
+          {gt`CMA can read account data at most once every 5 minutes`}
         </p>
       ) : null}
       {groups.map((group) =>

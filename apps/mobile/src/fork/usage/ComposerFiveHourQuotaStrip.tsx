@@ -79,9 +79,7 @@ export function ComposerFiveHourQuotaStrip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("5-hour quota: {remaining}% left. Open usage limits", {
-        remaining: quota.remainingPercent,
-      })}
+      accessibilityLabel={gt`5-hour quota: ${{ remaining: quota.remainingPercent }}% left. Open usage limits`}
       onPress={() => {
         Keyboard.dismiss();
         openSettings(navigation, "SettingsUsage");
@@ -93,14 +91,8 @@ export function ComposerFiveHourQuotaStrip({
         <Text numberOfLines={1} className={`text-xs font-t3-medium tabular-nums ${tone.text}`}>
           {quota.windowKind === "session"
             ? resetDuration
-              ? gt("5h {remaining}% · resets {duration}", {
-                  remaining: quota.remainingPercent,
-                  duration: resetDuration,
-                })
-              : gt("5h {remaining}%", {
-                  remaining: quota.remainingPercent,
-                  $context: "five-hour usage window remaining, mobile composer strip",
-                })
+              ? gt`5h ${{ remaining: quota.remainingPercent }}% · resets ${{ duration: resetDuration }}`
+              : gt`5h ${{ remaining: quota.remainingPercent }}%`
             : resetDuration
               ? `${quota.windowLabel} ${quota.remainingPercent}% · ${resetDuration}`
               : `${quota.windowLabel} ${quota.remainingPercent}%`}
@@ -109,7 +101,7 @@ export function ComposerFiveHourQuotaStrip({
       <View className="shrink-0 flex-row items-center gap-1">
         {idlest ? (
           <Text numberOfLines={1} className="text-xs text-foreground-muted tabular-nums">
-            {gt("Best {remaining}%", { remaining: idlest.remainingPercent })}
+            {gt`Best ${{ remaining: idlest.remainingPercent }}%`}
           </Text>
         ) : null}
         <SymbolView

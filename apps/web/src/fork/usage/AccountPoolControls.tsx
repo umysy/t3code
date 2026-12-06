@@ -46,22 +46,22 @@ export function AccountPoolBadges({
     <>
       {badges.current || badges.active ? (
         <Badge size="sm" variant="success">
-          {badges.current ? gt("Current") : gt("Active")}
+          {badges.current ? gt`Current` : gt`Active`}
         </Badge>
       ) : null}
       {badges.pinned ? (
         <Badge size="sm" variant="info">
-          {gt("Pinned")}
+          {gt`Pinned`}
         </Badge>
       ) : null}
       {badges.excluded ? (
         <Badge size="sm" variant="secondary">
-          {gt("Excluded")}
+          {gt`Excluded`}
         </Badge>
       ) : null}
       {badges.rateLimited ? (
         <Badge size="sm" variant="warning">
-          {gt("Rate-limited")}
+          {gt`Rate-limited`}
         </Badge>
       ) : null}
     </>
@@ -121,10 +121,7 @@ export function AccountPoolActions({
             {pools.size > 1 || rows.length > 1 ? (
               <span className="text-xs text-muted-foreground">
                 {rows.some((other) => other !== row && other.environmentId === row.environmentId)
-                  ? gt("{environment} · {provider}", {
-                      environment: row.environmentLabel,
-                      provider: row.providerLabel,
-                    })
+                  ? gt`${{ environment: row.environmentLabel }} · ${{ provider: row.providerLabel }}`
                   : row.environmentLabel}
               </span>
             ) : null}
@@ -139,10 +136,10 @@ export function AccountPoolActions({
                 }
               >
                 {pending === "pin" || pending === "unpin"
-                  ? gt("Updating…")
+                  ? gt`Updating…`
                   : row.pinned
-                    ? gt("Unpin")
-                    : gt("Pin")}
+                    ? gt`Unpin`
+                    : gt`Pin`}
               </PoolButton>
             ) : null}
             {pool.canExclude ? (
@@ -157,10 +154,10 @@ export function AccountPoolActions({
                 }
               >
                 {pending === "exclude"
-                  ? gt("Updating…")
+                  ? gt`Updating…`
                   : row.excluded
-                    ? gt("Include in auto-rotation")
-                    : gt("Exclude from auto-rotation")}
+                    ? gt`Include in auto-rotation`
+                    : gt`Exclude from auto-rotation`}
               </PoolButton>
             ) : null}
           </div>
@@ -191,15 +188,15 @@ export function AccountPoolToolbar({
             ) : null}
             {pool.hasCma ? (
               <>
-                <span className="text-xs text-muted-foreground">{gt("Rotation proxy")}</span>
+                <span className="text-xs text-muted-foreground">{gt`Rotation proxy`}</span>
                 <Badge size="sm" variant="secondary">
                   {rotation === true
-                    ? gt("On")
+                    ? gt`On`
                     : rotation === false
-                      ? gt("Off")
+                      ? gt`Off`
                       : pool.loading
-                        ? gt("Loading…")
-                        : gt("Unavailable")}
+                        ? gt`Loading…`
+                        : gt`Unavailable`}
                 </Badge>
                 {typeof rotation === "boolean" && pool.canSetRotation ? (
                   <PoolButton
@@ -212,10 +209,10 @@ export function AccountPoolToolbar({
                     }
                   >
                     {pool.pending?.kind === "rotation"
-                      ? gt("Updating…")
+                      ? gt`Updating…`
                       : rotation
-                        ? gt("Turn off")
-                        : gt("Turn on")}
+                        ? gt`Turn off`
+                        : gt`Turn on`}
                   </PoolButton>
                 ) : null}
               </>
@@ -223,18 +220,18 @@ export function AccountPoolToolbar({
             {pool.loadFailed ? (
               <>
                 <p role="status" className="text-xs text-warning-foreground">
-                  {gt("Could not load account rotation settings.")}
+                  {gt`Could not load account rotation settings.`}
                 </p>
                 <PoolButton
                   onPress={() => accountPool.refresh(registry, pool.environmentId, driverKind)}
                 >
-                  {gt("Retry")}
+                  {gt`Retry`}
                 </PoolButton>
               </>
             ) : null}
             {pool.mutationFailed ? (
               <p role="status" className="text-xs text-warning-foreground">
-                {gt("Could not update account rotation settings.")}
+                {gt`Could not update account rotation settings.`}
               </p>
             ) : null}
           </div>

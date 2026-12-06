@@ -122,10 +122,10 @@ async function triggerInstall(release: ForkRelease, filePath: string): Promise<v
 
 function showForkUpdate(gt: ReturnType<typeof useGT>, release: ForkRelease): void {
   Dialog.confirm({
-    title: gt("T3 Code Fork {version} is available", { version: release.version }),
-    message: gt("Download the latest fork release?"),
-    confirmText: gt("Download"),
-    cancelText: gt("Later"),
+    title: gt`T3 Code Fork ${{ version: release.version }} is available`,
+    message: gt`Download the latest fork release?`,
+    confirmText: gt`Download`,
+    cancelText: gt`Later`,
     onConfirm: () => void startInAppUpdate(release),
   });
 }
@@ -140,14 +140,14 @@ function ForkUpdateModal() {
   const speed = progress ? formatTransferSpeed(progress.bytesPerSecond) : undefined;
   const progressLine = progress
     ? progress.phase === "verifying"
-      ? gt("Verifying APK checksum…")
+      ? gt`Verifying APK checksum…`
       : [
           progress.totalBytes > 0
             ? `${formatMegabytes(progress.downloadedBytes)} / ${formatMegabytes(progress.totalBytes)}`
             : formatMegabytes(progress.downloadedBytes),
           speed,
           progress.reconnectCount > 0
-            ? gt("reconnected {count}×", { count: progress.reconnectCount })
+            ? gt`reconnected ${{ count: progress.reconnectCount }}×`
             : undefined,
         ]
           .filter((part): part is string => Boolean(part))
@@ -167,10 +167,10 @@ function ForkUpdateModal() {
         <View className="w-full max-w-sm gap-4 rounded-2xl bg-grouped-card p-5">
           <Text className="text-base font-t3-semibold text-foreground">
             {state.kind === "downloading"
-              ? gt("Updating to {version}", { version: state.release.version })
+              ? gt`Updating to ${{ version: state.release.version }}`
               : state.kind === "ready"
-                ? gt("Update {version} ready", { version: state.release.version })
-                : gt("Update failed")}
+                ? gt`Update ${{ version: state.release.version }} ready`
+                : gt`Update failed`}
           </Text>
 
           {state.kind === "downloading" && progress ? (
@@ -190,10 +190,8 @@ function ForkUpdateModal() {
           {state.kind === "ready" ? (
             <Text className="text-sm text-foreground-muted">
               {state.needsPermission
-                ? gt(
-                    "Allow installing apps from T3 Code Fork in Android settings, then tap Install.",
-                  )
-                : gt("APK verified. Tap Install if the system installer did not open.")}
+                ? gt`Allow installing apps from T3 Code Fork in Android settings, then tap Install.`
+                : gt`APK verified. Tap Install if the system installer did not open.`}
             </Text>
           ) : null}
 
@@ -211,7 +209,7 @@ function ForkUpdateModal() {
                 }}
                 className="min-h-10 justify-center rounded-full bg-subtle px-4 active:opacity-60"
               >
-                <Text className="text-sm font-t3-medium text-foreground">{gt("Cancel")}</Text>
+                <Text className="text-sm font-t3-medium text-foreground">{gt`Cancel`}</Text>
               </Pressable>
             ) : null}
 
@@ -222,7 +220,7 @@ function ForkUpdateModal() {
                   onPress={() => setUpdaterState({ kind: "idle" })}
                   className="min-h-10 justify-center rounded-full bg-subtle px-4 active:opacity-60"
                 >
-                  <Text className="text-sm font-t3-medium text-foreground">{gt("Later")}</Text>
+                  <Text className="text-sm font-t3-medium text-foreground">{gt`Later`}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -230,7 +228,7 @@ function ForkUpdateModal() {
                   className="min-h-10 justify-center rounded-full bg-accent px-4 active:opacity-60"
                 >
                   <Text className="text-sm font-t3-medium text-accent-foreground">
-                    {gt("Install")}
+                    {gt`Install`}
                   </Text>
                 </Pressable>
               </>
@@ -243,7 +241,7 @@ function ForkUpdateModal() {
                   onPress={() => setUpdaterState({ kind: "idle" })}
                   className="min-h-10 justify-center rounded-full bg-subtle px-3 active:opacity-60"
                 >
-                  <Text className="text-sm font-t3-medium text-foreground">{gt("Close")}</Text>
+                  <Text className="text-sm font-t3-medium text-foreground">{gt`Close`}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -254,16 +252,14 @@ function ForkUpdateModal() {
                   }}
                   className="min-h-10 justify-center rounded-full bg-subtle px-3 active:opacity-60"
                 >
-                  <Text className="text-sm font-t3-medium text-foreground">{gt("Browser")}</Text>
+                  <Text className="text-sm font-t3-medium text-foreground">{gt`Browser`}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => void startInAppUpdate(state.release)}
                   className="min-h-10 justify-center rounded-full bg-accent px-4 active:opacity-60"
                 >
-                  <Text className="text-sm font-t3-medium text-accent-foreground">
-                    {gt("Retry")}
-                  </Text>
+                  <Text className="text-sm font-t3-medium text-accent-foreground">{gt`Retry`}</Text>
                 </Pressable>
               </>
             ) : null}
@@ -280,14 +276,14 @@ export function ForkUpdateRow() {
   return (
     <SettingsRow
       icon="arrow.down.circle"
-      label={gt("Check for updates")}
+      label={gt`Check for updates`}
       value={
         status === "checking"
-          ? gt("Checking…")
+          ? gt`Checking…`
           : status === "current"
-            ? gt("Up to date")
+            ? gt`Up to date`
             : status === "failed"
-              ? gt("Could not check for updates")
+              ? gt`Could not check for updates`
               : undefined
       }
       valuePosition="below"

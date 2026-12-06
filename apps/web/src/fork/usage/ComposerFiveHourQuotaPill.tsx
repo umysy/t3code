@@ -68,19 +68,14 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
             data-composer-fork-leading
             size="xs"
             className={severityClass(quota.severity)}
-            aria-label={gt("5-hour quota: {remaining}% left. Open usage limits", {
-              remaining: quota.remainingPercent,
-            })}
+            aria-label={gt`5-hour quota: ${{ remaining: quota.remainingPercent }}% left. Open usage limits`}
             onClick={() => void navigate({ to: "/usage", search: { account: quota.accountKey } })}
           />
         }
       >
         <span data-composer-control-label className="tabular-nums">
           {quota.windowKind === "session"
-            ? gt("5h {remaining}%", {
-                remaining: quota.remainingPercent,
-                $context: "five-hour usage window remaining, composer chip",
-              })
+            ? gt`5h ${{ remaining: quota.remainingPercent }}%`
             : `${quota.windowLabel} ${quota.remainingPercent}%`}
         </span>
       </TooltipTrigger>
@@ -89,18 +84,12 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
           <span className="font-medium">{maskEmail(quota.accountLabel)}</span>
           <span className="tabular-nums">
             {resetsAt
-              ? gt("{remaining}% left · resets {time}", {
-                  remaining: quota.remainingPercent,
-                  time: resetsAt,
-                })
-              : gt("{remaining}% left", { remaining: quota.remainingPercent })}
+              ? gt`${{ remaining: quota.remainingPercent }}% left · resets ${{ time: resetsAt }}`
+              : gt`${{ remaining: quota.remainingPercent }}% left`}
           </span>
           {idlest ? (
             <span className="text-muted-foreground tabular-nums">
-              {gt("Most available: {account} (5h {remaining}%)", {
-                account: maskEmail(idlest.label),
-                remaining: idlest.remainingPercent,
-              })}
+              {gt`Most available: ${{ account: maskEmail(idlest.label) }} (5h ${{ remaining: idlest.remainingPercent }}%)`}
             </span>
           ) : null}
         </div>

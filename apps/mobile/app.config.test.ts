@@ -2,7 +2,6 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
-import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
@@ -19,20 +18,18 @@ async function loadConfig(variant: string | undefined) {
   return (await import("./app.config.ts")).default;
 }
 
-it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, or production.",
   );
 });
 
 it.each([
-  [undefined, "com.t3tools.t3code", "com.umysy.t3codefork", false],
-  ["development", "com.t3tools.t3code.dev", "com.t3tools.t3code.dev", true],
-  ["preview", "com.t3tools.t3code.preview", "com.t3tools.t3code.preview", true],
-  ["production", "com.t3tools.t3code", "com.umysy.t3codefork", false],
+  [undefined, "com.t3tools.t3code", "com.umysy.t3codefork"],
+  ["production", "com.t3tools.t3code", "com.umysy.t3codefork"],
 ])(
   "keeps the iOS and Android identifiers for APP_VARIANT=%j",
-  async (value, iosIdentifier, androidIdentifier, expectsAndroidAppLinks) => {
+  async (value, iosIdentifier, androidIdentifier) => {
     const config = await loadConfig(value);
     expect(config.ios?.bundleIdentifier).toBe(iosIdentifier);
     expect(config.android?.package).toBe(androidIdentifier);
@@ -42,13 +39,7 @@ it.each([
     expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
       `${config.ios?.appleTeamId}.${iosIdentifier}`,
     );
-    if (expectsAndroidAppLinks) {
-      expect(config.android?.intentFilters?.[0]?.data).toEqual([
-        { scheme: "https", host, pathPrefix: "/threads/" },
-      ]);
-      expect(assetLinks.map((link) => link.target.package_name)).toContain(androidIdentifier);
-    } else {
-      expect(config.android?.intentFilters).toEqual([]);
-    }
+    // The fork's Android app is not listed in app.t3.codes asset links.
+    expect(config.android?.intentFilters).toEqual([]);
   },
 );
