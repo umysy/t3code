@@ -230,12 +230,13 @@ export const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSa
       Effect.map((value) => roleFromString(value)),
       Effect.orElseSucceed(() => undefined),
     );
-    // A dev server is development even when it is pointed at a directory a production server marked.
+    // A dev or test server keeps its role even in a directory a production server marked.
+    const runtimeRole = defaultEnvironmentRole(serverConfig);
     const environmentRole =
       configuredRole ??
-      (serverConfig.devUrl !== undefined ? "development" : undefined) ??
+      (runtimeRole !== "production" ? runtimeRole : undefined) ??
       persistedRole ??
-      defaultEnvironmentRole(serverConfig);
+      runtimeRole;
     const liveStateDir = path.join(yield* HostProcess.HomeDirectory, ".t3", "userdata");
     const resolvedStateDir = yield* fileSystem
       .realPath(serverConfig.stateDir)

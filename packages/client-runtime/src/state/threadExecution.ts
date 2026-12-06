@@ -668,12 +668,11 @@ export function limitRecoveryOwnsSnooze(input: {
   readonly recovery: OrchestrationV2LimitRecovery | null | undefined;
   readonly snoozedUntil: string | null | undefined;
 }): boolean {
-  const { runId, resetAt, recovery, snoozedUntil } = input;
+  const { runId, recovery, snoozedUntil } = input;
   return (
     recovery?.snooze === true &&
     runId != null &&
     recovery.runId === runId &&
-    resetAt != null &&
     snoozedUntil != null &&
     Date.parse(snoozedUntil) === Date.parse(recovery.resetAt)
   );

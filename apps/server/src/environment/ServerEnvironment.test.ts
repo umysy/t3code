@@ -261,14 +261,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
-  it.effect("refuses a dev server on the live state directory before writing to it", () =>
+  it.effect.each([
+    ["a dev server", new URL("http://localhost:5173")],
+    ["a test run", undefined],
+  ] as const)("refuses %s on the live state directory before writing to it", ([, devUrl]) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-live-home-" });
-      const config = {
-        ...(yield* makeServerConfig(`${home}/.t3`)),
-        devUrl: new URL("http://localhost:5173"),
-      };
+      const config = { ...(yield* makeServerConfig(`${home}/.t3`)), devUrl };
       expect(config.stateDir).toMatch(/[\\/]\.t3[\\/]userdata$/);
       yield* fileSystem.makeDirectory(config.stateDir, { recursive: true });
       // A production server marked this directory; that must not let a dev server in.

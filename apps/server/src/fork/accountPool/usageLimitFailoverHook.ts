@@ -71,10 +71,10 @@ const quotaWindows = (
     .filter(
       (window) =>
         model === undefined ||
-        (driver === antigravity
-          ? antigravityModelBucketMatches(window.id, model)
-          : windowLimitsModel(window, model) &&
-            (window.modelIds === undefined || window.modelIds.includes(model))),
+        ((window.modelIds === undefined || window.modelIds.includes(model)) &&
+          (driver === antigravity
+            ? antigravityModelBucketMatches(window.id, model)
+            : windowLimitsModel(window, model))),
     )
     .map(({ kind, usedPercent, resetsAt }) => ({
       kind,

@@ -70,7 +70,13 @@ Var /GLOBAL t3SwapPowerShell
     ${EndIf}
     ; Named here so a swap the timeout kills mid-way can still be undone below.
     System::Call 'kernel32::GetTickCount()i.r0'
-    StrCpy $t3SwapTarget "$INSTDIR.t3-rollback-$0"
+    ${Do}
+      StrCpy $t3SwapTarget "$INSTDIR.t3-rollback-$0"
+      ${IfNot} ${FileExists} "$t3SwapTarget"
+        ${Break}
+      ${EndIf}
+      IntOp $0 $0 + 1
+    ${Loop}
     ; Release NSIS's own CWD handle on $INSTDIR (set by .onInit's `SetOutPath $INSTDIR`)
     ; so t3-update-swap.ps1 can atomically move $INSTDIR to the rollback directory.
     SetOutPath "$PLUGINSDIR"
@@ -92,8 +98,13 @@ Var /GLOBAL t3SwapPowerShell
     ${AndIfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
     ${AndIf} ${FileExists} "$t3SwapTarget\${APP_EXECUTABLE_FILENAME}"
       DetailPrint "T3 directory swap did not finish ($0); restoring the previous install."
-      RMDir "$INSTDIR"
+      ; $INSTDIR has no app executable here, so it holds only what the interrupted swap left.
+      RMDir /r "$INSTDIR"
+      ClearErrors
       Rename "$t3SwapTarget" "$INSTDIR"
+      ${If} ${Errors}
+        DetailPrint "Could not restore the previous install; it is still at $t3SwapTarget."
+      ${EndIf}
     ${EndIf}
     ${If} $0 == 0
     ${AndIf} $1 != ""

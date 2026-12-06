@@ -391,6 +391,16 @@ describe("usageAccountMatrix", () => {
         model: "gpt-5",
       }),
     ).toMatchObject({ remainingPercent: 100 });
+
+    const geminiOnly = {
+      ...account,
+      limits: { ...account.limits, windows: [account.limits.windows[1]!] },
+    };
+    expect(
+      selectComposerFiveHourQuota([geminiOnly], ANTIGRAVITY, envA, NOW, {
+        model: "claude-opus-5-5",
+      }),
+    ).toBeNull();
   });
 
   it("scopes composer quotas to the thread environment and excludes disabled recommendations", () => {

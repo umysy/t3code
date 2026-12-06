@@ -49,6 +49,24 @@ describe("limitRecoveryOwnsSnooze", () => {
       }),
     ).toBe(true);
   });
+
+  it("owns the snooze when the provider reported no reset time", () => {
+    const runId = RunId.make("run:limited");
+
+    expect(
+      limitRecoveryOwnsSnooze({
+        runId,
+        resetAt: null,
+        recovery: {
+          runId,
+          resetAt: "2026-07-28T11:00:00.000Z",
+          snooze: true,
+          autoResume: true,
+        },
+        snoozedUntil: "2026-07-28T11:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
 });
 
 function request(

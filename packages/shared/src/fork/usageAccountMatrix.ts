@@ -859,10 +859,8 @@ function selectComposerWindow(
     if (byModelId.length > 0) {
       scoped = byModelId;
     } else if (account.driver === "antigravity") {
-      const byBucket = all.filter((window) =>
-        antigravityModelBucketMatches(window.id, activeModel),
-      );
-      if (byBucket.length > 0) scoped = byBucket;
+      // Another bucket's quota says nothing about this model, so show none rather than borrow it.
+      scoped = all.filter((window) => antigravityModelBucketMatches(window.id, activeModel));
     }
   }
 
