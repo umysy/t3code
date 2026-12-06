@@ -47,7 +47,12 @@ const TokenFile = Schema.Struct({
   project_id: Schema.optional(Schema.String),
 });
 // The 1.5.x CLI never writes acp_token.json: it keeps its sign-in in the OS keyring, or in
-// antigravity-oauth-token without one or when T3 bypasses the keyring. It stores no OAuth client, so T3 cannot refresh it.
+// antigravity-oauth-token without one or when T3 bypasses the keyring. It stores no OAuth client;
+// its refresh token belongs to the public installed-app client compiled into the CLI.
+const CLI_OAUTH_CLIENT = {
+  client_id: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+  client_secret: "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",
+};
 const CliToken = Schema.Struct({
   token: Schema.Struct({
     access_token: Schema.NonEmptyString,
@@ -359,6 +364,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         expiresAt: number;
       }
     | undefined;
+  // Kept in memory only: the CLI owns its token file.
+  let cliCached: { refreshToken: string; accessToken: string; expiresAt: number } | undefined;
   let generation = 0;
 
   const request = (request: HttpClientRequest.HttpClientRequest) =>
@@ -368,6 +375,19 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       Effect.flatMap((response) => response.json),
       Effect.timeout("10 seconds"),
     );
+  const refreshAccessToken = (
+    client: { client_id: string; client_secret: string },
+    refreshToken: string,
+  ) =>
+    request(
+      HttpClientRequest.post("https://oauth2.googleapis.com/token").pipe(
+        HttpClientRequest.bodyUrlParams({
+          ...client,
+          refresh_token: refreshToken,
+          grant_type: "refresh_token",
+        }),
+      ),
+    ).pipe(Effect.flatMap(decodeTokenResponse));
   const fetchVerifiedAccount = (accessToken: string) => {
     const attempt = request(
       HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
@@ -408,7 +428,27 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         });
       }
       const { token } = yield* decodeCliToken(stored);
-      if (!(Date.parse(token.expiry ?? "") > now + 60_000)) {
+      let cliAccessToken =
+        Date.parse(token.expiry ?? "") > now + 60_000 ? token.access_token : undefined;
+      if (cliAccessToken === undefined && token.refresh_token) {
+        if (cliCached?.refreshToken === token.refresh_token && cliCached.expiresAt > now + 60_000) {
+          cliAccessToken = cliCached.accessToken;
+          usedCachedToken = true;
+        } else {
+          const refreshed = yield* Effect.option(
+            refreshAccessToken(CLI_OAUTH_CLIENT, token.refresh_token),
+          );
+          if (refreshed._tag === "Some") {
+            cliAccessToken = refreshed.value.access_token;
+            cliCached = {
+              refreshToken: token.refresh_token,
+              accessToken: cliAccessToken,
+              expiresAt: now + refreshed.value.expires_in * 1000,
+            };
+          }
+        }
+      }
+      if (cliAccessToken === undefined) {
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "probeFailed",
@@ -416,7 +456,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           awaitingTurn: true,
         });
       }
-      accessToken = token.access_token;
+      accessToken = cliAccessToken;
       const cliFingerprint = yield* sha256(
         `antigravity-cli\0${token.refresh_token || accessToken}`,
       );
@@ -435,16 +475,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       );
       if (cached?.fingerprint !== fingerprint || cached.expiresAt <= now + 60_000) {
         cached = undefined;
-        const refreshed = yield* request(
-          HttpClientRequest.post("https://oauth2.googleapis.com/token").pipe(
-            HttpClientRequest.bodyUrlParams({
-              client_id: token.client_id,
-              client_secret: token.client_secret,
-              refresh_token: token.refresh_token,
-              grant_type: "refresh_token",
-            }),
-          ),
-        ).pipe(Effect.flatMap(decodeTokenResponse));
+        const refreshed = yield* refreshAccessToken(
+          { client_id: token.client_id, client_secret: token.client_secret },
+          token.refresh_token,
+        );
         accessToken = refreshed.access_token;
         // Use Google account IDs to merge accounts across environments; refresh tokens differ per machine.
         const verifiedAccount = yield* fetchVerifiedAccount(accessToken);
@@ -540,6 +574,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (windows.length === 0) {
       if (usedCachedToken && sawUnauthorized && allowRetryOnUnauthorized) {
         cached = undefined;
+        cliCached = undefined;
         return undefined;
       }
       return makeUnavailableUsageLimits({
@@ -580,6 +615,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     probe,
     clear: Effect.sync(() => {
       cached = undefined;
+      cliCached = undefined;
       generation++;
     }),
   };

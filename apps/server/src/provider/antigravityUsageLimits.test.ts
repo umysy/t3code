@@ -675,7 +675,7 @@ describe("Antigravity subscription limits", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("reads a Gemini Enterprise keyring sign-in and reports when it has expired", () =>
+  it.effect("reads a Gemini Enterprise keyring sign-in and renews it once it has expired", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-09T12:00:00Z")));
       const keyringSecret = (expiry: string) =>
@@ -705,11 +705,32 @@ describe("Antigravity subscription limits", () => {
         missingToken: true,
         keyringSecret: keyringSecret("2026-10-09T12:00:30Z"),
       });
-      expect((yield* expired.probe).unavailable).toMatchObject({
+      expect((yield* expired.probe).windows).toHaveLength(4);
+      expect((yield* expired.probe).windows).toHaveLength(4);
+      const refreshes = expired.requests.filter((request) => request.url.endsWith("/token"));
+      expect(refreshes).toHaveLength(1);
+      expect(new URLSearchParams(refreshes[0]?.body).get("client_id")).toMatch(/^1071006060591-/);
+
+      const refreshRejected = yield* fixture({
+        authMethod: "oauth-business",
+        missingToken: true,
+        tokenStatus: 400,
+        keyringSecret: keyringSecret("2026-10-09T12:00:30Z"),
+      });
+      expect((yield* refreshRejected.probe).unavailable).toMatchObject({
         reason: "probeFailed",
         awaitingTurn: true,
       });
-      expect(expired.requests).toEqual([]);
+
+      const noRefreshToken = yield* fixture({
+        authMethod: "oauth-business",
+        missingToken: true,
+        keyringSecret: JSON.stringify({
+          token: { access_token: "access-token", expiry: "2026-10-09T12:00:30Z" },
+        }),
+      });
+      expect((yield* noRefreshToken.probe).unavailable?.awaitingTurn).toBe(true);
+      expect(noRefreshToken.requests).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
