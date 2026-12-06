@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
-  advanceShellSnapshotSequence,
   applyShellStreamEvent,
   applyShellStreamEvents,
   type ShellStreamEvent,
@@ -429,17 +428,5 @@ describe("applyShellStreamEvents", () => {
     expect(applyShellStreamEvents(v2ShellSnapshot, events)).toEqual(
       events.reduce(applyShellStreamEvent, v2ShellSnapshot),
     );
-  });
-
-  it("advances snapshotSequence monotonically without cloning unchanged collections", () => {
-    const seed = { ...v2ShellSnapshot, snapshotSequence: 10, threads: [a, b] };
-    expect(advanceShellSnapshotSequence(seed, 10)).toBe(seed);
-    expect(advanceShellSnapshotSequence(seed, 5)).toBe(seed);
-    const advanced = advanceShellSnapshotSequence(seed, 25);
-    expect(advanced).not.toBe(seed);
-    expect(advanced.snapshotSequence).toBe(25);
-    expect(advanced.projects).toBe(seed.projects);
-    expect(advanced.threads).toBe(seed.threads);
-    expect(advanced.archivedThreads).toBe(seed.archivedThreads);
   });
 });

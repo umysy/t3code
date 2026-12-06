@@ -219,19 +219,6 @@ export type ShellStreamEvent = Extract<
   { readonly sequence: number }
 >;
 
-/**
- * Advances the shell's resume cursor when a `synchronized` marker reports a higher replay
- * high-water sequence, keeping every row collection by reference so unchanged views stay put.
- */
-export function advanceShellSnapshotSequence(
-  snapshot: OrchestrationV2ShellSnapshot,
-  sequence: number,
-): OrchestrationV2ShellSnapshot {
-  return sequence > snapshot.snapshotSequence
-    ? { ...snapshot, snapshotSequence: sequence }
-    : snapshot;
-}
-
 /** Apply ordered deltas with one index and at most one new array per collection. */
 export function applyShellStreamEvents(
   snapshot: OrchestrationV2ShellSnapshot,

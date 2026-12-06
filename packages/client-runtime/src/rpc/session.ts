@@ -50,12 +50,6 @@ import {
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { recordServerClock } from "../clock.ts";
-import {
-  elapsedMillis,
-  environmentSyncCycleMeta,
-  estimateJsonUtf8Bytes,
-  logSyncMilestone,
-} from "../state/syncDiagnostics.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 
@@ -209,8 +203,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       "connection.environment.id": connection.environmentId,
     });
 
-    const connectStartedAtNanos = yield* Clock.monotonicTimeNanos;
-    let openedAtNanos: bigint | null = null;
     const connected = yield* Deferred.make<void>();
     const disconnected = yield* Deferred.make<never, ConnectionTransientError>();
     let pingTimedOut = false;
@@ -241,20 +233,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const mapRpcError = (error: Parameters<typeof mapSessionRpcError>[0]) =>
       mapSessionRpcError(error, via, socketFailure);
     const hooks = RpcClient.ConnectionHooks.of({
-      onConnect: Effect.gen(function* () {
-        const nowNanos = yield* Clock.monotonicTimeNanos;
-        if (openedAtNanos === null) {
-          openedAtNanos = nowNanos;
-          yield* logSyncMilestone("ws.open", () => ({
-            environmentId: connection.environmentId,
-            label: connection.label,
-            via,
-            openMs: elapsedMillis(connectStartedAtNanos, nowNanos),
-            ...environmentSyncCycleMeta(connection.environmentId, nowNanos),
-          }));
-        }
-        yield* Deferred.succeed(connected, undefined);
-      }),
+      onConnect: Deferred.succeed(connected, undefined).pipe(Effect.asVoid),
       onDisconnect: Effect.suspend(() => Deferred.fail(disconnected, socketFailure())).pipe(
         Effect.asVoid,
       ),
@@ -381,27 +360,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             // before readiness so the first timers already use its clock.
             if (!(yield* Deferred.isDone(initialConfigDeferred))) {
               const { serverTime } = event.config;
-              const receivedAtNanos = yield* Clock.monotonicTimeNanos;
               recordServerClock(connection.environmentId, {
                 serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
                 requestedAtMs: configRequestedAtMs,
                 receivedAtMs: yield* Clock.currentTimeMillis,
               });
-              yield* logSyncMilestone("ws.initial_config", () => ({
-                environmentId: connection.environmentId,
-                label: connection.label,
-                via,
-                fromConnectMs: elapsedMillis(connectStartedAtNanos, receivedAtNanos),
-                fromOpenMs:
-                  openedAtNanos === null ? null : elapsedMillis(openedAtNanos, receivedAtNanos),
-                payloadBytes: estimateJsonUtf8Bytes(event.config),
-                serverVersion: event.config.environment.serverVersion,
-                databaseMigration: event.config.environment.databaseMigration ?? null,
-                shellThreadFamilies: event.config.shellThreadFamilies === true,
-                shellOlderSettled: event.config.shellOlderSettled === true,
-                threadSnapshotPagination: event.config.threadSnapshotPagination === true,
-                ...environmentSyncCycleMeta(connection.environmentId, receivedAtNanos),
-              }));
             }
             yield* Deferred.succeed(initialConfigDeferred, event.config);
           }

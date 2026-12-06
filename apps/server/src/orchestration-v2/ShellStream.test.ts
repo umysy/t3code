@@ -21,7 +21,6 @@ import {
   bufferShellLiveStream,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
-  evaluateShellResume,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
@@ -694,95 +693,5 @@ describe("skipUnchangedThreadShells", () => {
       ]);
       expect(sent).toEqual([1, 2, 3]);
     }),
-  );
-});
-
-describe("evaluateShellResume", () => {
-  it.effect.each([
-    {
-      label: "at-head",
-      afterSequence: 10,
-      headSequence: 10,
-      prunedThrough: 100,
-      rawPayloadBytes: 0,
-      expected: { resumable: true, reason: "at-head", headSequence: 10, replayGap: 0 },
-    },
-    {
-      label: "ahead-of-head",
-      afterSequence: 11,
-      headSequence: 10,
-      prunedThrough: 0,
-      rawPayloadBytes: 0,
-      expected: { resumable: false, reason: "ahead-of-head", headSequence: 10, replayGap: -1 },
-    },
-    {
-      label: "gap-too-large",
-      afterSequence: 0,
-      headSequence: 1_001,
-      prunedThrough: 0,
-      rawPayloadBytes: 0,
-      expected: {
-        resumable: false,
-        reason: "gap-too-large",
-        headSequence: 1_001,
-        replayGap: 1_001,
-      },
-    },
-    {
-      label: "pruned",
-      afterSequence: 5,
-      headSequence: 10,
-      prunedThrough: 6,
-      rawPayloadBytes: 0,
-      expected: {
-        resumable: false,
-        reason: "pruned",
-        headSequence: 10,
-        replayGap: 5,
-        prunedThrough: 6,
-      },
-    },
-    {
-      label: "payload-budget-exceeded",
-      afterSequence: 5,
-      headSequence: 10,
-      prunedThrough: 0,
-      rawPayloadBytes: 9 * 1024 * 1024,
-      expected: {
-        resumable: false,
-        reason: "payload-budget-exceeded",
-        headSequence: 10,
-        replayGap: 5,
-      },
-    },
-    {
-      label: "within-budget",
-      afterSequence: 5,
-      headSequence: 10,
-      prunedThrough: 5,
-      rawPayloadBytes: 1024,
-      expected: {
-        resumable: true,
-        reason: "within-budget",
-        headSequence: 10,
-        replayGap: 5,
-        eventCount: 2,
-        rawPayloadBytes: 1024,
-      },
-    },
-  ])(
-    "classifies $label",
-    ({ afterSequence, headSequence, prunedThrough, rawPayloadBytes, expected }) =>
-      Effect.gen(function* () {
-        const check = yield* evaluateShellResume(
-          {
-            prunedThroughSequence: Effect.succeed(prunedThrough),
-            getReplayStats: () => Effect.succeed({ eventCount: 2, rawPayloadBytes }),
-          },
-          afterSequence,
-          headSequence,
-        );
-        expect(check).toMatchObject(expected);
-      }),
   );
 });

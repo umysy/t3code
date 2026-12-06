@@ -46,35 +46,12 @@ const SHELL_RESUME_MAX_GAP = 1_000;
 // Row counts do not bound large tool payloads; sum stored JSON bytes in SQL and snapshot above budget.
 const SHELL_REPLAY_PAYLOAD_BUDGET_BYTES = 8 * 1024 * 1024;
 
-export type ShellResumeCheck =
-  | {
-      readonly resumable: true;
-      readonly reason: "at-head" | "within-budget";
-      readonly headSequence: number;
-      readonly replayGap: number;
-      readonly eventCount: number;
-      readonly rawPayloadBytes: number;
-    }
-  | {
-      readonly resumable: false;
-      readonly reason: "ahead-of-head" | "gap-too-large" | "pruned" | "payload-budget-exceeded";
-      readonly headSequence: number;
-      readonly replayGap: number;
-      readonly prunedThrough?: number;
-      readonly eventCount?: number;
-      readonly rawPayloadBytes?: number;
-    };
-
-/** Computes serialized JSON UTF-8 bytes; call only behind a debug gate to avoid hot-path allocations. */
-export function estimateJsonUtf8Bytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
-}
-
 /**
- * Evaluates whether events after a shell cursor can be replayed and reports the reason and replay
- * stats for diagnostics. Both the socket resume and HTTP `resumeFrom` use this check so they agree.
+ * Whether the events after a shell cursor can be replayed. The socket resume and the HTTP
+ * snapshot's `resumeFrom` ask the same question, so a client the route tells to resume is not
+ * refused by the socket.
  */
-export const evaluateShellResume = Effect.fnUntraced(function* (
+export const canResumeShellFrom = Effect.fnUntraced(function* (
   events: Pick<
     OrchestrationEventStore.OrchestrationEventStore["Service"],
     "prunedThroughSequence" | "getReplayStats"
@@ -83,43 +60,10 @@ export const evaluateShellResume = Effect.fnUntraced(function* (
   headSequence: number,
 ) {
   // A cursor at the head missed nothing, even where pruning has passed the head.
-  if (afterSequence === headSequence) {
-    return {
-      resumable: true,
-      reason: "at-head",
-      headSequence,
-      replayGap: 0,
-      eventCount: 0,
-      rawPayloadBytes: 0,
-    } satisfies ShellResumeCheck as ShellResumeCheck;
-  }
+  if (afterSequence === headSequence) return true;
   const replayGap = headSequence - afterSequence;
-  if (replayGap < 0) {
-    return {
-      resumable: false,
-      reason: "ahead-of-head",
-      headSequence,
-      replayGap,
-    } satisfies ShellResumeCheck as ShellResumeCheck;
-  }
-  if (replayGap > SHELL_RESUME_MAX_GAP) {
-    return {
-      resumable: false,
-      reason: "gap-too-large",
-      headSequence,
-      replayGap,
-    } satisfies ShellResumeCheck as ShellResumeCheck;
-  }
-  const prunedThrough = yield* events.prunedThroughSequence;
-  if (afterSequence < prunedThrough) {
-    return {
-      resumable: false,
-      reason: "pruned",
-      headSequence,
-      replayGap,
-      prunedThrough,
-    } satisfies ShellResumeCheck as ShellResumeCheck;
-  }
+  if (replayGap < 0 || replayGap > SHELL_RESUME_MAX_GAP) return false;
+  if (afterSequence < (yield* events.prunedThroughSequence)) return false;
   const stats = yield* events.getReplayStats({ afterSequence, throughSequence: headSequence });
   if (stats.rawPayloadBytes > SHELL_REPLAY_PAYLOAD_BUDGET_BYTES) {
     yield* Effect.logDebug("orchestration replay replaced by snapshot", {
@@ -130,23 +74,9 @@ export const evaluateShellResume = Effect.fnUntraced(function* (
       payloadBytes: stats.rawPayloadBytes,
       payloadBudgetBytes: SHELL_REPLAY_PAYLOAD_BUDGET_BYTES,
     });
-    return {
-      resumable: false,
-      reason: "payload-budget-exceeded",
-      headSequence,
-      replayGap,
-      eventCount: stats.eventCount,
-      rawPayloadBytes: stats.rawPayloadBytes,
-    } satisfies ShellResumeCheck as ShellResumeCheck;
+    return false;
   }
-  return {
-    resumable: true,
-    reason: "within-budget",
-    headSequence,
-    replayGap,
-    eventCount: stats.eventCount,
-    rawPayloadBytes: stats.rawPayloadBytes,
-  } satisfies ShellResumeCheck as ShellResumeCheck;
+  return true;
 });
 
 /**
@@ -160,20 +90,16 @@ export const loadShellUnlessResumable = Effect.fnUntraced(function* <A, E, R>(in
   >;
   readonly resumeFrom: number | undefined;
   readonly loadSnapshot: Effect.Effect<A, E, R>;
-  readonly onResumeCheck?: (check: ShellResumeCheck) => Effect.Effect<void>;
 }) {
-  if (input.resumeFrom !== undefined) {
-    const check = yield* evaluateShellResume(
+  if (
+    input.resumeFrom !== undefined &&
+    (yield* canResumeShellFrom(
       input.events,
       input.resumeFrom,
       yield* input.events.latestApplicationSequence,
-    );
-    if (input.onResumeCheck !== undefined) {
-      yield* input.onResumeCheck(check);
-    }
-    if (check.resumable) {
-      return { resumable: true as const };
-    }
+    ))
+  ) {
+    return { resumable: true as const };
   }
   return yield* input.loadSnapshot;
 });

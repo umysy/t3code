@@ -42,14 +42,6 @@ import {
   insertRoute,
   type ReportedEndpoint,
 } from "./routes.ts";
-import {
-  clearEnvironmentSyncCycle,
-  elapsedMillis,
-  environmentSyncCycleMeta,
-  isSyncDiagnosticsEnabled,
-  logSyncMilestone,
-  recordEnvironmentSyncCycle,
-} from "../state/syncDiagnostics.ts";
 
 const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
@@ -294,17 +286,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   | ConnectionWakeups.ConnectionWakeups
 > {
   const target = entry.target;
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => clearEnvironmentSyncCycle(target.environmentId)),
-  );
-  if (yield* isSyncDiagnosticsEnabled) {
-    recordEnvironmentSyncCycle(
-      target.environmentId,
-      "open",
-      "supervisor-init",
-      yield* Clock.monotonicTimeNanos,
-    );
-  }
   const usesRelay = connectionRoutes(entry).some(
     (route) => route.target._tag === "RelayConnectionTarget",
   );
@@ -880,7 +861,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ),
       );
       let longResumeStartedAt = yield* Clock.monotonicTimeNanos;
-      const probeStartedAt = longResumeStartedAt;
       let deadline = longResumeStartedAt + Duration.toNanosUnsafe(probeTimeout);
       for (;;) {
         const remaining = deadline - (yield* Clock.monotonicTimeNanos);
@@ -912,15 +892,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           continue;
         }
         if (probeEvent._tag === "SocketSilent") {
-          const finishedAt = yield* Clock.monotonicTimeNanos;
-          yield* logSyncMilestone("connection.probe", () => ({
-            environmentId: target.environmentId,
-            label: target.label,
-            routeKind: routeKind ?? null,
-            outcome: "silent",
-            durationMs: elapsedMillis(probeStartedAt, finishedAt),
-            ...environmentSyncCycleMeta(target.environmentId, finishedAt),
-          }));
           // The host is reachable, so replace the socket at once, even while
           // the network reports offline.
           yield* stopProbe;
@@ -934,16 +905,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             deadline = (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(probeTimeout);
             continue;
           }
-          const finishedAt = yield* Clock.monotonicTimeNanos;
-          yield* logSyncMilestone("connection.probe", () => ({
-            environmentId: target.environmentId,
-            label: target.label,
-            routeKind: routeKind ?? null,
-            outcome: "timeout",
-            longResume,
-            durationMs: elapsedMillis(probeStartedAt, finishedAt),
-            ...environmentSyncCycleMeta(target.environmentId, finishedAt),
-          }));
           yield* stopProbe;
           // A long suspension leaves the socket suspect even when the network
           // reports offline, so it is replaced like a silent one.
@@ -959,15 +920,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         }
         if (probeEvent._tag === "ProbeCompleted") {
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
-          const finishedAt = yield* Clock.monotonicTimeNanos;
-          yield* logSyncMilestone("connection.probe", () => ({
-            environmentId: target.environmentId,
-            label: target.label,
-            routeKind: routeKind ?? null,
-            outcome: Exit.isSuccess(probeEvent.exit) ? "ok" : "failed",
-            durationMs: elapsedMillis(probeStartedAt, finishedAt),
-            ...environmentSyncCycleMeta(target.environmentId, finishedAt),
-          }));
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
           }
@@ -1006,7 +958,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     pendingRetry: Option.Option<PendingRetryTrace>,
     ignoreOffline: boolean,
   ) {
-    const attemptStartedAt = yield* Clock.monotonicTimeNanos;
     const switchingTo = yield* Ref.get(preferredRouteId);
     yield* SubscriptionRef.set(prepared, Option.none());
     const synchronizedRoutes = yield* Ref.make(0);
@@ -1063,17 +1014,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ]);
 
     if (establishment._tag === "Interrupted") {
-      const endedAt = yield* Clock.monotonicTimeNanos;
-      yield* logSyncMilestone("connection.attempt", () => ({
-        environmentId: target.environmentId,
-        label: target.label,
-        targetKind: target._tag,
-        attempt,
-        generation: nextGeneration,
-        outcome: "interrupted",
-        durationMs: elapsedMillis(attemptStartedAt, endedAt),
-        ...environmentSyncCycleMeta(target.environmentId, endedAt),
-      }));
       return {
         _tag: "Interrupted",
         established: false,
@@ -1082,17 +1022,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
     if (establishment._tag === "TimedOut") {
-      const endedAt = yield* Clock.monotonicTimeNanos;
-      yield* logSyncMilestone("connection.attempt", () => ({
-        environmentId: target.environmentId,
-        label: target.label,
-        targetKind: target._tag,
-        attempt,
-        generation: nextGeneration,
-        outcome: "timed-out",
-        durationMs: elapsedMillis(attemptStartedAt, endedAt),
-        ...environmentSyncCycleMeta(target.environmentId, endedAt),
-      }));
       return {
         _tag: "Failure",
         established: false,
@@ -1107,19 +1036,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
     if (Exit.isFailure(establishment.exit)) {
-      const endedAt = yield* Clock.monotonicTimeNanos;
-      const failure = establishment.exit.cause.reasons.find(Cause.isFailReason)?.error.error;
-      yield* logSyncMilestone("connection.attempt", () => ({
-        environmentId: target.environmentId,
-        label: target.label,
-        targetKind: target._tag,
-        attempt,
-        generation: nextGeneration,
-        outcome: "failed",
-        failureReason: failure?.reason ?? "defect",
-        durationMs: elapsedMillis(attemptStartedAt, endedAt),
-        ...environmentSyncCycleMeta(target.environmentId, endedAt),
-      }));
       yield* logUnexpectedFailure("attempt", establishment.exit.cause);
       return failureFromCause(target, establishment.exit.cause, false, false);
     }
@@ -1161,24 +1077,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     );
     const connectedAt = yield* Clock.currentTimeMillis;
-    const connectedAtNanos = yield* Clock.monotonicTimeNanos;
-    const connectedRouteKind = connectionRouteKind(
-      connectedLease.activeRoute ?? {
-        target: connectedLease.prepared.target,
-        profile: Option.none(),
-      },
-    );
-    yield* logSyncMilestone("connection.attempt", () => ({
-      environmentId: target.environmentId,
-      label: target.label,
-      targetKind: target._tag,
-      routeKind: connectedRouteKind,
-      attempt,
-      generation: nextGeneration,
-      outcome: "connected",
-      durationMs: elapsedMillis(attemptStartedAt, connectedAtNanos),
-      ...environmentSyncCycleMeta(target.environmentId, connectedAtNanos),
-    }));
     generation = nextGeneration;
     yield* SubscriptionRef.set(prepared, Option.some(connectedLease.prepared));
     yield* SubscriptionRef.set(session, Option.some(connectedLease.session));
@@ -1483,25 +1381,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     wakeups.changes.pipe(
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
       Stream.runForEach((reason) =>
-        Effect.gen(function* () {
-          if (yield* isSyncDiagnosticsEnabled) {
-            const wokenAt = yield* Clock.monotonicTimeNanos;
-            recordEnvironmentSyncCycle(target.environmentId, "wake", reason, wokenAt);
-            const currentState = yield* SubscriptionRef.get(state);
-            yield* logSyncMilestone("connection.wakeup", () => ({
-              environmentId: target.environmentId,
-              label: target.label,
-              reason,
-              phase: currentState.phase,
-              ...environmentSyncCycleMeta(target.environmentId, wokenAt),
-            }));
-          }
-          // A long suspension can hide a network change the platform never reported.
-          if (reason === "network-changed" || reason === "application-active-long") {
-            yield* forgetSilentRoutes;
-          }
-          yield* signal({ _tag: "Wakeup", reason });
-        }),
+        // A long suspension can hide a network change the platform never reported.
+        (reason === "network-changed" || reason === "application-active-long"
+          ? forgetSilentRoutes
+          : Effect.void
+        ).pipe(Effect.andThen(signal({ _tag: "Wakeup", reason }))),
       ),
     ),
   );

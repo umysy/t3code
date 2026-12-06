@@ -7,15 +7,7 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
 } from "@t3tools/client-runtime/platform";
-import {
-  elapsedMillis,
-  environmentSyncCycleMeta,
-  estimateUtf8Bytes,
-  isSyncDiagnosticsEnabled,
-  logSyncMilestone,
-} from "@t3tools/client-runtime/state/sync-diagnostics";
 import { type EnvironmentId, ServerConfig, VcsListRefsResult } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -63,8 +55,7 @@ function mapDatabaseError(operation: CacheOperation) {
   return (error: MobileDatabase.MobileDatabaseError) => persistenceError(operation, error);
 }
 
-// Untraced: each cache store method owns its tracing span.
-const loadDecodedCache = Effect.fnUntraced(function* <A, B, E>(input: {
+function loadDecodedCache<A, B, E>(input: {
   readonly database: MobileDatabase.MobileDatabase["Service"];
   readonly environmentId: EnvironmentId;
   readonly kind: MobileDatabase.ClientCacheKind;
@@ -72,64 +63,35 @@ const loadDecodedCache = Effect.fnUntraced(function* <A, B, E>(input: {
   readonly operation: CacheOperation;
   readonly decode: (raw: string) => Effect.Effect<A, E>;
   readonly select: (value: A) => Option.Option<B>;
-}): Effect.fn.Return<Option.Option<B>, Persistence.ConnectionPersistenceError> {
-  const diagnosticsEnabled = input.kind !== "vcs-refs" && (yield* isSyncDiagnosticsEnabled);
-  const startedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-  const loaded = yield* input.database
-    .loadCache(input.environmentId, input.kind, input.cacheKey)
-    .pipe(Effect.mapError(mapDatabaseError(input.operation)));
-  const readAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-  if (Option.isNone(loaded)) {
-    if (diagnosticsEnabled) {
-      yield* logSyncMilestone(`cache.${input.kind.replace("-", "_")}.load`, () => ({
-        surface: "mobile",
-        environmentId: input.environmentId,
-        ...(input.kind === "thread" ? { threadId: input.cacheKey } : {}),
-        hit: false,
-        rawBytes: 0,
-        readMs: elapsedMillis(startedAt, readAt),
-        decodeMs: 0,
-        totalMs: elapsedMillis(startedAt, readAt),
-        ...environmentSyncCycleMeta(input.environmentId, readAt),
-      }));
-    }
-    return Option.none<B>();
-  }
-  const raw = loaded.value;
-  const decoded = yield* input.decode(raw).pipe(
-    Effect.map(input.select),
-    Effect.catch((cause) =>
-      Effect.logWarning("Discarding corrupt mobile client cache record.", {
-        environmentId: input.environmentId,
-        kind: input.kind,
-        cacheKey: input.cacheKey,
-        cause: String(cause),
-      }).pipe(
-        Effect.andThen(
-          input.database
-            .removeCache(input.environmentId, input.kind, input.cacheKey)
-            .pipe(Effect.ignore),
-        ),
-        Effect.as(Option.none<B>()),
-      ),
+}): Effect.Effect<Option.Option<B>, Persistence.ConnectionPersistenceError> {
+  return input.database.loadCache(input.environmentId, input.kind, input.cacheKey).pipe(
+    Effect.mapError(mapDatabaseError(input.operation)),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(Option.none<B>()),
+        onSome: (raw) =>
+          input.decode(raw).pipe(
+            Effect.map(input.select),
+            Effect.catch((cause) =>
+              Effect.logWarning("Discarding corrupt mobile client cache record.", {
+                environmentId: input.environmentId,
+                kind: input.kind,
+                cacheKey: input.cacheKey,
+                cause: String(cause),
+              }).pipe(
+                Effect.andThen(
+                  input.database
+                    .removeCache(input.environmentId, input.kind, input.cacheKey)
+                    .pipe(Effect.ignore),
+                ),
+                Effect.as(Option.none<B>()),
+              ),
+            ),
+          ),
+      }),
     ),
   );
-  if (diagnosticsEnabled) {
-    const decodedAt = yield* Clock.monotonicTimeNanos;
-    yield* logSyncMilestone(`cache.${input.kind.replace("-", "_")}.load`, () => ({
-      surface: "mobile",
-      environmentId: input.environmentId,
-      ...(input.kind === "thread" ? { threadId: input.cacheKey } : {}),
-      hit: Option.isSome(decoded),
-      rawBytes: estimateUtf8Bytes(raw),
-      readMs: elapsedMillis(startedAt, readAt),
-      decodeMs: elapsedMillis(readAt, decodedAt),
-      totalMs: elapsedMillis(startedAt, decodedAt),
-      ...environmentSyncCycleMeta(input.environmentId, decodedAt),
-    }));
-  }
-  return decoded;
-});
+}
 
 export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   const database = yield* MobileDatabase.MobileDatabase;

@@ -32,13 +32,6 @@ import {
   pullRequestRoutingPermissionFor,
 } from "@t3tools/client-runtime/connection";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
-import {
-  elapsedMillis,
-  environmentSyncCycleMeta,
-  estimateUtf8Bytes,
-  isSyncDiagnosticsEnabled,
-  logSyncMilestone,
-} from "@t3tools/client-runtime/state/sync-diagnostics";
 import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -878,71 +871,32 @@ export const layer = Layer.effectContext(
         })),
     });
     const cacheStore = Persistence.EnvironmentCacheStore.of({
-      loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(
-        function* (environmentId) {
-          const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
-          const startedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          const raw = yield* readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
-            Effect.mapError((cause) => persistenceError("load-shell", cause)),
-          );
-          const readAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          yield* Effect.promise(() => projectFaviconCache.hydrate());
-          const hydratedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          if (typeof raw !== "string") {
-            if (diagnosticsEnabled) {
-              yield* logSyncMilestone("cache.shell.load", () => ({
-                surface: "web",
-                environmentId,
-                hit: false,
-                rawBytes: 0,
-                readMs: elapsedMillis(startedAt, readAt),
-                faviconHydrateMs: elapsedMillis(readAt, hydratedAt),
-                decodeMs: 0,
-                totalMs: elapsedMillis(startedAt, hydratedAt),
-                ...environmentSyncCycleMeta(environmentId, hydratedAt),
-              }));
+      loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(function (environmentId) {
+        return readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
+          Effect.tap(() => Effect.promise(() => projectFaviconCache.hydrate())),
+          Effect.flatMap((raw) => {
+            if (typeof raw !== "string") {
+              return Effect.succeedNone;
             }
-            return Option.none();
-          }
-          const decoded = yield* decodeOrDiscardOrchestrationCache(
-            decodeStoredShellSnapshot(raw).pipe(
-              Effect.mapError((cause) => persistenceError("load-shell", cause)),
-              Effect.map((stored) =>
-                stored.environmentId === environmentId
-                  ? Option.some(
-                      stored.origin === undefined
-                        ? stored.snapshot
-                        : { ...stored.snapshot, origin: stored.origin },
-                    )
-                  : Option.none(),
+            return decodeOrDiscardOrchestrationCache(
+              decodeStoredShellSnapshot(raw).pipe(
+                Effect.mapError((cause) => persistenceError("load-shell", cause)),
+                Effect.map((stored) =>
+                  stored.environmentId === environmentId
+                    ? Option.some(
+                        stored.origin === undefined
+                          ? stored.snapshot
+                          : { ...stored.snapshot, origin: stored.origin },
+                      )
+                    : Option.none(),
+                ),
               ),
-            ),
-            removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
-          ).pipe(Effect.mapError((cause) => persistenceError("load-shell", cause)));
-          if (diagnosticsEnabled) {
-            const decodedAt = yield* Clock.monotonicTimeNanos;
-            const snapshot = Option.getOrUndefined(decoded);
-            yield* logSyncMilestone("cache.shell.load", () => ({
-              surface: "web",
-              environmentId,
-              hit: snapshot !== undefined,
-              rawBytes: estimateUtf8Bytes(raw),
-              readMs: elapsedMillis(startedAt, readAt),
-              faviconHydrateMs: elapsedMillis(readAt, hydratedAt),
-              decodeMs: elapsedMillis(hydratedAt, decodedAt),
-              totalMs: elapsedMillis(startedAt, decodedAt),
-              sequence: snapshot?.snapshotSequence ?? null,
-              projects: snapshot?.projects.length ?? 0,
-              threads: snapshot?.threads.length ?? 0,
-              archivedThreads: snapshot?.archivedThreads.length ?? 0,
-              hasOrigin:
-                snapshot !== undefined && "origin" in snapshot && snapshot.origin !== undefined,
-              ...environmentSyncCycleMeta(environmentId, decodedAt),
-            }));
-          }
-          return decoded;
-        },
-      ),
+              removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
+            );
+          }),
+          Effect.mapError((cause) => persistenceError("load-shell", cause)),
+        );
+      }),
       saveShell: Effect.fn("storage.saveShell")(
         function* (environmentId, snapshot, origin) {
           const encoded = yield* encodeStoredShellSnapshot({
@@ -960,50 +914,27 @@ export const layer = Layer.effectContext(
         ),
       ),
       loadServerConfig: Effect.fn("Persistence.EnvironmentCacheStore.loadServerConfig")(
-        function* (environmentId) {
-          const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
-          const startedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          const raw = yield* readDatabaseValue(
-            database,
-            SERVER_CONFIG_STORE_NAME,
-            environmentId,
-          ).pipe(Effect.mapError((cause) => persistenceError("load-server-config", cause)));
-          const readAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          if (typeof raw !== "string") {
-            if (diagnosticsEnabled) {
-              yield* logSyncMilestone("cache.server_config.load", () => ({
-                surface: "web",
-                environmentId,
-                hit: false,
-                rawBytes: 0,
-                readMs: elapsedMillis(startedAt, readAt),
-                decodeMs: 0,
-                totalMs: elapsedMillis(startedAt, readAt),
-                ...environmentSyncCycleMeta(environmentId, readAt),
-              }));
-            }
-            return Option.none();
-          }
-          const decoded = yield* decodeStoredServerConfig(raw).pipe(
-            Effect.mapError((cause) => persistenceError("load-server-config", cause)),
-            Effect.map((stored) =>
-              stored.environmentId === environmentId ? Option.some(stored.config) : Option.none(),
+        function (environmentId) {
+          return readDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId).pipe(
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                return Effect.succeedNone;
+              }
+              return decodeStoredServerConfig(raw).pipe(
+                Effect.mapError((cause) => persistenceError("load-server-config", cause)),
+                Effect.map((stored) =>
+                  stored.environmentId === environmentId
+                    ? Option.some(stored.config)
+                    : Option.none(),
+                ),
+              );
+            }),
+            Effect.mapError((cause) =>
+              cause._tag === "ConnectionPersistenceError"
+                ? cause
+                : persistenceError("load-server-config", cause),
             ),
           );
-          if (diagnosticsEnabled) {
-            const decodedAt = yield* Clock.monotonicTimeNanos;
-            yield* logSyncMilestone("cache.server_config.load", () => ({
-              surface: "web",
-              environmentId,
-              hit: Option.isSome(decoded),
-              rawBytes: estimateUtf8Bytes(raw),
-              readMs: elapsedMillis(startedAt, readAt),
-              decodeMs: elapsedMillis(readAt, decodedAt),
-              totalMs: elapsedMillis(startedAt, decodedAt),
-              ...environmentSyncCycleMeta(environmentId, decodedAt),
-            }));
-          }
-          return decoded;
         },
       ),
       saveServerConfig: Effect.fn("storage.saveServerConfig")(
@@ -1022,65 +953,34 @@ export const layer = Layer.effectContext(
         ),
       ),
       loadThread: Effect.fn("Persistence.EnvironmentCacheStore.loadThread")(
-        function* (environmentId, threadId) {
-          const diagnosticsEnabled = yield* isSyncDiagnosticsEnabled;
-          const startedAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          const raw = yield* readDatabaseValue(
+        function (environmentId, threadId) {
+          return readDatabaseValue(
             database,
             THREAD_STORE_NAME,
             threadCacheKey(environmentId, threadId),
-          ).pipe(Effect.mapError((cause) => persistenceError("load-thread", cause)));
-          const readAt = diagnosticsEnabled ? yield* Clock.monotonicTimeNanos : 0n;
-          if (typeof raw !== "string") {
-            if (diagnosticsEnabled) {
-              yield* logSyncMilestone("cache.thread.load", () => ({
-                surface: "web",
-                environmentId,
-                threadId,
-                hit: false,
-                rawBytes: 0,
-                readMs: elapsedMillis(startedAt, readAt),
-                decodeMs: 0,
-                totalMs: elapsedMillis(startedAt, readAt),
-                ...environmentSyncCycleMeta(environmentId, readAt),
-              }));
-            }
-            return Option.none();
-          }
-          const decoded = yield* decodeOrDiscardOrchestrationCache(
-            decodeStoredThreadSnapshot(raw).pipe(
-              Effect.mapError((cause) => persistenceError("load-thread", cause)),
-              Effect.map((stored) =>
-                stored.environmentId === environmentId && stored.threadId === threadId
-                  ? Option.some(stored.snapshot)
-                  : Option.none(),
-              ),
-            ),
-            removeDatabaseValue(
-              database,
-              THREAD_STORE_NAME,
-              threadCacheKey(environmentId, threadId),
-            ),
-          ).pipe(Effect.mapError((cause) => persistenceError("load-thread", cause)));
-          if (diagnosticsEnabled) {
-            const decodedAt = yield* Clock.monotonicTimeNanos;
-            const snapshot = Option.getOrUndefined(decoded);
-            yield* logSyncMilestone("cache.thread.load", () => ({
-              surface: "web",
-              environmentId,
-              threadId,
-              hit: snapshot !== undefined,
-              rawBytes: estimateUtf8Bytes(raw),
-              readMs: elapsedMillis(startedAt, readAt),
-              decodeMs: elapsedMillis(readAt, decodedAt),
-              totalMs: elapsedMillis(startedAt, decodedAt),
-              sequence: snapshot?.snapshotSequence ?? null,
-              turnItems: snapshot?.projection.turnItems.length ?? 0,
-              visibleTurnItems: snapshot?.projection.visibleTurnItems.length ?? 0,
-              ...environmentSyncCycleMeta(environmentId, decodedAt),
-            }));
-          }
-          return decoded;
+          ).pipe(
+            Effect.flatMap((raw) => {
+              if (typeof raw !== "string") {
+                return Effect.succeedNone;
+              }
+              return decodeOrDiscardOrchestrationCache(
+                decodeStoredThreadSnapshot(raw).pipe(
+                  Effect.mapError((cause) => persistenceError("load-thread", cause)),
+                  Effect.map((stored) =>
+                    stored.environmentId === environmentId && stored.threadId === threadId
+                      ? Option.some(stored.snapshot)
+                      : Option.none(),
+                  ),
+                ),
+                removeDatabaseValue(
+                  database,
+                  THREAD_STORE_NAME,
+                  threadCacheKey(environmentId, threadId),
+                ),
+              );
+            }),
+            Effect.mapError((cause) => persistenceError("load-thread", cause)),
+          );
         },
       ),
       saveThread: Effect.fn("storage.saveThread")(

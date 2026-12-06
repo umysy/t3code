@@ -5,7 +5,6 @@ import type {
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -53,11 +52,6 @@ import {
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
-import {
-  elapsedMillis,
-  environmentSyncCycleMeta,
-  logSyncMilestone,
-} from "../state/syncDiagnostics.ts";
 
 export class ConnectionResolver extends Context.Service<
   ConnectionResolver,
@@ -295,7 +289,6 @@ export const make = Effect.gen(function* () {
   const authorize = Effect.fn("clientRuntime.connection.broker.authorize")(function* (
     entry: ConnectionCatalogEntry,
   ) {
-    const startedAt = yield* Clock.monotonicTimeNanos;
     const target: ConnectionTarget = entry.target;
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": target.environmentId,
@@ -315,7 +308,6 @@ export const make = Effect.gen(function* () {
           return ssh({ ...entry, target });
       }
     })();
-    const authFinishedAt = yield* Clock.monotonicTimeNanos;
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;
     const descriptor =
       authorizedDescriptor ??
@@ -325,25 +317,12 @@ export const make = Effect.gen(function* () {
         Effect.mapError(mapRemoteEnvironmentError),
         Effect.provideService(HttpClient.HttpClient, httpClient),
       ));
-    const finishedAt = yield* Clock.monotonicTimeNanos;
     if (descriptor.environmentId !== target.environmentId) {
       return yield* environmentMismatchError({
         expected: target.environmentId,
         actual: descriptor.environmentId,
       });
     }
-    yield* logSyncMilestone("connection.auth", () => ({
-      environmentId: target.environmentId,
-      label: target.label,
-      targetKind: target._tag,
-      authKind: prepared.httpAuthorization?._tag ?? "none",
-      reusedDescriptor: authorizedDescriptor !== undefined,
-      serverVersion: descriptor.serverVersion,
-      authMs: elapsedMillis(startedAt, authFinishedAt),
-      descriptorMs: elapsedMillis(authFinishedAt, finishedAt),
-      totalMs: elapsedMillis(startedAt, finishedAt),
-      ...environmentSyncCycleMeta(target.environmentId, finishedAt),
-    }));
     return { prepared, descriptor };
   });
 
