@@ -5981,7 +5981,6 @@
   "0f3a7823d6ec8641": [["provider"], " auf ", ["environment"]],
   "bab82f0afb2e27af": "Erlaube den Nutzungszugriff, um die Limits dieses Agenten anzuzeigen.",
   "8d4299c18369f2e4": "Dieses Konto hat keine Abonnementlimits.",
-  "bedb03001df7056d": "Limits werden nach dem nächsten Turn aktualisiert.",
   "b44af9ec1c794684": "Limits konnten nicht gelesen werden.",
   "7f885e0e9626b3d2": "Keine Limits gemeldet.",
   "0c6e1cc420310b66": [
@@ -5994,6 +5993,8 @@
   "b8b564f4038a8c82": [["days"], " T. ", ["hours"], " Std."],
   "f721d8b0131c9d36": [["label"], " · noch ", ["count"], " · läuft ab in ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · noch ", ["count"]],
+  "71153c3862d91a2b": "Nächstes Guthaben verwenden",
+  "c51ead7844aa7d94": "Das nächste verfügbare Reset-Guthaben verwenden. Dies kann nicht rückgängig gemacht werden.",
   "f9caec72d5132aad": "Einlösen",
   "ba8e8fdf3b1af88d": [
     ["label"],
@@ -13255,8 +13256,8 @@
   ],
   "216ab7514aea1d61": "Ohne Agenten starten",
   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
-  "13a1515c1eebcd89": [
-    "Anonyme Nutzungsdaten sind in diesem Build standardmäßig deaktiviert. Setze",
+  "3a2d237aa2654d8a": [
+    "Produktnutzungsdaten sind in diesem Build standardmäßig deaktiviert. Setze",
     " ",
     {
       "t": "code",
@@ -13266,15 +13267,16 @@
         "v": "v"
       }
     },
-    " ",
-    ", um sie zu aktivieren, oder siehe die",
+    ", ",
+    "um sie zu aktivieren, oder sieh dir die",
     " ",
     {
       "t": "a",
       "i": 3,
       "c": "Datenschutzerklärung"
     },
-    "."
+    " ",
+    "an."
   ],
   "b33f35083757b42c": [
     "Siehe",
@@ -19290,8 +19292,8 @@
   ],
   "f21837892a7c1322": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "4caaafb5bd6e5556": "Rechtliches",
-  "425ef05d824eda08": [
-    "Wie wir mit deinen Daten umgehen. Anonyme Nutzungsdaten sind in diesem Build standardmäßig deaktiviert und können mit ",
+  "28341ded5058d571": [
+    "Wie wir mit deinen Daten umgehen. Produktnutzungsdaten sind in diesem Build standardmäßig deaktiviert und können mit ",
     ["envVar"],
     " aktiviert werden."
   ],

@@ -5922,7 +5922,6 @@
   "0f3a7823d6ec8641": [["provider"], " en ", ["environment"]],
   "bab82f0afb2e27af": "Permite el acceso al uso para mostrar los límites de este agente.",
   "8d4299c18369f2e4": "Esta cuenta no tiene límites de suscripción.",
-  "bedb03001df7056d": "Los límites se actualizan después del próximo turno.",
   "b44af9ec1c794684": "No se pudieron leer los límites.",
   "7f885e0e9626b3d2": "No se informaron límites.",
   "0c6e1cc420310b66": [
@@ -5935,6 +5934,8 @@
   "b8b564f4038a8c82": [["days"], " d ", ["hours"], " h"],
   "f721d8b0131c9d36": [["label"], " · quedan ", ["count"], " · caduca en ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · quedan ", ["count"]],
+  "71153c3862d91a2b": "Usar siguiente crédito",
+  "c51ead7844aa7d94": "Usa el siguiente crédito de restablecimiento disponible. No se puede deshacer.",
   "f9caec72d5132aad": "Usar",
   "ba8e8fdf3b1af88d": [["label"], ": ", ["description"], " No se puede deshacer."],
   "749971a0806cfceb": "No hay créditos de restablecimiento acumulados",
@@ -13120,8 +13121,8 @@
   ],
   "216ab7514aea1d61": "Empezar sin agente",
   "501ce2d99da8bfd1": "Configura un agente para empezar.",
-  "13a1515c1eebcd89": [
-    "Los datos de uso anónimos están desactivados de forma predeterminada en esta compilación. Establece",
+  "3a2d237aa2654d8a": [
+    "Los datos de uso del producto están desactivados de forma predeterminada en esta compilación. Establece",
     " ",
     {
       "t": "code",
@@ -13132,7 +13133,7 @@
       }
     },
     " ",
-    "para activarlos, o consulta la",
+    "para activarlos o consulta la",
     " ",
     {
       "t": "a",
@@ -19231,8 +19232,8 @@
   ],
   "f21837892a7c1322": "Consulta tus agentes, importa proyectos y configura tu teléfono.",
   "4caaafb5bd6e5556": "Legal",
-  "425ef05d824eda08": [
-    "Cómo tratamos tus datos. Los datos de uso anónimos están desactivados de forma predeterminada en esta compilación y pueden activarse con ",
+  "28341ded5058d571": [
+    "Cómo tratamos tus datos. Los datos de uso del producto están desactivados de forma predeterminada en esta compilación y se pueden activar con ",
     ["envVar"],
     "."
   ],

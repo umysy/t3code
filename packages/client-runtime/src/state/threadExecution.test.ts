@@ -24,11 +24,32 @@ import {
   deriveThreadActivityRun,
   deriveThreadRuntime,
   isBackgroundWorkStopPending,
+  limitRecoveryOwnsSnooze,
   presentRunStop,
   threadRuntimeHasInterruptibleRun,
 } from "./threadExecution.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
+
+describe("limitRecoveryOwnsSnooze", () => {
+  it("uses the recovery wake time when it precedes the provider reset", () => {
+    const runId = RunId.make("run:limited");
+
+    expect(
+      limitRecoveryOwnsSnooze({
+        runId,
+        resetAt: "2026-07-28T12:00:00.000Z",
+        recovery: {
+          runId,
+          resetAt: "2026-07-28T11:00:00.000Z",
+          snooze: true,
+          autoResume: true,
+        },
+        snoozedUntil: "2026-07-28T11:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
+});
 
 function request(
   id: string,

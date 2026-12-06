@@ -114,16 +114,26 @@ export async function fetchForkRelease(repository: string): Promise<ForkRelease 
   }
 }
 
-export async function resolveReleaseSha256(release: ForkRelease): Promise<string | undefined> {
-  if (release.apkSha256) return release.apkSha256;
-  if (!release.sha256Url) return undefined;
+async function fetchSidecarSha256(url: string): Promise<string | undefined> {
   try {
-    const response = await fetch(release.sha256Url);
-    if (!response.ok) return undefined;
-    return parseSha256Text(await response.text());
+    const response = await fetch(url);
+    return response.ok ? parseSha256Text(await response.text()) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Rejects without a published checksum: the native download only verifies against one. */
+export async function resolveReleaseSha256(release: ForkRelease): Promise<string> {
+  const sha256 =
+    release.apkSha256 ??
+    (release.sha256Url ? await fetchSidecarSha256(release.sha256Url) : undefined);
+  if (!sha256) {
+    throw new Error(
+      "Could not read this release's checksum, so the APK cannot be verified. Try again.",
+    );
+  }
+  return sha256;
 }
 
 const BYTES_PER_MB = 1024 * 1024;

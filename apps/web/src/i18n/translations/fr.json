@@ -5949,7 +5949,6 @@
   "0f3a7823d6ec8641": [["provider"], " sur ", ["environment"]],
   "bab82f0afb2e27af": "Autorisez l'accès à l'utilisation pour afficher les limites de cet agent.",
   "8d4299c18369f2e4": "Ce compte n’a pas de limites d’abonnement.",
-  "bedb03001df7056d": "Les limites se mettent à jour après le prochain tour.",
   "b44af9ec1c794684": "Impossible de lire les limites.",
   "7f885e0e9626b3d2": "Aucune limite signalée.",
   "0c6e1cc420310b66": [
@@ -5962,6 +5961,8 @@
   "b8b564f4038a8c82": [["days"], " j ", ["hours"], " h"],
   "f721d8b0131c9d36": [["label"], " · ", ["count"], " restants · expire dans ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · ", ["count"], " restants"],
+  "71153c3862d91a2b": "Utiliser le crédit suivant",
+  "c51ead7844aa7d94": "Utiliser le prochain crédit de réinitialisation disponible. Cette action est irréversible.",
   "f9caec72d5132aad": "Utiliser",
   "ba8e8fdf3b1af88d": [["label"], " : ", ["description"], " Cette action est irréversible."],
   "749971a0806cfceb": "Aucun crédit de réinitialisation en réserve",
@@ -13192,8 +13193,8 @@
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "13a1515c1eebcd89": [
-    "Les données d’utilisation anonymes sont désactivées par défaut dans cette version. Définissez",
+  "3a2d237aa2654d8a": [
+    "Les données d’utilisation du produit sont désactivées par défaut dans cette version. Définissez",
     " ",
     {
       "t": "code",
@@ -19335,8 +19336,8 @@
   ],
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "425ef05d824eda08": [
-    "Comment nous traitons vos données. Les données d’utilisation anonymes sont désactivées par défaut dans cette version et peuvent être activées avec ",
+  "28341ded5058d571": [
+    "Comment nous traitons vos données. Les données d’utilisation du produit sont désactivées par défaut dans cette version et peuvent être activées avec ",
     ["envVar"],
     "."
   ],

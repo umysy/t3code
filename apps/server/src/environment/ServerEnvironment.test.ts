@@ -261,6 +261,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
+  it.effect("refuses a dev server on the live state directory before writing to it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-live-home-" });
+      const config = {
+        ...(yield* makeServerConfig(`${home}/.t3`)),
+        devUrl: new URL("http://localhost:5173"),
+      };
+      expect(config.stateDir).toMatch(/[\\/]\.t3[\\/]userdata$/);
+      yield* fileSystem.makeDirectory(config.stateDir, { recursive: true });
+      // A production server marked this directory; that must not let a dev server in.
+      yield* fileSystem.writeFileString(`${config.stateDir}/environment-role`, "production\n");
+
+      const exit = yield* Effect.gen(function* () {
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* serverEnvironment.getDescriptor;
+      }).pipe(
+        Effect.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provide(layerEmptySecretStore),
+            Layer.provide(Layer.succeed(ServerConfig.ServerConfig, config)),
+          ),
+        ),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.exit,
+      );
+
+      expect(exit._tag).toBe("Failure");
+      expect(String(exit)).toContain("ServerEnvironmentRoleSafetyError");
+      expect(yield* fileSystem.exists(config.environmentIdPath)).toBe(false);
+    }),
+  );
+
   it.effect("persists the environment id across service restarts", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

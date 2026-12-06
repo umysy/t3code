@@ -343,6 +343,109 @@ describe("usageAccountMatrix", () => {
     });
   });
 
+  it("matches Antigravity model families to official usage windows", () => {
+    const envA = EnvironmentId.make("env-a");
+    const account = makeAccount({
+      key: "env-a:antigravity",
+      driver: ANTIGRAVITY,
+      current: true,
+      sourceKind: undefined,
+      environments: [{ environmentId: envA, label: "Local" }],
+      redeem: {
+        environmentId: envA,
+        input: { instanceId: ProviderInstanceId.make("antigravity") },
+      },
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [
+          {
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude & GPT (shared) · 5-hour",
+            usedPercent: 0,
+            windowDurationMins: 300,
+          },
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 100,
+            windowDurationMins: 300,
+          },
+        ],
+      },
+    });
+
+    expect(
+      selectComposerFiveHourQuota([account], ANTIGRAVITY, envA, NOW, {
+        model: "gemini-3.1-argon",
+      }),
+    ).toMatchObject({ remainingPercent: 0, windowLabel: "5h" });
+    expect(
+      selectComposerFiveHourQuota([account], ANTIGRAVITY, envA, NOW, {
+        model: "claude-opus-5-5",
+      }),
+    ).toMatchObject({ remainingPercent: 100 });
+    expect(
+      selectComposerFiveHourQuota([account], ANTIGRAVITY, envA, NOW, {
+        model: "gpt-5",
+      }),
+    ).toMatchObject({ remainingPercent: 100 });
+  });
+
+  it("scopes composer quotas to the thread environment and excludes disabled recommendations", () => {
+    const envA = EnvironmentId.make("env-a");
+    const envB = EnvironmentId.make("env-b");
+    const accountA = makeAccount({
+      key: "machine-a",
+      current: true,
+      environments: [],
+      origins: [
+        {
+          environmentId: envA,
+          environmentLabel: "Machine A",
+          sourceKind: "hub",
+          sourceAccountId: "machine-a",
+        },
+      ],
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 80 }],
+      },
+    });
+    const accountB = makeAccount({
+      key: "machine-b",
+      current: false,
+      environments: [],
+      origins: [
+        {
+          environmentId: envB,
+          environmentLabel: "Machine B",
+          sourceKind: "hub",
+          sourceAccountId: "machine-b",
+        },
+      ],
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 10 }],
+      },
+    });
+    const disabled = makeAccount({
+      key: "disabled-full",
+      current: false,
+      enabled: false,
+      environments: [{ environmentId: envA, label: "Machine A" }],
+      limits: {
+        checkedAt: "2026-11-28T11:55:00.000Z",
+        windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 0 }],
+      },
+    });
+
+    const selected = selectComposerFiveHourQuota([accountB, disabled, accountA], CODEX, envA, NOW);
+    expect(selected).toMatchObject({ accountKey: "machine-a", remainingPercent: 20 });
+    expect(selected?.idlestAccount).toBeUndefined();
+  });
+
   it("merges duplicate CMA accounts across environments and native Codex into one row", () => {
     const cloudEnv = EnvironmentId.make("env-cloud");
     const pcEnv = EnvironmentId.make("env-pc");

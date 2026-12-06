@@ -6,14 +6,9 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
-import { CmaUsageReader, cliInvocation, decodeCmaJson } from "../cma/cmaUsageReader.ts";
+import { CmaUsageReader, cliInvocation } from "../cma/cmaUsageReader.ts";
 
-const BestAccount = Schema.Struct({
-  accountIndex: Schema.Int.check(Schema.isGreaterThan(0)),
-  reason: Schema.optionalKey(Schema.String),
-});
-const decodeBestAccount = Schema.decodeUnknownEffect(BestAccount);
-const Operation = Schema.Literals(["rotation", "best", "switch", "unpin"]);
+const Operation = Schema.Literals(["rotation", "switch", "unpin"]);
 type Operation = typeof Operation.Type;
 
 export class CmaPoolError extends Schema.TaggedError<CmaPoolError>()("CmaPoolError", {
@@ -40,7 +35,6 @@ export class CmaPoolAdapter extends Context.Service<
   {
     readonly readRotationStatus: () => Effect.Effect<{ readonly enabled: boolean }, CmaPoolError>;
     readonly setRotationEnabled: (enabled: boolean) => Effect.Effect<void, CmaPoolError>;
-    readonly selectBestAccount: () => Effect.Effect<typeof BestAccount.Type, CmaPoolError>;
     readonly switchAccount: (accountRef: string) => Effect.Effect<void, CmaPoolError>;
     readonly pinAccount: (accountRef: string) => Effect.Effect<void, CmaPoolError>;
     readonly unpinAccount: () => Effect.Effect<void, CmaPoolError>;
@@ -97,22 +91,6 @@ const make = Effect.gen(function* () {
     yield* run("rotation", [enabled ? "enable" : "disable"]);
   });
 
-  const decodeBest = Effect.fn("CmaPoolAdapter.decodeBest")(function* (output: string) {
-    const json = yield* Effect.try({
-      try: () => decodeCmaJson(output),
-      catch: () => new CmaPoolError({ operation: "best", reason: "invalidOutput" }),
-    });
-    return yield* decodeBestAccount(json);
-  });
-
-  const selectBestAccount = Effect.fn("CmaPoolAdapter.selectBestAccount")(function* () {
-    const { stdout, stderr } = yield* run("best", ["--json"]);
-    return yield* decodeBest(stdout).pipe(
-      Effect.catch(() => decodeBest(stderr)),
-      Effect.mapError(() => new CmaPoolError({ operation: "best", reason: "invalidOutput" })),
-    );
-  });
-
   const pinAccount = Effect.fn("CmaPoolAdapter.pinAccount")(function* (accountRef: string) {
     const ref = Option.isSome(reader)
       ? yield* reader.value
@@ -145,7 +123,6 @@ const make = Effect.gen(function* () {
   return CmaPoolAdapter.of({
     readRotationStatus,
     setRotationEnabled,
-    selectBestAccount,
     switchAccount,
     pinAccount,
     unpinAccount,

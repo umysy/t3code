@@ -30,6 +30,7 @@ const now = 0;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const codex = ProviderDriverKind.make("codex");
 const claude = ProviderDriverKind.make("claudeAgent");
+const antigravity = ProviderDriverKind.make("antigravity");
 const primary = ProviderInstanceId.make("primary");
 const backup = ProviderInstanceId.make("backup");
 const model = "requested-model";
@@ -203,6 +204,47 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       }),
     );
   });
+
+  it.effect("uses the Antigravity 3p window for Claude models", () =>
+    withPool(
+      {
+        providers: [
+          provider(antigravity, primary, {
+            checkedAt: iso(0),
+            windows: [
+              {
+                id: "gemini-5h",
+                kind: "session",
+                label: "Gemini · 5-hour",
+                usedPercent: 100,
+                resetsAt: iso(30_000),
+              },
+              {
+                id: "3p-5h",
+                kind: "session",
+                label: "Claude & GPT (shared) · 5-hour",
+                usedPercent: 0,
+                resetsAt: iso(30_000),
+              },
+            ],
+          }),
+        ],
+      },
+      Effect.gen(function* () {
+        const resolution = yield* resolve({
+          ...candidate,
+          latestRunId: RunId.make("run:antigravity-claude"),
+          modelSelection: { instanceId: primary, model: "claude-opus-5-5" },
+        });
+
+        expect(resolution.command).toMatchObject({
+          type: "message.dispatch",
+          commandId: "limit-retry:thread:limited:run:antigravity-claude",
+          text: "Continue where you left off.",
+        });
+      }),
+    ),
+  );
 
   it.effect("retries the same account once when quota read after the failure has room", () => {
     const commands: string[] = [];

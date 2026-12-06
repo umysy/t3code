@@ -5818,7 +5818,6 @@
   "0f3a7823d6ec8641": [["provider"], " on ", ["environment"]],
   "bab82f0afb2e27af": "Allow usage access to show this agent's limits.",
   "8d4299c18369f2e4": "This account has no subscription limits.",
-  "bedb03001df7056d": "Limits update after the next turn.",
   "b44af9ec1c794684": "Could not read limits.",
   "7f885e0e9626b3d2": "No limits reported.",
   "0c6e1cc420310b66": [
@@ -5831,6 +5830,8 @@
   "b8b564f4038a8c82": [["days"], "d ", ["hours"], "h"],
   "f721d8b0131c9d36": [["label"], " · ", ["count"], " left · expires in ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · ", ["count"], " left"],
+  "71153c3862d91a2b": "Use next credit",
+  "c51ead7844aa7d94": "Use the next available reset credit. This cannot be undone.",
   "f9caec72d5132aad": "Use",
   "ba8e8fdf3b1af88d": [["label"], ": ", ["description"], " This cannot be undone."],
   "749971a0806cfceb": "No reset credits banked",
@@ -12908,8 +12909,8 @@
   ],
   "216ab7514aea1d61": "Start without an agent",
   "501ce2d99da8bfd1": "Set up one agent to start.",
-  "13a1515c1eebcd89": [
-    "Anonymous usage data is off by default in this build. Set",
+  "3a2d237aa2654d8a": [
+    "Product usage data is off by default in this build. Set",
     " ",
     {
       "t": "code",
@@ -19005,8 +19006,8 @@
   ],
   "f21837892a7c1322": "See your agents, import projects, and set up your phone.",
   "4caaafb5bd6e5556": "Legal",
-  "425ef05d824eda08": [
-    "How we handle your data. Anonymous usage data is off by default in this build and can be enabled with ",
+  "28341ded5058d571": [
+    "How we handle your data. Product usage data is off by default in this build and can be enabled with ",
     ["envVar"],
     "."
   ],

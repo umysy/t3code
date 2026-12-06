@@ -29,18 +29,15 @@ const adapterWith = (run: ProcessRunner.ProcessRunner["Service"]["run"]) =>
     ),
   );
 
-it.effect("decodes the effective rotation setting and the 1-based best account", () =>
+it.effect("decodes the effective rotation setting", () =>
   Effect.gen(function* () {
     const cma = yield* Cma.CmaPoolAdapter;
     expect(yield* cma.readRotationStatus()).toEqual({ enabled: true });
-    expect(yield* cma.selectBestAccount()).toEqual({ accountIndex: 2, reason: "quota available" });
   }).pipe(
     Effect.provide(
-      adapterWith(({ args }) =>
+      adapterWith(() =>
         Effect.succeed(
-          args.join(" ") === "rotation status"
-            ? output("\x1b[32mRuntime rotation proxy: enabled\x1b[0m\nStored setting: disabled")
-            : output("wrapper notice", 0, '{"accountIndex":2,"reason":"quota available"}'),
+          output("\x1b[32mRuntime rotation proxy: enabled\x1b[0m\nStored setting: disabled"),
         ),
       ),
     ),
@@ -58,7 +55,6 @@ it.effect("reports missing CLI, nonzero exit, malformed output, and invalid acco
     expect(yield* Effect.flip(cma.setRotationEnabled(false))).toMatchObject({
       reason: "commandFailed",
     });
-    expect(yield* Effect.flip(cma.selectBestAccount())).toMatchObject({ reason: "invalidOutput" });
     expect(yield* Effect.flip(cma.pinAccount("1&other"))).toMatchObject({ reason: "invalidRef" });
   }).pipe(
     Effect.provide(

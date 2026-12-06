@@ -58,7 +58,7 @@ export async function downloadForkApk(
       release.apkUrl,
       release.version,
       release.apkSizeBytes ?? null,
-      expectedSha256 ?? null,
+      expectedSha256,
     );
   } finally {
     subscription?.remove();

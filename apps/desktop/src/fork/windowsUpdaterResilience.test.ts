@@ -292,12 +292,13 @@ describe("windowsUpdaterResilience", () => {
               T3CODE_APP_EXE: "T3 Code Fork.exe",
               T3CODE_LOG_DIR: logDir,
               T3CODE_SKIP_ROLLBACK_GUARD: "1",
+              T3CODE_ROLLBACK_DIR: `${instDir}.t3-rollback-installer`,
             },
           },
         );
         expect(result.status).toBe(0);
         const rollbackDir = result.stdout.trim();
-        expect(rollbackDir.startsWith(`${instDir}.t3-rollback-`)).toBe(true);
+        expect(rollbackDir).toBe(`${instDir}.t3-rollback-installer`);
         expect(NodeFS.existsSync(instDir)).toBe(false);
         expect(NodeFS.existsSync(NodePath.join(rollbackDir, "T3 Code Fork.exe"))).toBe(true);
         expect(NodeFS.readFileSync(NodePath.join(logDir, "nsis-install.log"), "utf8")).toContain(
@@ -334,6 +335,10 @@ describe("windowsUpdaterResilience", () => {
         const execSwapIdx = beforeUninstall.indexOf("nsExec::ExecToStack");
         expect(setOutPluginsIdx).toBeGreaterThan(-1);
         expect(execSwapIdx).toBeGreaterThan(setOutPluginsIdx);
+        // On ARM64 the x86 installer must not run the emulated PowerShell, and a hang must time out.
+        expect(beforeUninstall).toContain("Sysnative");
+        expect(beforeUninstall).toMatch(/nsExec::ExecToStack \/TIMEOUT=\d+ '"\$t3SwapPowerShell"/);
+        expect(beforeUninstall).toContain('Rename "$t3SwapTarget" "$INSTDIR"');
       } finally {
         helper.kill();
         NodeFS.rmSync(tmpRoot, { recursive: true, force: true });

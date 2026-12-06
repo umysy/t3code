@@ -38,6 +38,8 @@
 
 !ifndef BUILD_UNINSTALLER
 Var /GLOBAL t3RollbackDir
+Var /GLOBAL t3SwapTarget
+Var /GLOBAL t3SwapPowerShell
 
 !macro customInit
   Push $0
@@ -60,6 +62,15 @@ Var /GLOBAL t3RollbackDir
   ${AndIf} $INSTDIR != ""
   ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   ${AndIf} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ; NSIS is x86, so on ARM64 $SYSDIR holds the emulated PowerShell that can hang in Get-CimInstance.
+    StrCpy $t3SwapPowerShell "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ${If} ${IsNativeARM64}
+    ${AndIf} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+      StrCpy $t3SwapPowerShell "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    ${EndIf}
+    ; Named here so a swap the timeout kills mid-way can still be undone below.
+    System::Call 'kernel32::GetTickCount()i.r0'
+    StrCpy $t3SwapTarget "$INSTDIR.t3-rollback-$0"
     ; Release NSIS's own CWD handle on $INSTDIR (set by .onInit's `SetOutPath $INSTDIR`)
     ; so t3-update-swap.ps1 can atomically move $INSTDIR to the rollback directory.
     SetOutPath "$PLUGINSDIR"
@@ -69,12 +80,21 @@ Var /GLOBAL t3RollbackDir
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_APP_EXE", t "${APP_EXECUTABLE_FILENAME}")'
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_LOG_DIR", t "$LOCALAPPDATA\t3code-updater")'
-    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\t3-update-swap.ps1"'
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_ROLLBACK_DIR", t "$t3SwapTarget")'
+    nsExec::ExecToStack /TIMEOUT=60000 '"$t3SwapPowerShell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\t3-update-swap.ps1"'
     Pop $0
     Pop $1
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", p 0)'
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_APP_EXE", p 0)'
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_LOG_DIR", p 0)'
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_ROLLBACK_DIR", p 0)'
+    ${If} $0 != 0
+    ${AndIfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    ${AndIf} ${FileExists} "$t3SwapTarget\${APP_EXECUTABLE_FILENAME}"
+      DetailPrint "T3 directory swap did not finish ($0); restoring the previous install."
+      RMDir "$INSTDIR"
+      Rename "$t3SwapTarget" "$INSTDIR"
+    ${EndIf}
     ${If} $0 == 0
     ${AndIf} $1 != ""
       StrCpy $t3RollbackDir $1

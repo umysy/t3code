@@ -180,11 +180,6 @@ export function isAccountInErrorState(account: LimitAccount): boolean {
   return account.limits.windows.length === 0 && Boolean(account.sourceError);
 }
 
-/** No limits yet, but expected: the provider's next turn renews what the read needs. */
-export function isAccountAwaitingTurn(account: LimitAccount): boolean {
-  return account.limits.unavailable?.awaitingTurn === true;
-}
-
 export function accountErrorMessage(account: LimitAccount): string | undefined {
   if (account.limits.unavailable?.message) return account.limits.unavailable.message;
   if (account.sourceError) return account.sourceError;
@@ -841,22 +836,14 @@ function accountDisplayLabel(account: LimitAccount): string {
   return account.email ?? account.displayName ?? account.sourceLabel ?? String(account.driver);
 }
 
-function antigravityModelBucketMatches(windowId: string, model: string): boolean {
+export function antigravityModelBucketMatches(windowId: string, model: string): boolean {
   const id = windowId.toLowerCase();
   const normalizedModel = model.toLowerCase();
-  if (normalizedModel.includes("argon")) return id.startsWith("gemini-argon-");
-  if (normalizedModel.includes("carbon")) return id.startsWith("gemini-carbon-");
-  if (normalizedModel.startsWith("claude") || normalizedModel.startsWith("gpt")) {
-    return id.startsWith("3p-") || id.startsWith("claude-") || id.startsWith("gpt-");
-  }
-  if (normalizedModel.startsWith("gemini")) {
-    return (
-      id.startsWith("gemini-") &&
-      !id.startsWith("gemini-argon-") &&
-      !id.startsWith("gemini-carbon-")
-    );
-  }
-  return false;
+  const family = normalizedModel.match(/^(gemini|claude|gpt)-/)?.[1];
+  const pool = id.match(/^(gemini|3p)-/)?.[1];
+  return (
+    pool === undefined || family === undefined || (pool === "gemini") === (family === "gemini")
+  );
 }
 
 function selectComposerWindow(
@@ -914,21 +901,24 @@ export function selectComposerFiveHourQuota(
 ): ComposerFiveHourQuota | null {
   if (!activeDriver) return null;
 
-  const deduped = deduplicateUsageAccounts(accounts);
-  const matchingDriver = deduped.filter(
-    (account) => account.driver === activeDriver && !isAccountInErrorState(account),
+  const matchingDriver = accounts.filter(
+    (account) =>
+      account.driver === activeDriver &&
+      account.enabled !== false &&
+      !isAccountInErrorState(account),
   );
   if (matchingDriver.length === 0) return null;
 
   const envScoped = activeEnvironmentId
     ? matchingDriver.filter(
         (account) =>
-          account.environments.length === 0 ||
           account.environments.some((env) => env.environmentId === activeEnvironmentId) ||
-          account.redeem?.environmentId === activeEnvironmentId,
+          account.origins?.some((origin) => origin.environmentId === activeEnvironmentId) ||
+          account.redeem?.environmentId === activeEnvironmentId ||
+          (account.sourceKind !== "cma" && account.environments.length === 0),
       )
     : matchingDriver;
-  const candidates = envScoped.length > 0 ? envScoped : matchingDriver;
+  const candidates = deduplicateUsageAccounts(envScoped);
 
   const withWindow = candidates
     .map((account) => ({ account, window: selectComposerWindow(account, options?.model) }))

@@ -38,7 +38,6 @@ export function makeUnavailableUsageLimits(input: {
   readonly checkedAt: string;
   readonly reason: "unsupported" | "probeFailed";
   readonly message?: string;
-  readonly awaitingTurn?: boolean;
 }): ServerProviderUsageLimits {
   return {
     checkedAt: input.checkedAt,
@@ -46,7 +45,6 @@ export function makeUnavailableUsageLimits(input: {
     unavailable: {
       reason: input.reason,
       ...(input.message ? { message: input.message } : {}),
-      ...(input.awaitingTurn ? { awaitingTurn: true } : {}),
     },
   };
 }

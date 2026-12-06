@@ -5891,7 +5891,6 @@
   "0f3a7823d6ec8641": [["provider"], " på ", ["environment"]],
   "bab82f0afb2e27af": "Tillåt användningsåtkomst för att visa den här agentens gränser.",
   "8d4299c18369f2e4": "Det här kontot har inga prenumerationsgränser.",
-  "bedb03001df7056d": "Gränserna uppdateras efter nästa tur.",
   "b44af9ec1c794684": "Kunde inte läsa gränser.",
   "7f885e0e9626b3d2": "Inga gränser rapporterades.",
   "0c6e1cc420310b66": [
@@ -5904,6 +5903,8 @@
   "b8b564f4038a8c82": [["days"], " d ", ["hours"], " h"],
   "f721d8b0131c9d36": [["label"], " · ", ["count"], " kvar · går ut om ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · ", ["count"], " kvar"],
+  "71153c3862d91a2b": "Använd nästa kredit",
+  "c51ead7844aa7d94": "Använd nästa tillgängliga återställningskredit. Det går inte att ångra.",
   "f9caec72d5132aad": "Använd",
   "ba8e8fdf3b1af88d": [["label"], ": ", ["description"], " Det går inte att ångra."],
   "749971a0806cfceb": "Inga sparade återställningskrediter",
@@ -13059,8 +13060,8 @@
   ],
   "216ab7514aea1d61": "Starta utan agent",
   "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",
-  "13a1515c1eebcd89": [
-    "Anonym användningsdata är avstängd som standard i den här versionen. Ange",
+  "3a2d237aa2654d8a": [
+    "Produktanvändningsdata är avstängd som standard i den här versionen. Ange",
     " ",
     {
       "t": "code",
@@ -19130,8 +19131,8 @@
   ],
   "f21837892a7c1322": "Se dina agenter, importera projekt och konfigurera din telefon.",
   "4caaafb5bd6e5556": "Juridiskt",
-  "425ef05d824eda08": [
-    "Hur vi hanterar dina data. Anonym användningsdata är avstängd som standard i den här versionen och kan aktiveras med ",
+  "28341ded5058d571": [
+    "Hur vi hanterar dina data. Produktanvändningsdata är avstängd som standard i den här versionen och kan aktiveras med ",
     ["envVar"],
     "."
   ],

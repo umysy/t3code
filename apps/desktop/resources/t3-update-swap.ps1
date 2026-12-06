@@ -48,7 +48,7 @@ function Find-InstallProcesses {
     if ($roots.ContainsKey([int]$p.ProcessId) -or ($parent -and $parent.CreationDate -le $p.CreationDate)) { $p }
   }
 }
-$rollback = $inst + '.t3-rollback-' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+$rollback = if ($env:T3CODE_ROLLBACK_DIR) { $env:T3CODE_ROLLBACK_DIR } else { $inst + '.t3-rollback-' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
 $moved = $false
 $lastErr = ''
 $timer = [Diagnostics.Stopwatch]::StartNew()

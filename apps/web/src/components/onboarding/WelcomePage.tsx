@@ -377,7 +377,7 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
       {telemetryOff === undefined ? (
         // fork: telemetry defaults to off in this build
         <T>
-          Anonymous usage data is off by default in this build. Set{" "}
+          Product usage data is off by default in this build. Set{" "}
           <code>
             <Var>{"T3CODE_TELEMETRY_ENABLED=true"}</Var>
           </code>{" "}

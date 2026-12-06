@@ -122,6 +122,8 @@ const makeIdentity = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const random = yield* SecureRandom.SecureRandom;
+  // Before anything below can write into the state directory.
+  yield* resolveSafeEnvironmentRole(serverConfig);
 
   const readPersistedEnvironmentId = Effect.gen(function* () {
     const exists = yield* fileSystem.exists(serverConfig.environmentIdPath).pipe(
@@ -217,7 +219,7 @@ const makeIdentity = Effect.gen(function* () {
   });
 });
 
-const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSafeEnvironmentRole")(
+export const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSafeEnvironmentRole")(
   function* (serverConfig: Pick<ServerConfig.ServerConfig["Service"], "stateDir" | "devUrl">) {
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -228,7 +230,12 @@ const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSafeEnvir
       Effect.map((value) => roleFromString(value)),
       Effect.orElseSucceed(() => undefined),
     );
-    const environmentRole = configuredRole ?? persistedRole ?? defaultEnvironmentRole(serverConfig);
+    // A dev server is development even when it is pointed at a directory a production server marked.
+    const environmentRole =
+      configuredRole ??
+      (serverConfig.devUrl !== undefined ? "development" : undefined) ??
+      persistedRole ??
+      defaultEnvironmentRole(serverConfig);
     const liveStateDir = path.join(yield* HostProcess.HomeDirectory, ".t3", "userdata");
     const resolvedStateDir = yield* fileSystem
       .realPath(serverConfig.stateDir)

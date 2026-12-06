@@ -10984,7 +10984,6 @@
   "0f3a7823d6ec8641": [["provider"], " na ", ["environment"]],
   "bab82f0afb2e27af": "Zezwól na dostęp do użycia, aby zobaczyć limity tego agenta.",
   "8d4299c18369f2e4": "To konto nie ma limitów subskrypcji.",
-  "bedb03001df7056d": "Limity aktualizują się po następnej turze.",
   "b44af9ec1c794684": "Nie udało się odczytać limitów.",
   "7f885e0e9626b3d2": "Brak zgłoszonych limitów.",
   "0c6e1cc420310b66": [
@@ -10997,6 +10996,8 @@
   "b8b564f4038a8c82": [["days"], " dni ", ["hours"], " godz."],
   "f721d8b0131c9d36": [["label"], " · pozostało ", ["count"], " · wygasa za ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · pozostało ", ["count"]],
+  "71153c3862d91a2b": "Użyj następnego kredytu",
+  "c51ead7844aa7d94": "Użyj następnego dostępnego kredytu resetu. Nie można tego cofnąć.",
   "f9caec72d5132aad": "Użyj",
   "ba8e8fdf3b1af88d": [["label"], ": ", ["description"], " Tego nie można cofnąć."],
   "749971a0806cfceb": "Brak odłożonych kredytów resetu",

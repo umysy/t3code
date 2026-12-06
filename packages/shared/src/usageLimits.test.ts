@@ -15,7 +15,6 @@ import {
   withUsageLimitsCommands,
   collectLimitAccounts,
   collectLimitPools,
-  diagnoseLimitPresentations,
   elapsedShare,
   exhaustedUsageWindow,
   formatAccountOrigins,
@@ -23,6 +22,7 @@ import {
   paceRemainingPercent,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
+import { resetCreditChoices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -251,13 +251,6 @@ describe("pools", () => {
     expect(accounts[0]?.origins).toHaveLength(3);
     expect(formatAccountOrigins(accounts[0]!)).toBe("Laptop, Desktop");
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(55);
-
-    const diagnostic = diagnoseLimitPresentations(input);
-    expect(diagnostic.environmentCount).toBe(2);
-    expect(diagnostic.accounts).toHaveLength(1);
-    expect(diagnostic.accounts[0]?.formattedOrigins).toBe("Laptop, Desktop");
-    expect(diagnostic.accounts[0]?.originEnvironmentIds).toEqual(["env-a", "env-b"]);
-    expect(JSON.stringify(diagnostic)).not.toContain("same@example.com");
 
     // Hub-only account on one environment must keep its environment prefix under All environments.
     const hubOnlyMultiEnv = new Map([
@@ -1126,5 +1119,81 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+
+  it("changes coverage when its only account is disabled or enabled", () => {
+    const enabled = [{ ...base, accounts: [{ ...codexAccount, enabled: true }] }];
+    const disabled = [{ ...base, accounts: [{ ...codexAccount, enabled: false }] }];
+
+    expect(sameUsageLimitCommandCoverage(enabled, disabled)).toBe(false);
+    expect(sameUsageLimitCommandCoverage(disabled, enabled)).toBe(false);
+  });
+});
+
+describe("resetCreditChoices", () => {
+  it("offers CMA's next-credit action while retaining each credit kind in the summary", () => {
+    const choices = resetCreditChoices(
+      {
+        availableCount: 3,
+        options: [
+          {
+            creditId: "weekly",
+            label: "Weekly",
+            description: "Restores weekly quota",
+            availableCount: 2,
+            expiresAt: "2026-09-04T12:00:00.000Z",
+          },
+          {
+            creditId: "session",
+            label: "Session",
+            description: "Restores session quota",
+            availableCount: 1,
+          },
+        ],
+      },
+      {
+        sourceId: UsageLimitSourceId.make("cma"),
+        accountId: "account-1",
+        creditId: "cma-next",
+      },
+      now,
+    );
+
+    expect(choices).toHaveLength(1);
+    expect(choices[0]).toMatchObject({
+      actionLabel: "Use next credit",
+      input: { creditId: "cma-next" },
+    });
+    expect(choices[0]?.summary).toContain("Weekly");
+    expect(choices[0]?.summary).toContain("2 left");
+    expect(choices[0]?.summary).toContain("expires in 1d 0h");
+    expect(choices[0]?.summary).toContain("Session");
+    expect(choices[0]?.summary).toContain("1 left");
+  });
+
+  it("keeps non-CMA reset credits individually selectable", () => {
+    const choices = resetCreditChoices(
+      {
+        availableCount: 1,
+        options: [
+          {
+            creditId: "weekly",
+            label: "Weekly",
+            description: "Restores weekly quota",
+            availableCount: 1,
+          },
+        ],
+      },
+      {
+        sourceId: UsageLimitSourceId.make("hub"),
+        accountId: "account-1",
+        creditId: "weekly",
+      },
+      now,
+    );
+
+    expect(choices).toHaveLength(1);
+    expect(choices[0]?.actionLabel).toBe("Use");
+    expect(choices[0]?.input).toMatchObject({ creditId: "weekly" });
   });
 });

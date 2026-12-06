@@ -2550,7 +2550,7 @@ export function AboutSettingsPanel() {
           description={
             telemetryOff === undefined
               ? // fork: telemetry defaults to off in this build
-                gt`How we handle your data. Anonymous usage data is off by default in this build and can be enabled with ${{ envVar: "T3CODE_TELEMETRY_ENABLED=true" }}.`
+                gt`How we handle your data. Product usage data is off by default in this build and can be enabled with ${{ envVar: "T3CODE_TELEMETRY_ENABLED=true" }}.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={

@@ -12,7 +12,6 @@ import {
   getExpiryWarning,
   getQuotaSeverity,
   groupAccountsByProvider,
-  isAccountAwaitingTurn,
   isAccountInErrorState,
   type MatrixQuotaPool,
   type PoolAvailabilityWinner,
@@ -304,13 +303,6 @@ function ErrorNotice({
   readonly refreshing: boolean;
 }) {
   const gt = useGT();
-  if (isAccountAwaitingTurn(account)) {
-    return (
-      <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-        {gt`Limits update after the next turn.`}
-      </p>
-    );
-  }
   return (
     <div
       role="status"
@@ -689,11 +681,7 @@ function MatrixRow({
                 <AccountPoolBadges rows={poolRows} current={account.current} />
               </span>
             </span>
-            {errored && isAccountAwaitingTurn(account) ? (
-              <span className="col-span-2 truncate text-2xs text-muted-foreground sm:col-span-3">
-                {gt`Limits update after the next turn.`}
-              </span>
-            ) : errored ? (
+            {errored ? (
               <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
                 <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">

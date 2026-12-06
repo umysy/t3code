@@ -24,10 +24,12 @@ import { windowLimitsModel } from "../../provider/claudeUsageLimits.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { antigravityModelBucketMatches } from "@t3tools/shared/fork/usageAccountMatrix";
 import { AccountPoolService } from "./AccountPoolService.ts";
 import { selectAccount, type AccountPoolEntry } from "./accountPoolSelection.ts";
 
 const codex = ProviderDriverKind.make("codex");
+const antigravity = ProviderDriverKind.make("antigravity");
 
 export class PoolRecoveryDispatch extends Context.Reference<"switch" | "pool-reset" | undefined>(
   "t3/fork/accountPool/PoolRecoveryDispatch",
@@ -60,13 +62,19 @@ export class UsageLimitFailoverHook extends Context.Service<
   }
 >()("t3/fork/accountPool/usageLimitFailoverHook") {}
 
-const quotaWindows = (limits: ServerProviderUsageLimits | undefined, model?: string) =>
+const quotaWindows = (
+  limits: ServerProviderUsageLimits | undefined,
+  model?: string,
+  driver?: ProviderDriverKind,
+) =>
   (limits?.windows ?? [])
     .filter(
       (window) =>
         model === undefined ||
-        (windowLimitsModel(window, model) &&
-          (window.modelIds === undefined || window.modelIds.includes(model))),
+        (driver === antigravity
+          ? antigravityModelBucketMatches(window.id, model)
+          : windowLimitsModel(window, model) &&
+            (window.modelIds === undefined || window.modelIds.includes(model))),
     )
     .map(({ kind, usedPercent, resetsAt }) => ({
       kind,
@@ -80,10 +88,11 @@ const hasQuotaLeftSince = (
   since: number,
   nowMs: number,
   model: string,
+  driver: ProviderDriverKind,
 ) => {
   if (!limits || limits.unavailable || limits.zeroSpendCap) return false;
   if (!(Date.parse(limits.checkedAt) >= since)) return false;
-  const active = quotaWindows(limits, model).filter(
+  const active = quotaWindows(limits, model, driver).filter(
     ({ resetsAt }) => resetsAt === undefined || resetsAt > nowMs,
   );
   return active.length > 0 && active.every(({ usedPercent }) => usedPercent < 100);
@@ -103,7 +112,7 @@ const instanceEntry = (provider: ServerProvider, model?: string): AccountPoolEnt
   enabled: isReady(provider),
   modelSlugs: provider.models.flatMap(({ slug, aliases }) => [slug, ...(aliases ?? [])]),
   rateLimited: provider.usageLimits?.zeroSpendCap === true,
-  windows: quotaWindows(provider.usageLimits, model),
+  windows: quotaWindows(provider.usageLimits, model, provider.driver),
 });
 
 const make = Effect.gen(function* () {
@@ -136,7 +145,7 @@ const make = Effect.gen(function* () {
           rateLimited:
             account.usageLimits.unavailable !== undefined ||
             account.usageLimits.zeroSpendCap === true,
-          windows: quotaWindows(account.usageLimits, model),
+          windows: quotaWindows(account.usageLimits, model, account.driver),
         })),
       );
 
@@ -331,7 +340,7 @@ const make = Effect.gen(function* () {
       firstLook &&
       !currentRecovered &&
       !retriedSameAccount &&
-      hasQuotaLeftSince(currentLimits, completedAt, nowMs, modelSelection.model)
+      hasQuotaLeftSince(currentLimits, completedAt, nowMs, modelSelection.model, driverKind)
     ) {
       sameAccountRetries.add(latestRunId);
       const identity = `limit-retry:${thread.id}:${latestRunId}`;

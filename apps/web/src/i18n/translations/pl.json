@@ -6640,7 +6640,6 @@
   "0f3a7823d6ec8641": [["provider"], " na ", ["environment"]],
   "bab82f0afb2e27af": "Zezwól na dostęp do użycia, aby zobaczyć limity tego agenta.",
   "8d4299c18369f2e4": "To konto nie ma limitów subskrypcji.",
-  "bedb03001df7056d": "Limity aktualizują się po następnej turze.",
   "b44af9ec1c794684": "Nie udało się odczytać limitów.",
   "7f885e0e9626b3d2": "Nie zgłoszono żadnych limitów.",
   "0c6e1cc420310b66": [
@@ -6653,6 +6652,8 @@
   "b8b564f4038a8c82": [["days"], "d ", ["hours"], "h"],
   "f721d8b0131c9d36": [["label"], " · pozostało ", ["count"], " · wygasa za ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · pozostało ", ["count"]],
+  "71153c3862d91a2b": "Wykorzystaj następny kredyt",
+  "c51ead7844aa7d94": "Wykorzystaj następny dostępny kredyt resetu. Nie można tego cofnąć.",
   "f9caec72d5132aad": "Użycie",
   "ba8e8fdf3b1af88d": [["label"], ": ", ["description"], " Tego nie można cofnąć."],
   "749971a0806cfceb": "Brak zgromadzonych kredytów resetu",
@@ -14232,8 +14233,8 @@
   ],
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",
-  "13a1515c1eebcd89": [
-    "Anonimowe dane użycia są domyślnie wyłączone w tej kompilacji. Ustaw",
+  "3a2d237aa2654d8a": [
+    "Dane o użytkowaniu produktu są domyślnie wyłączone w tej wersji. Ustaw",
     " ",
     {
       "t": "code",
@@ -14243,8 +14244,8 @@
         "v": "v"
       }
     },
-    " ",
-    ", aby je włączyć, lub zobacz",
+    ", ",
+    "aby je włączyć, lub zobacz",
     " ",
     {
       "t": "a",
@@ -20686,8 +20687,8 @@
   ],
   "f21837892a7c1322": "Zobacz swoje agenty, zaimportuj projekty i skonfiguruj telefon.",
   "4caaafb5bd6e5556": "Informacje prawne",
-  "425ef05d824eda08": [
-    "Jak przetwarzamy Twoje dane. Anonimowe dane użycia są domyślnie wyłączone w tej kompilacji i można je włączyć za pomocą ",
+  "28341ded5058d571": [
+    "Jak przetwarzamy Twoje dane. Dane o użytkowaniu produktu są domyślnie wyłączone w tej wersji i można je włączyć za pomocą ",
     ["envVar"],
     "."
   ],

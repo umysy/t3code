@@ -72,9 +72,6 @@ export function limitsNotice(
   if (limits.unavailable?.reason === "unsupported") {
     return limits.unavailable.message ?? resolve(msg("This account has no subscription limits."));
   }
-  if (limits.unavailable?.awaitingTurn) {
-    return resolve(msg("Limits update after the next turn."));
-  }
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? resolve(msg("Could not read limits."));
   }
@@ -102,8 +99,6 @@ export function collectLimitNotices(
       ) {
         continue;
       }
-      // Waiting for the next turn is expected, not a warning; the provider's own row says so.
-      if (limits?.unavailable?.awaitingTurn) continue;
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
@@ -158,6 +153,28 @@ export function resetCreditChoices(
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
   if (credits.options && credits.options.length > 0) {
+    if ("sourceId" in input && String(input.sourceId) === "cma") {
+      const summaries = credits.options.map((option) => {
+        const expires = expiresIn(option.expiresAt);
+        return expires
+          ? resolve(
+              msg`${{ label: option.label }} · ${{ count: option.availableCount }} left · expires in ${{ expires }}`,
+            )
+          : resolve(msg`${{ label: option.label }} · ${{ count: option.availableCount }} left`);
+      });
+      return [
+        {
+          key: "next",
+          summary: summaries.join(" · "),
+          actionLabel: resolve(msg`Use next credit`),
+          confirmDescription: resolve(
+            msg`Use the next available reset credit. This cannot be undone.`,
+          ),
+          availableCount: credits.availableCount,
+          input,
+        },
+      ];
+    }
     return credits.options.map((option) => {
       const expires = expiresIn(option.expiresAt);
       const values = { label: option.label, count: option.availableCount };

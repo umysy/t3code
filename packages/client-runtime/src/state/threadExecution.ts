@@ -674,9 +674,8 @@ export function limitRecoveryOwnsSnooze(input: {
     runId != null &&
     recovery.runId === runId &&
     resetAt != null &&
-    recovery.resetAt === resetAt &&
     snoozedUntil != null &&
-    Date.parse(snoozedUntil) === Date.parse(resetAt)
+    Date.parse(snoozedUntil) === Date.parse(recovery.resetAt)
   );
 }
 

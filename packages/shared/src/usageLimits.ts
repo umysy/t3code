@@ -431,103 +431,6 @@ export function formatAccountOrigins(
   return account.sourceLabel;
 }
 
-export interface LimitPresentationDiagnostic {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly hasServerConfig: boolean;
-  readonly providers: ReadonlyArray<{
-    readonly instanceId: ProviderInstanceId;
-    readonly driver: ServerProvider["driver"];
-    readonly eligible: boolean;
-    readonly noticeReason: string | null;
-    readonly identityAlias: string | null;
-  }>;
-  readonly sources: ReadonlyArray<{
-    readonly sourceId: UsageLimitSourceSnapshot["id"];
-    readonly kind: UsageLimitSourceSnapshot["kind"];
-    readonly accountCount: number;
-    readonly hasError: boolean;
-  }>;
-}
-
-/** Redacted snapshot of limit collection inputs for diagnosing multi-environment attribution. */
-export function diagnoseLimitPresentations(presentations: LimitPresentations): {
-  readonly environmentCount: number;
-  readonly environments: readonly LimitPresentationDiagnostic[];
-  readonly accounts: ReadonlyArray<{
-    readonly driver: ServerProvider["driver"];
-    readonly identityAlias: string | null;
-    readonly originEnvironmentIds: readonly EnvironmentId[];
-    readonly formattedOrigins: string | null;
-  }>;
-} {
-  const resolveKey = limitAccountKeyResolver(presentations);
-  const aliases = new Map<string, string>();
-  const aliasFor = (raw: string | null): string | null => {
-    if (!raw) return null;
-    let alias = aliases.get(raw);
-    if (!alias) {
-      alias = `acct_${aliases.size + 1}`;
-      aliases.set(raw, alias);
-    }
-    return alias;
-  };
-  const environments: LimitPresentationDiagnostic[] = [];
-  for (const [environmentId, presentation] of presentations) {
-    const config = presentation.serverConfig;
-    const providers = (config?.providers ?? []).map((provider) => {
-      const eligible =
-        provider.enabled &&
-        provider.installed &&
-        isProviderAvailable(provider) &&
-        provider.usageLimits !== undefined;
-      return {
-        instanceId: provider.instanceId,
-        driver: provider.driver,
-        eligible,
-        noticeReason:
-          provider.usageLimits && limitsNotice(provider.usageLimits) !== null
-            ? (provider.usageLimits.unavailable?.reason ?? "empty")
-            : null,
-        identityAlias: aliasFor(resolveKey(nativeReport(provider))),
-      };
-    });
-    const sources = (config?.usageLimitSources ?? []).map((source) => ({
-      sourceId: source.id,
-      kind: source.kind,
-      accountCount: source.accounts.length,
-      hasError: Boolean(source.error),
-    }));
-    environments.push({
-      environmentId,
-      label: presentation.entry.target.label,
-      hasServerConfig: config !== null,
-      providers,
-      sources,
-    });
-  }
-  const collected = collectLimitAccounts(presentations);
-  return {
-    environmentCount: presentations.size,
-    environments,
-    accounts: collected.map((account) => ({
-      driver: account.driver,
-      identityAlias: aliasFor(
-        resolveKey({
-          driver: account.driver,
-          email: account.email,
-          workspaceId: account.workspaceId,
-          usageLimits: account.limits,
-        }) ?? account.key,
-      ),
-      originEnvironmentIds: [
-        ...new Set((account.origins ?? []).map((origin) => origin.environmentId)),
-      ],
-      formattedOrigins: formatAccountOrigins(account),
-    })),
-  };
-}
-
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   return [...presentations].flatMap(([environmentId, presentation]) =>
     (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
@@ -1149,7 +1052,11 @@ export function sameUsageLimitCommandCoverage(
   const coverage = (sources: UsageLimitSourceSnapshots) =>
     new Set(
       sources.flatMap((source) =>
-        unreadableHub(source) ? ["*"] : source.accounts.map((account) => String(account.driver)),
+        unreadableHub(source)
+          ? ["*"]
+          : source.accounts
+              .filter((account) => account.enabled !== false)
+              .map((account) => String(account.driver)),
       ),
     );
   const before = coverage(previous);

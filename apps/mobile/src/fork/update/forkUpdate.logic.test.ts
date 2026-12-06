@@ -62,6 +62,18 @@ it("resolves SHA-256 from sidecar URL when digest is absent on the asset", async
       sha256Url: "https://example.test/T3.apk.sha256",
     }),
   ).toBe(SAMPLE_SHA256);
+
+  _fetch.mockResolvedValue(new Response("not found", { status: 404 }));
+  await expect(
+    resolveReleaseSha256({
+      version: "0.1.13-fork.6",
+      apkUrl: "https://example.test/T3.apk",
+      sha256Url: "https://example.test/T3.apk.sha256",
+    }),
+  ).rejects.toThrow("checksum");
+  await expect(
+    resolveReleaseSha256({ version: "0.1.13-fork.6", apkUrl: "https://example.test/T3.apk" }),
+  ).rejects.toThrow("checksum");
 });
 
 it("formats download progress size, speed, and clamped ratio", () => {
