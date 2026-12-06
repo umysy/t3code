@@ -7,6 +7,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -58,6 +59,28 @@ const UsageOutput = Schema.Struct({
   }),
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
+const decodeTokenIdentity = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id_token_email: Schema.optional(Schema.String),
+    }),
+  ),
+);
+
+/** Deterministic per-Google-account fingerprint so identical sign-ins deduplicate across environments. */
+export const antigravityCredentialFingerprint = Effect.fn(
+  "antigravityUsageLimits.antigravityCredentialFingerprint",
+)(function* (rawToken: string) {
+  const email = Option.getOrUndefined(decodeTokenIdentity(rawToken))
+    ?.id_token_email?.trim()
+    .toLowerCase();
+  if (!email) return undefined;
+  const bytes = yield* Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(`antigravity:${email}`)),
+    catch: () => undefined,
+  }).pipe(Effect.orElseSucceed(() => undefined));
+  return bytes ? Hex.encode(new Uint8Array(bytes)) : undefined;
+});
 
 const WINDOWS: Record<
   string,
@@ -71,6 +94,7 @@ const WINDOWS: Record<
 function antigravityUsageOutputToLimits(
   stdout: string,
   checkedAt: string,
+  credentialFingerprint?: string,
 ): ServerProviderUsageLimits {
   const decoded = decodeUsageOutput(stdout.trim());
   if (Option.isNone(decoded) || decoded.value.status !== "SUCCESS") {
@@ -103,7 +127,10 @@ function antigravityUsageOutputToLimits(
     }
   }
   return windows.length > 0
-    ? makeUsageLimits({ checkedAt, windows })
+    ? {
+        ...makeUsageLimits({ checkedAt, windows }),
+        ...(credentialFingerprint ? { credentialFingerprint } : {}),
+      }
     : makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",
@@ -163,6 +190,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         message: UPDATE_MESSAGE,
       });
     }
+    const credentialFingerprint = yield* fs.readFileString(tokenPath).pipe(
+      Effect.flatMap(antigravityCredentialFingerprint),
+      Effect.orElseSucceed(() => undefined),
+    );
     // Copy each time so the read follows the instance's current sign-in, not an older account.
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
     yield* fs.copyFile(tokenPath, usageTokenPath);
@@ -184,7 +215,9 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
-    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
+    if (Number(exitCode) === 0) {
+      return antigravityUsageOutputToLimits(stdout.text, checkedAt, credentialFingerprint);
+    }
     if (/please sign in/i.test(stderr.text)) {
       return makeUnavailableUsageLimits({
         checkedAt,

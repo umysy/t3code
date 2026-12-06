@@ -5,7 +5,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { makeAntigravityUsageProbe } from "./antigravityUsageLimits.ts";
+import {
+  antigravityCredentialFingerprint,
+  makeAntigravityUsageProbe,
+} from "./antigravityUsageLimits.ts";
 
 // Recorded from `agy usage --json` 1.5.22 (descriptions trimmed).
 const USAGE_OUTPUT = {
@@ -162,6 +165,26 @@ describe("Antigravity usage limits", () => {
         expect(limits.windows).toEqual([]);
         expect(limits.unavailable).toMatchObject(expected);
       }).pipe(Effect.scoped),
+    );
+    it.effect(
+      "derives a stable credentialFingerprint from id_token_email for cross-environment deduplication",
+      () =>
+        Effect.gen(function* () {
+          const first = yield* antigravityCredentialFingerprint(
+            JSON.stringify({ id_token_email: "  User@Example.com " }),
+          );
+          const second = yield* antigravityCredentialFingerprint(
+            JSON.stringify({ id_token_email: "user@example.com" }),
+          );
+          const other = yield* antigravityCredentialFingerprint(
+            JSON.stringify({ id_token_email: "other@example.com" }),
+          );
+          expect(first).toBeDefined();
+          expect(first).toBe(second);
+          expect(first).not.toBe(other);
+          expect(yield* antigravityCredentialFingerprint("not-json")).toBeUndefined();
+          expect(yield* antigravityCredentialFingerprint(JSON.stringify({}))).toBeUndefined();
+        }),
     );
   });
 });
