@@ -13,7 +13,15 @@ import {
   markdownWithTextDirection,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
-import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import {
+  isValidElement,
+  memo,
+  useCallback,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -222,7 +230,11 @@ function codeBlockElement(
   return undefined;
 }
 
-export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
+const ENRICHED_CONTAINER_STYLE = { flexShrink: 1, minWidth: 0 } as const;
+
+export const MobileEnrichedMarkdownText = memo(function MobileEnrichedMarkdownText(
+  props: SelectableMarkdownTextProps,
+) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
@@ -267,14 +279,14 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     };
   }, [props.markdown, fileEmbedLabel]);
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
-  const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
+  const onLinksChange = useCallback((links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
     setParsedLinkUrls((previous) =>
       previous.length === urls.length && previous.every((url, index) => url === urls[index])
         ? previous
         : urls,
     );
-  };
+  }, []);
   const textLinkRegex = useMemo(
     () => enrichedTextLinkRegex(props.skills, props.models),
     [props.skills, props.models],
@@ -389,27 +401,58 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
-  const renderers = {
-    image: renderImage
-      ? (block: MarkdownImageBlock) => {
-          const element = renderImage({
-            href: block.url,
-            alt: block.altText || null,
-            title: block.title || null,
-          });
-          return isValidElement(element) ? element : undefined;
-        }
-      : undefined,
-    code: (block: MarkdownCodeBlock) =>
-      codeBlockElement(
-        block,
-        props.textStyle,
-        baseMarkdownStyle,
-        mathRenderingEnabled,
-        themeAppearance,
-        accessibilityLabels,
-      ),
-  };
+  const renderers = useMemo(
+    () => ({
+      image: renderImage
+        ? (block: MarkdownImageBlock) => {
+            const element = renderImage({
+              href: block.url,
+              alt: block.altText || null,
+              title: block.title || null,
+            });
+            return isValidElement(element) ? element : undefined;
+          }
+        : undefined,
+      code: (block: MarkdownCodeBlock) =>
+        codeBlockElement(
+          block,
+          props.textStyle,
+          baseMarkdownStyle,
+          mathRenderingEnabled,
+          themeAppearance,
+          accessibilityLabels,
+        ),
+    }),
+    [
+      renderImage,
+      props.textStyle,
+      baseMarkdownStyle,
+      mathRenderingEnabled,
+      themeAppearance,
+      accessibilityLabels,
+    ],
+  );
+  const md4cFlags = useMemo(
+    () => ({
+      latexMath: mathRenderingEnabled,
+      hardSoftBreaks: props.preserveSoftBreaks ?? false,
+      admonitions: true,
+      preserveWindowsPaths: true,
+    }),
+    [mathRenderingEnabled, props.preserveSoftBreaks],
+  );
+  const wrapperStyle = useMemo(
+    () =>
+      props.marginTop === undefined && props.marginBottom === undefined
+        ? ENRICHED_CONTAINER_STYLE
+        : {
+            flexShrink: 1,
+            minWidth: 0,
+            marginTop: props.marginTop,
+            marginBottom: props.marginBottom,
+          },
+    [props.marginTop, props.marginBottom],
+  );
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
     const onLinkLongPress =
@@ -429,14 +472,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         : undefined;
 
     return (
-      <View
-        style={{
-          flexShrink: 1,
-          minWidth: 0,
-          marginTop: props.marginTop,
-          marginBottom: props.marginBottom,
-        }}
-      >
+      <View style={wrapperStyle}>
         <EnrichedMarkdownText
           markdown={markdown}
           markdownStyle={markdownStyle}
@@ -450,7 +486,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
               : undefined
           }
           linkRecognition={linkRecognition}
-          containerStyle={{ flexShrink: 1, minWidth: 0 }}
+          containerStyle={ENRICHED_CONTAINER_STYLE}
           flavor="github"
           selectable
           contextMenuItems={
@@ -467,12 +503,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           selectionClipboard={selectionClipboard}
           selectionColor={props.textStyle.selectionColor}
           selectionHandleColor={props.textStyle.selectionHandleColor}
-          md4cFlags={{
-            latexMath: mathRenderingEnabled,
-            hardSoftBreaks: props.preserveSoftBreaks ?? false,
-            admonitions: true,
-            preserveWindowsPaths: true,
-          }}
+          md4cFlags={md4cFlags}
           enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
           onTaskListItemPress={props.onTaskListItemPress}
           enableCodeBlockWrapToggle
@@ -503,14 +534,14 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       onPressAction={({ nativeEvent }) => {
         if (activeMenu) performMenuAction(activeMenu.url, nativeEvent.event);
       }}
-      style={{ flexShrink: 1, minWidth: 0 }}
+      style={ENRICHED_CONTAINER_STYLE}
     >
       <MarkdownMenuAnchor renderMarkdown={renderMarkdown} />
     </Menu>
   ) : (
     renderMarkdown()
   );
-}
+});
 
 function MarkdownMenuAnchor(props: {
   readonly renderMarkdown: (openMenu?: () => void) => ReactNode;

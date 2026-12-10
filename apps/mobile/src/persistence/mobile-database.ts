@@ -170,8 +170,171 @@ const makeAvailable = Effect.gen(function* () {
     catch: databaseError("migrate"),
   });
 
+  const MAX_THREAD_CACHE_ENTRIES = 12;
+  const MAX_THREAD_CACHE_BYTES = 4 * 1024 * 1024;
+  const threadCache = new Map<string, { readonly payload: string; readonly bytes: number }>();
+  const inFlightThreadReads = new Map<
+    string,
+    { readonly promise: Promise<string | undefined>; cancelled: boolean }
+  >();
+  const inFlightThreadSaves = new Map<string, { cancelled: boolean }>();
+  let threadCacheBytes = 0;
+  let prewarmCancelled = false;
+  let inFlightThreadClears = 0;
+
+  const threadMemoryKey = (environmentId: EnvironmentId, cacheKey: string) =>
+    `${environmentId}\0${cacheKey}`;
+
+  const deleteThreadMemoryEntry = (key: string) => {
+    const existing = threadCache.get(key);
+    if (!existing) return;
+    threadCache.delete(key);
+    threadCacheBytes -= existing.bytes;
+  };
+
+  const cancelInFlightForKey = (key: string) => {
+    const read = inFlightThreadReads.get(key);
+    if (read) {
+      read.cancelled = true;
+      inFlightThreadReads.delete(key);
+    }
+    const save = inFlightThreadSaves.get(key);
+    if (save) {
+      save.cancelled = true;
+      inFlightThreadSaves.delete(key);
+    }
+  };
+
+  const setThreadMemoryEntry = (key: string, payload: string) => {
+    const bytes = payload.length * 2;
+    deleteThreadMemoryEntry(key);
+    if (bytes > MAX_THREAD_CACHE_BYTES) return;
+    threadCache.set(key, { payload, bytes });
+    threadCacheBytes += bytes;
+    while (
+      threadCache.size > MAX_THREAD_CACHE_ENTRIES ||
+      threadCacheBytes > MAX_THREAD_CACHE_BYTES
+    ) {
+      const oldest = threadCache.entries().next().value;
+      if (oldest === undefined) break;
+      threadCache.delete(oldest[0]);
+      threadCacheBytes -= oldest[1].bytes;
+    }
+  };
+
+  const invalidateThreadEnvironment = (environmentId: EnvironmentId) => {
+    prewarmCancelled = true;
+    const prefix = `${environmentId}\0`;
+    for (const key of threadCache.keys()) {
+      if (key.startsWith(prefix)) {
+        deleteThreadMemoryEntry(key);
+      }
+    }
+    for (const [key, read] of inFlightThreadReads.entries()) {
+      if (key.startsWith(prefix)) {
+        read.cancelled = true;
+        inFlightThreadReads.delete(key);
+      }
+    }
+    for (const [key, save] of inFlightThreadSaves.entries()) {
+      if (key.startsWith(prefix)) {
+        save.cancelled = true;
+        inFlightThreadSaves.delete(key);
+      }
+    }
+  };
+
+  const clearAllThreadMemory = () => {
+    prewarmCancelled = true;
+    threadCache.clear();
+    threadCacheBytes = 0;
+    for (const read of inFlightThreadReads.values()) {
+      read.cancelled = true;
+    }
+    inFlightThreadReads.clear();
+    for (const save of inFlightThreadSaves.values()) {
+      save.cancelled = true;
+    }
+    inFlightThreadSaves.clear();
+  };
+
+  // Pre-warm the two most recently updated thread snapshots in the background so cold navigation
+  // skips the multi-second SQLite read on startup while staying invalidated on any write/clear.
+  void database
+    .getAllAsync<{
+      readonly environment_id: EnvironmentId;
+      readonly cache_key: string;
+      readonly payload: string;
+    }>(
+      `SELECT environment_id, cache_key, payload
+       FROM client_cache
+       WHERE kind = 'thread'
+       ORDER BY updated_at DESC
+       LIMIT 2`,
+    )
+    .then((rows) => {
+      if (prewarmCancelled) return;
+      for (const row of rows) {
+        const key = threadMemoryKey(row.environment_id, row.cache_key);
+        if (!inFlightThreadSaves.has(key) && !threadCache.has(key)) {
+          setThreadMemoryEntry(key, row.payload);
+        }
+      }
+    })
+    .catch(() => {});
+
   return MobileDatabase.of({
     loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
+      if (kind === "thread") {
+        const key = threadMemoryKey(environmentId, cacheKey);
+        const hit = threadCache.get(key);
+        if (hit !== undefined) {
+          threadCache.delete(key);
+          threadCache.set(key, hit);
+          return Option.some(hit.payload);
+        }
+        const payload = yield* Effect.tryPromise({
+          try: () => {
+            const existingRead = inFlightThreadReads.get(key);
+            if (existingRead && !existingRead.cancelled) return existingRead.promise;
+            const entry = {
+              promise: undefined as unknown as Promise<string | undefined>,
+              cancelled: inFlightThreadSaves.has(key) || inFlightThreadClears > 0,
+            };
+            const promise = database
+              .getFirstAsync<{ readonly payload: string }>(
+                `SELECT payload
+                 FROM client_cache
+                 WHERE environment_id = ? AND kind = 'thread' AND cache_key = ?`,
+                environmentId,
+                cacheKey,
+              )
+              .then((row) => {
+                const value = row?.payload;
+                if (
+                  value !== undefined &&
+                  !entry.cancelled &&
+                  !inFlightThreadSaves.has(key) &&
+                  inFlightThreadClears === 0
+                ) {
+                  setThreadMemoryEntry(key, value);
+                }
+                return value;
+              })
+              .finally(() => {
+                if (inFlightThreadReads.get(key) === entry) {
+                  inFlightThreadReads.delete(key);
+                }
+              });
+            const tracked = { promise, cancelled: entry.cancelled };
+            entry.promise = tracked.promise;
+            inFlightThreadReads.set(key, entry);
+            return promise;
+          },
+          catch: databaseError("load-cache"),
+        });
+        return Option.fromNullishOr(payload);
+      }
       const now = yield* Clock.currentTimeMillis;
       const row = yield* Effect.tryPromise({
         try: () =>
@@ -244,6 +407,25 @@ const makeAvailable = Effect.gen(function* () {
                 );
               }
             };
+            if (kind === "thread") {
+              prewarmCancelled = true;
+              const key = threadMemoryKey(environmentId, cacheKey);
+              deleteThreadMemoryEntry(key);
+              cancelInFlightForKey(key);
+              const saveToken = { cancelled: false };
+              inFlightThreadSaves.set(key, saveToken);
+              try {
+                await save(database);
+              } finally {
+                if (inFlightThreadSaves.get(key) === saveToken) {
+                  inFlightThreadSaves.delete(key);
+                }
+              }
+              if (!saveToken.cancelled) {
+                setThreadMemoryEntry(key, payload);
+              }
+              return;
+            }
             await save(database);
           },
           catch: databaseError("save-cache"),
@@ -251,37 +433,90 @@ const makeAvailable = Effect.gen(function* () {
     ),
     removeCache: Effect.fn("MobileDatabase.removeCache")((environmentId, kind, cacheKey) =>
       Effect.tryPromise({
-        try: () =>
-          database.runAsync(
+        try: async () => {
+          if (kind === "thread") {
+            prewarmCancelled = true;
+            const key = threadMemoryKey(environmentId, cacheKey);
+            deleteThreadMemoryEntry(key);
+            cancelInFlightForKey(key);
+            inFlightThreadClears += 1;
+            try {
+              await database.runAsync(
+                `DELETE FROM client_cache
+                     WHERE environment_id = ? AND kind = ? AND cache_key = ?`,
+                environmentId,
+                kind,
+                cacheKey,
+              );
+            } finally {
+              inFlightThreadClears -= 1;
+            }
+            return;
+          }
+          await database.runAsync(
             `DELETE FROM client_cache
                      WHERE environment_id = ? AND kind = ? AND cache_key = ?`,
             environmentId,
             kind,
             cacheKey,
-          ),
+          );
+        },
         catch: databaseError("remove-cache"),
       }).pipe(Effect.asVoid),
     ),
     clearCacheKind: Effect.fn("MobileDatabase.clearCacheKind")((environmentId, kind) =>
       Effect.tryPromise({
-        try: () =>
-          database.runAsync(
+        try: async () => {
+          if (kind === "thread") {
+            invalidateThreadEnvironment(environmentId);
+            inFlightThreadClears += 1;
+            try {
+              await database.runAsync(
+                "DELETE FROM client_cache WHERE environment_id = ? AND kind = ?",
+                environmentId,
+                kind,
+              );
+            } finally {
+              inFlightThreadClears -= 1;
+            }
+            return;
+          }
+          await database.runAsync(
             "DELETE FROM client_cache WHERE environment_id = ? AND kind = ?",
             environmentId,
             kind,
-          ),
+          );
+        },
         catch: databaseError("clear-cache-kind"),
       }).pipe(Effect.asVoid),
     ),
     clearEnvironmentCache: Effect.fn("MobileDatabase.clearEnvironmentCache")((environmentId) =>
       Effect.tryPromise({
-        try: () =>
-          database.runAsync("DELETE FROM client_cache WHERE environment_id = ?", environmentId),
+        try: async () => {
+          invalidateThreadEnvironment(environmentId);
+          inFlightThreadClears += 1;
+          try {
+            await database.runAsync(
+              "DELETE FROM client_cache WHERE environment_id = ?",
+              environmentId,
+            );
+          } finally {
+            inFlightThreadClears -= 1;
+          }
+        },
         catch: databaseError("clear-environment-cache"),
       }).pipe(Effect.asVoid),
     ),
     clearAllCaches: Effect.tryPromise({
-      try: () => database.runAsync("DELETE FROM client_cache"),
+      try: async () => {
+        clearAllThreadMemory();
+        inFlightThreadClears += 1;
+        try {
+          await database.runAsync("DELETE FROM client_cache");
+        } finally {
+          inFlightThreadClears -= 1;
+        }
+      },
       catch: databaseError("clear-all-caches"),
     }).pipe(Effect.asVoid),
     inspectCaches: Effect.tryPromise({

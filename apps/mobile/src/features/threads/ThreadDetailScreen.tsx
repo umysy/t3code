@@ -85,6 +85,8 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -353,6 +355,9 @@ function ColumnWidth(props: { readonly width: number | null; readonly children: 
 const USAGE_LIMITS_PANEL_GAP = 12;
 const FEED_END_GAP = 12;
 const USAGE_LIMITS_PANEL_MIN_HEIGHT = 44;
+const EMPTY_STATUS_LINES: ReadonlyArray<ThreadStatusLineModel> = Object.freeze([]);
+const EMPTY_SKILLS: ReadonlyArray<ReturnType<typeof resolveProviderSkillsForCwd>[number]> =
+  Object.freeze([]);
 
 const USER_INPUT_TOGGLE_TIMING = {
   duration: USER_INPUT_TOGGLE_DURATION_MS,
@@ -810,7 +815,13 @@ function ThreadDetailBody(
       },
     };
   })();
-  const statusLines = [backgroundLine, lifecycleLine].filter((line) => line !== null);
+  const statusLines = useMemo(
+    () =>
+      backgroundLine === null && lifecycleLine === null
+        ? EMPTY_STATUS_LINES
+        : [backgroundLine, lifecycleLine].filter((line) => line !== null),
+    [backgroundLine, lifecycleLine],
+  );
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
@@ -1273,14 +1284,17 @@ function ThreadDetailBody(
       : { width: Math.max(0, columnWidth - controlInsets.left - controlInsets.right) };
   const selectedInstanceId = props.selectedThread.modelSelection.instanceId;
   useAtomMount(threadStreamHaptics(props.selectedThreadDetailRef));
-  const selectedProviderSkills = (() => {
+  const selectedProviderSkills = useMemo(() => {
     const provider = props.serverConfig?.providers.find(
       (candidate) => candidate.instanceId === selectedInstanceId,
     );
-    return provider
-      ? resolveProviderSkillsForCwd(provider, props.threadCwd ?? props.projectWorkspaceRoot)
-      : [];
-  })();
+    if (!provider) return EMPTY_SKILLS;
+    const resolved = resolveProviderSkillsForCwd(
+      provider,
+      props.threadCwd ?? props.projectWorkspaceRoot,
+    );
+    return resolved.length === 0 ? EMPTY_SKILLS : resolved;
+  }, [props.serverConfig, selectedInstanceId, props.threadCwd, props.projectWorkspaceRoot]);
 
   const currentPendingApprovals = () =>
     props.selectedThreadDetailRef === null
@@ -1488,6 +1502,44 @@ function ThreadDetailBody(
     feedTouchStartRef.current = null;
   };
 
+  const rawContentSideInsets = deriveContentSideInsets(nativeMetrics);
+  const contentSideInsets = useMemo(
+    () => ({ left: rawContentSideInsets.left, right: rawContentSideInsets.right }),
+    [rawContentSideInsets.left, rawContentSideInsets.right],
+  );
+  const handleJumpedToMessage = useCallback(
+    () => finishThreadMessageJump(selectedThreadKey),
+    [selectedThreadKey],
+  );
+  const feedActionHandlersRef = useRef({
+    handleEditPendingMessage,
+    handleCiteAssistantText,
+    handleUseArtifactTemplate,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps stable ThreadFeed callback props pointed at latest closures
+  useLayoutEffect(() => {
+    feedActionHandlersRef.current = {
+      handleEditPendingMessage,
+      handleCiteAssistantText,
+      handleUseArtifactTemplate,
+    };
+  });
+  const stableEditPendingMessage = useCallback(
+    (message: QueuedThreadMessage) =>
+      feedActionHandlersRef.current.handleEditPendingMessage(message),
+    [],
+  );
+  const stableCiteAssistantText = useCallback(
+    (citation: AssistantCitation) =>
+      feedActionHandlersRef.current.handleCiteAssistantText(citation),
+    [],
+  );
+  const stableUseArtifactTemplate = useCallback(
+    (template: CodexArtifactTemplate) =>
+      feedActionHandlersRef.current.handleUseArtifactTemplate(template),
+    [],
+  );
+
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
@@ -1548,7 +1600,7 @@ function ThreadDetailBody(
                   onEditPendingMessage={
                     isProviderSubagent || pendingMessageEditBlocked
                       ? null
-                      : handleEditPendingMessage
+                      : stableEditPendingMessage
                   }
                   contentPresentation={props.contentPresentation}
                   threadTitle={props.selectedThread.title}
@@ -1559,7 +1611,7 @@ function ThreadDetailBody(
                   freeze={freeze}
                   anchorMessageId={anchorMessageId}
                   jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                  onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                  onJumpedToMessage={handleJumpedToMessage}
                   contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                   keyboardOffset={composerKeyboardOffset}
                   sendingWithKeyboard={sendingWithKeyboard}
@@ -1572,14 +1624,14 @@ function ThreadDetailBody(
                   }
                   contentMaxWidth={contentMaxWidth}
                   historyControls={props.historyControls}
-                  contentSideInsets={deriveContentSideInsets(nativeMetrics)}
+                  contentSideInsets={contentSideInsets}
                   layoutVariant={layoutVariant}
                   usesAutomaticContentInsets={props.usesAutomaticContentInsets}
                   onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
                   onIsAtEndChange={setIsAtEnd}
                   skills={selectedProviderSkills}
-                  onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
-                  onUseArtifactTemplate={handleUseArtifactTemplate}
+                  onCiteAssistantText={canCiteAssistantText ? stableCiteAssistantText : undefined}
+                  onUseArtifactTemplate={stableUseArtifactTemplate}
                 />
               </ColumnWidth>
             </WorkspaceMutationIdProvider>

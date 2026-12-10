@@ -75,10 +75,22 @@ export type GroupedThreadFeedRow = ThreadFeedRow & {
 export function createThreadFeedGrouping() {
   const rows = new WeakMap<ThreadFeedRow, GroupedThreadFeedRow>();
   const ungrouped = resolveUserMessageGrouping(undefined, undefined, undefined);
+  let previousFeed: ReadonlyArray<ThreadFeedRow> | null = null;
+  let previousWorkflowOpeningMessageId: string | undefined;
+  let previousSetupAnchorIndex: number | undefined;
+  let previousResult: ReadonlyArray<GroupedThreadFeedRow> | null = null;
   return (
     feed: ReadonlyArray<ThreadFeedRow>,
     options: { readonly workflowOpeningMessageId?: string; readonly setupAnchorIndex?: number },
   ): ReadonlyArray<GroupedThreadFeedRow> => {
+    if (
+      previousResult !== null &&
+      feed === previousFeed &&
+      options.workflowOpeningMessageId === previousWorkflowOpeningMessageId &&
+      options.setupAnchorIndex === previousSetupAnchorIndex
+    ) {
+      return previousResult;
+    }
     const groupingMessage = (index: number) => {
       const entry = feed[index];
       return entry?.type === "message" &&
@@ -88,7 +100,7 @@ export function createThreadFeedGrouping() {
         ? entry.message
         : undefined;
     };
-    return feed.map((entry, index) => {
+    const next = feed.map((entry, index) => {
       const message = groupingMessage(index);
       const grouping =
         message === undefined
@@ -109,6 +121,18 @@ export function createThreadFeedGrouping() {
       rows.set(entry, row);
       return row;
     });
+    const unchanged =
+      previousResult !== null &&
+      previousResult.length === next.length &&
+      next.every((row, index) => row === previousResult![index]);
+    previousFeed = feed;
+    previousWorkflowOpeningMessageId = options.workflowOpeningMessageId;
+    previousSetupAnchorIndex = options.setupAnchorIndex;
+    if (unchanged) {
+      return previousResult!;
+    }
+    previousResult = next;
+    return next;
   };
 }
 

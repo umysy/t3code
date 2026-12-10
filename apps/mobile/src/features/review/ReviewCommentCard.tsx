@@ -34,15 +34,24 @@ export interface ReviewCommentColors {
 
 export function useReviewCommentColors(): ReviewCommentColors {
   const theme = useUniwindTheme();
+  const background = theme["--color-card"];
+  const border = theme["--color-border"];
+  const mutedBackground = theme["--color-subtle"];
+  const text = theme["--color-foreground"];
+  const mutedText = theme["--color-foreground-muted"];
+  const codeBackground = theme["--color-md-code-bg"];
 
-  return {
-    background: theme["--color-card"],
-    border: theme["--color-border"],
-    mutedBackground: theme["--color-subtle"],
-    text: theme["--color-foreground"],
-    mutedText: theme["--color-foreground-muted"],
-    codeBackground: theme["--color-md-code-bg"],
-  };
+  return useMemo(
+    () => ({
+      background,
+      border,
+      mutedBackground,
+      text,
+      mutedText,
+      codeBackground,
+    }),
+    [background, border, mutedBackground, text, mutedText, codeBackground],
+  );
 }
 
 export const ReviewCommentCard = memo(function ReviewCommentCard(props: {

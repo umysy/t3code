@@ -136,6 +136,7 @@ import {
 } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
 import { enqueueThreadOutboxMessage } from "./thread-outbox";
+import type { QueuedThreadMessage } from "./thread-outbox-model";
 import { dispatchingQueuedMessageIdsAtom, useThreadOutboxMessages } from "./use-thread-outbox";
 import { threadEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
@@ -156,6 +157,8 @@ function setKeepFullHistory(threadKey: string, keep: boolean) {
 
 const EMPTY_CHECKPOINT_SUMMARIES_ATOM = Atom.make<ReadonlyArray<ThreadCheckpointSummary>>([]);
 const EMPTY_THREAD_SEQUENCE_ATOM = Atom.make(0);
+const EMPTY_QUEUED_MESSAGES: ReadonlyArray<QueuedThreadMessage> = Object.freeze([]);
+const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = Object.freeze([]);
 
 export function appendReviewCommentToDraft(input: {
   readonly environmentId: EnvironmentId;
@@ -259,18 +262,21 @@ export function useThreadComposerState(input: {
   const selectedThreadKey = selectedThreadShell
     ? scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id)
     : null;
-  const selectedThreadQueuedMessages = selectedThreadKey
-    ? (queuedMessagesByThreadKey[selectedThreadKey] ?? []).filter(
-        (message) => message.creation === undefined,
-      )
-    : [];
+  const rawQueuedMessages = selectedThreadKey
+    ? queuedMessagesByThreadKey[selectedThreadKey]
+    : undefined;
+  const selectedThreadQueuedMessages = (() => {
+    if (!rawQueuedMessages || rawQueuedMessages.length === 0) return EMPTY_QUEUED_MESSAGES;
+    const filtered = rawQueuedMessages.filter((message) => message.creation === undefined);
+    return filtered.length === 0 ? EMPTY_QUEUED_MESSAGES : filtered;
+  })();
   // The thread sends one message at a time, the head of its queue.
   const dispatchingQueuedMessageId =
     selectedThreadQueuedMessages.find((message) => dispatchingQueuedMessageIds[message.messageId])
       ?.messageId ?? null;
-  const feedbackSubmissions = selectedThreadKey
-    ? (feedbackSubmissionsByThreadKey[selectedThreadKey] ?? [])
-    : [];
+  const feedbackSubmissions =
+    (selectedThreadKey ? feedbackSubmissionsByThreadKey[selectedThreadKey] : undefined) ??
+    EMPTY_FEEDBACK_SUBMISSIONS;
   const dismissFeedback = (id: MessageId) => {
     if (!selectedThreadKey) return;
     setFeedbackSubmissionsByThreadKey((current) => ({

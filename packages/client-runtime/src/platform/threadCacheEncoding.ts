@@ -41,11 +41,22 @@ class InvalidThreadCache extends Schema.TaggedError<InvalidThreadCache>()(
   {},
 ) {}
 
-const decodeCompatible = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Union([StoredCompactThreadSnapshot, StoredOrchestrationThreadSnapshot]),
-  ),
-);
+const decodeJsonUnknown = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeCompactStored = Schema.decodeUnknownEffect(StoredCompactThreadSnapshot);
+const decodeFullStored = Schema.decodeUnknownEffect(StoredOrchestrationThreadSnapshot);
+
+const decodeCompatible = Effect.fnUntraced(function* (raw: string) {
+  const parsed = yield* decodeJsonUnknown(raw);
+  if (typeof parsed === "object" && parsed !== null && "schemaVersion" in parsed) {
+    if (parsed.schemaVersion === COMPACT_THREAD_CACHE_SCHEMA_VERSION) {
+      return yield* decodeCompactStored(parsed);
+    }
+    if (parsed.schemaVersion === ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION) {
+      return yield* decodeFullStored(parsed);
+    }
+  }
+  return yield* new InvalidThreadCache();
+});
 
 const EncodedRows = Schema.Array(Schema.Unknown);
 const ProjectionWithEncodedRows = OrchestrationV2ThreadProjectionJson.mapFields((fields) => ({

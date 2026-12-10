@@ -244,6 +244,7 @@ function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjecti
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  preloadedCache?: () => Option.Option<OrchestrationV2ThreadDetailSnapshot> | undefined,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -267,21 +268,24 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       : candidate;
   const owner = {};
   if (resumeCache) resumeCache.owner = owner;
+  const preloaded = retained === undefined ? preloadedCache?.() : undefined;
   const loaded =
-    retained === undefined
-      ? yield* cache.loadThread(environmentId, threadId).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not load cached thread.").pipe(
-              Effect.annotateLogs({
-                environmentId,
-                threadId,
-                error: error.message,
-              }),
-              Effect.as(Option.none<OrchestrationV2ThreadDetailSnapshot>()),
+    retained !== undefined
+      ? Option.none<OrchestrationV2ThreadDetailSnapshot>()
+      : preloaded !== undefined
+        ? preloaded
+        : yield* cache.loadThread(environmentId, threadId).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not load cached thread.").pipe(
+                Effect.annotateLogs({
+                  environmentId,
+                  threadId,
+                  error: error.message,
+                }),
+                Effect.as(Option.none<OrchestrationV2ThreadDetailSnapshot>()),
+              ),
             ),
-          ),
-        )
-      : Option.none<OrchestrationV2ThreadDetailSnapshot>();
+          );
   // Old bounded caches can omit a pending question's card; replay alone cannot restore it.
   const cached = Option.filter(
     loaded,
@@ -1182,12 +1186,72 @@ function threadStateChanges(
   environmentId: EnvironmentIdType,
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  preloadedCache?: () => Option.Option<OrchestrationV2ThreadDetailSnapshot> | undefined,
 ) {
   return followStreamInEnvironment(
     environmentId,
     Stream.unwrap(
-      makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
+      makeEnvironmentThreadState(threadId, resumeCache, preloadedCache).pipe(
+        Effect.map(SubscriptionRef.changes),
+      ),
     ),
+  );
+}
+
+/**
+ * Hydrate a cold thread from local cache before waiting on the environment
+ * registry or supervisor, then hand that decoded snapshot to the live stream
+ * so it resumes via `afterSequence` without reading or decoding cache twice.
+ */
+function coldThreadStateChanges(
+  environmentId: EnvironmentIdType,
+  threadId: ThreadIdType,
+  resumeCache: ThreadResumeCache,
+) {
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const cache = yield* Persistence.EnvironmentCacheStore;
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const loaded = yield* cache.loadThread(environmentId, threadId).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not load cached thread.").pipe(
+            Effect.annotateLogs({
+              environmentId,
+              threadId,
+              error: error.message,
+            }),
+            Effect.as(Option.none<OrchestrationV2ThreadDetailSnapshot>()),
+          ),
+        ),
+      );
+      const cached = Option.filter(
+        loaded,
+        (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection),
+      );
+      let preloaded: Option.Option<OrchestrationV2ThreadDetailSnapshot> | undefined = cached;
+      const takePreloaded = () => {
+        const value = preloaded;
+        preloaded = undefined;
+        return value;
+      };
+      const registered = (yield* SubscriptionRef.get(registry.entries)).has(environmentId);
+      if (!registered) {
+        return threadStateChanges(environmentId, threadId, resumeCache);
+      }
+      const live = threadStateChanges(environmentId, threadId, resumeCache, takePreloaded);
+      if (Option.isNone(cached)) {
+        return live;
+      }
+      const snapshot = cached.value;
+      const initialState: EnvironmentThreadState = {
+        data: Option.some(snapshot.projection),
+        status: "cached",
+        error: Option.none(),
+        history: historyMetaFromCachedSnapshot(snapshot),
+        sequence: snapshot.snapshotSequence,
+      };
+      return Stream.concat(Stream.succeed(initialState), live);
+    }),
   );
 }
 
@@ -1219,10 +1283,11 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
-          const live = threadStateChanges(environmentId, threadId, resume);
-          return resume.snapshot === undefined
-            ? live
-            : Stream.concat(Stream.succeed(cachedThreadState(resume.snapshot.state)), live);
+          if (resume.snapshot !== undefined) {
+            const live = threadStateChanges(environmentId, threadId, resume);
+            return Stream.concat(Stream.succeed(cachedThreadState(resume.snapshot.state)), live);
+          }
+          return coldThreadStateChanges(environmentId, threadId, resume);
         },
         {
           initialValue: EMPTY_ENVIRONMENT_THREAD_STATE,

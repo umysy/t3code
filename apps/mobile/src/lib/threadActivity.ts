@@ -1708,6 +1708,20 @@ export function deriveThreadFeedPresentation(
   locale?: string,
 ): ThreadFeedEntry[] {
   const previous = cache?.presentation ?? null;
+  if (
+    previous !== null &&
+    previous.feed === feed &&
+    previous.locale === locale &&
+    latestRunsEqual(previous.latestRun, latestRun) &&
+    previous.activeWorkStartedAt === activeWorkStartedAt &&
+    previous.runlessWorkActive === runlessWorkActive &&
+    previous.display.toolCallVisibility === display.toolCallVisibility &&
+    previous.display.revealedMessageId === display.revealedMessageId &&
+    setsEqual(previous.expandedRunIds, expandedRunIds) &&
+    setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
+  ) {
+    return previous.rows as ThreadFeedEntry[];
+  }
   const restart = presentationRestart(
     previous,
     feed,
@@ -2537,6 +2551,19 @@ export function buildThreadFeed(
   const anchoredMessages = options?.anchoredMessages ?? [];
   const resolve = options?.resolve ?? m;
   const locale = options?.locale;
+  const cache = options?.cache;
+  const previous = cache?.feedBuild ?? null;
+  if (
+    previous !== null &&
+    anchoredMessages.length === 0 &&
+    previous.rows === visibleTurnItems &&
+    previous.locale === locale &&
+    previous.attempts === options?.attempts &&
+    previous.nodes === options?.nodes &&
+    checkpointSummariesEqual(previous.checkpointSummaries, options?.checkpointSummaries)
+  ) {
+    return previous.feed as ThreadFeedEntry[];
+  }
   const attemptByRootNodeId = new Map(
     (options?.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
   );
@@ -2572,8 +2599,6 @@ export function buildThreadFeed(
     }
   }
 
-  const cache = options?.cache;
-  const previous = cache?.feedBuild ?? null;
   let restartIndex = -1;
   if (
     previous !== null &&

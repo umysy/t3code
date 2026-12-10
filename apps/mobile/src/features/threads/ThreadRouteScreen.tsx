@@ -16,8 +16,10 @@ import {
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -436,32 +438,50 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
-  const historyControls = (() => {
-    const history = selectedThreadDetailState.history;
-    if (!selectedThread) {
+  const historyEnvironmentId = selectedThread?.environmentId ?? null;
+  const historyThreadId = selectedThread?.id ?? null;
+  const historyMeta = selectedThreadDetailState.history;
+  const historyError = historyMeta.error === null ? null : threadErrorText(historyMeta.error, m);
+  const onLoadEarlierHistory = useCallback(() => {
+    if (historyEnvironmentId === null || historyThreadId === null) return;
+    void loadEarlierHistory({
+      environmentId: historyEnvironmentId,
+      input: { threadId: historyThreadId },
+    });
+  }, [historyEnvironmentId, historyThreadId, loadEarlierHistory]);
+  const onLoadThroughHistory = useCallback(
+    (throughEntryId: string) => {
+      if (historyEnvironmentId === null || historyThreadId === null) return;
+      void loadEarlierHistory({
+        environmentId: historyEnvironmentId,
+        input: { threadId: historyThreadId, throughEntryId },
+      });
+    },
+    [historyEnvironmentId, historyThreadId, loadEarlierHistory],
+  );
+  const historyControls = useMemo(() => {
+    if (historyEnvironmentId === null || historyThreadId === null) {
       return undefined;
     }
-    if (!history.hasMoreHistory && history.error === null) {
+    if (!historyMeta.hasMoreHistory && historyError === null) {
       return undefined;
     }
     return {
-      hasMoreHistory: history.hasMoreHistory,
-      loading: history.loading,
-      error: history.error === null ? null : threadErrorText(history.error, m),
-      onLoadEarlier: () => {
-        void loadEarlierHistory({
-          environmentId: selectedThread.environmentId,
-          input: { threadId: selectedThread.id },
-        });
-      },
-      onLoadThrough: (throughEntryId: string) => {
-        void loadEarlierHistory({
-          environmentId: selectedThread.environmentId,
-          input: { threadId: selectedThread.id, throughEntryId },
-        });
-      },
+      hasMoreHistory: historyMeta.hasMoreHistory,
+      loading: historyMeta.loading,
+      error: historyError,
+      onLoadEarlier: onLoadEarlierHistory,
+      onLoadThrough: onLoadThroughHistory,
     };
-  })();
+  }, [
+    historyEnvironmentId,
+    historyThreadId,
+    historyMeta.hasMoreHistory,
+    historyMeta.loading,
+    historyError,
+    onLoadEarlierHistory,
+    onLoadThroughHistory,
+  ]);
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const openPullRequest = useOpenPullRequest();
@@ -965,16 +985,30 @@ function ThreadRouteContent(
     };
   })();
   // Queued creation displays its prompt before server creation; temporary not-found is expected.
-  const contentPresentation =
-    creationState !== null
-      ? { kind: "ready" as const }
-      : projectThreadContentPresentation({
-          hasDetail: selectedThreadDetail !== null,
-          detailError: Option.getOrNull(selectedThreadDetailState.error),
-          detailDeleted: selectedThreadDetailState.status === "deleted",
-          connectionState: routeConnectionState,
-          resolve: m,
-        });
+  const hasCreationState = creationState !== null;
+  const hasSelectedThreadDetail = selectedThreadDetail !== null;
+  const selectedThreadDetailError = Option.getOrNull(selectedThreadDetailState.error);
+  const selectedThreadDetailDeleted = selectedThreadDetailState.status === "deleted";
+  const contentPresentation = useMemo(
+    () =>
+      hasCreationState
+        ? ({ kind: "ready" as const } as const)
+        : projectThreadContentPresentation({
+            hasDetail: hasSelectedThreadDetail,
+            detailError: selectedThreadDetailError,
+            detailDeleted: selectedThreadDetailDeleted,
+            connectionState: routeConnectionState,
+            resolve: m,
+          }),
+    [
+      hasCreationState,
+      hasSelectedThreadDetail,
+      selectedThreadDetailError,
+      selectedThreadDetailDeleted,
+      routeConnectionState,
+      m,
+    ],
+  );
   const connectionRetrying =
     routeConnectionState === "connecting" || routeConnectionState === "reconnecting";
   // Connection failures survive retries and app suspension.
