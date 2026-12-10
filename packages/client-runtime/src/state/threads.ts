@@ -1210,8 +1210,11 @@ function coldThreadStateChanges(
 ) {
   return Stream.unwrap(
     Effect.gen(function* () {
-      const cache = yield* Persistence.EnvironmentCacheStore;
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      if (!(yield* SubscriptionRef.get(registry.entries)).has(environmentId)) {
+        return threadStateChanges(environmentId, threadId, resumeCache);
+      }
+      const cache = yield* Persistence.EnvironmentCacheStore;
       const loaded = yield* cache.loadThread(environmentId, threadId).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Could not load cached thread.").pipe(
@@ -1234,12 +1237,11 @@ function coldThreadStateChanges(
         preloaded = undefined;
         return value;
       };
-      const registered = (yield* SubscriptionRef.get(registry.entries)).has(environmentId);
-      if (!registered) {
-        return threadStateChanges(environmentId, threadId, resumeCache);
-      }
       const live = threadStateChanges(environmentId, threadId, resumeCache, takePreloaded);
-      if (Option.isNone(cached)) {
+      if (
+        Option.isNone(cached) ||
+        !(yield* SubscriptionRef.get(registry.entries)).has(environmentId)
+      ) {
         return live;
       }
       const snapshot = cached.value;
