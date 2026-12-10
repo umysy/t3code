@@ -258,7 +258,7 @@ const makeAvailable = Effect.gen(function* () {
     inFlightThreadSaves.clear();
   };
 
-  // Pre-warm the two most recently updated thread snapshots in the background so cold navigation
+  // Pre-warm the eight most recently updated thread snapshots in the background so cold navigation
   // skips the multi-second SQLite read on startup while staying invalidated on any write/clear.
   void database
     .getAllAsync<{
@@ -270,7 +270,7 @@ const makeAvailable = Effect.gen(function* () {
        FROM client_cache
        WHERE kind = 'thread'
        ORDER BY updated_at DESC
-       LIMIT 2`,
+       LIMIT 8`,
     )
     .then((rows) => {
       if (prewarmCancelled) return;

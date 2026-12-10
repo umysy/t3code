@@ -12,6 +12,7 @@ import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-gro
 
 import { useProjects } from "../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
+import { usePrefetchRecentThreads } from "../../state/thread-prefetch";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -56,6 +57,16 @@ export function HomeRouteScreen() {
     useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, visible),
   );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const connectedEnvironmentIds = useMemo(
+    () =>
+      new Set(
+        workspaceEnvironments
+          .filter((env) => env.connectionState === "connected")
+          .map((env) => env.environmentId),
+      ),
+    [workspaceEnvironments],
+  );
+  usePrefetchRecentThreads({ visible, threads, connectedEnvironmentIds });
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
   const selectTab = useSelectWorkspaceTab();

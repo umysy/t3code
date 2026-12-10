@@ -444,10 +444,23 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const setDisconnected = Effect.gen(function* () {
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.update(state, (current) => ({
-      ...current,
-      status: current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
+    const current = yield* SubscriptionRef.updateAndGet(state, (previous) => ({
+      ...previous,
+      status:
+        previous.status === "deleted" ? previous.status : statusWithoutLiveData(previous.data),
     }));
+    // Flush an active/running thread's latest projection once on disconnect so
+    // backgrounding or OS suspension does not lose its recent messages from cache.
+    if (current.status !== "deleted" && !current.history.expanded && Option.isSome(current.data)) {
+      yield* queuePersist(
+        snapshotToPersist(
+          yield* SubscriptionRef.get(lastSequence),
+          current.data.value,
+          current.history,
+          yield* Ref.get(acceptsBoundedSocketSnapshots),
+        ),
+      );
+    }
   });
   const setStreamError = (message: string) =>
     Ref.set(awaitingCompletion, false).pipe(
@@ -1036,7 +1049,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           return yield* Effect.never;
         }
 
-        const config = yield* Effect.option(session.initialConfig);
+        // Only a cold open without cached data needs server capabilities to decide
+        // between socket-only snapshot and HTTP fallback; cached threads resume at once.
+        const config = Option.isNone(current.data)
+          ? yield* Effect.option(session.initialConfig)
+          : Option.none();
         yield* Ref.set(awaitingCompletion, true);
         yield* markSynchronizing;
         yield* Ref.set(resumingLive, false);
