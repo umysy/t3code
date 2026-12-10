@@ -1332,7 +1332,7 @@ describe("EnvironmentSupervisor", () => {
 
         yield* awaitState(supervisor.state, (state) => state.phase === "connected");
         yield* harness.wake(wakeup);
-        yield* TestClock.adjust("499 millis");
+        yield* TestClock.adjust("199 millis");
         expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
         yield* TestClock.adjust("1 millis");
@@ -1345,7 +1345,7 @@ describe("EnvironmentSupervisor", () => {
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a remote socket only after 2.5 seconds of silence", () =>
+  it.effect("replaces a remote socket only after 1 second of silence", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
@@ -1354,7 +1354,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("2499 millis");
+      yield* TestClock.adjust("999 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1375,7 +1375,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
-      yield* TestClock.adjust("499 millis");
+      yield* TestClock.adjust("199 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1460,12 +1460,12 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("300 millis");
       yield* harness.wake("network-changed");
-      yield* TestClock.adjust("500 millis");
+      yield* TestClock.adjust("200 millis");
       yield* Ref.update(frames, (count) => count + 1);
-      // The running check sees the frame at 1.6 s, so a fresh one starts then.
-      yield* TestClock.adjust("2599 millis");
+      // The running check sees the frame at 0.6 s, so a fresh one starts then.
+      yield* TestClock.adjust("1099 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1507,7 +1507,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("1499 millis");
+      yield* TestClock.adjust("1199 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1548,7 +1548,7 @@ describe("EnvironmentSupervisor", () => {
       yield* harness.wake("application-active");
       yield* TestClock.adjust("100 millis");
       yield* harness.wake("network-changed");
-      yield* TestClock.adjust("499 millis");
+      yield* TestClock.adjust("199 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1600,7 +1600,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
-      yield* TestClock.adjust("700 millis");
+      yield* TestClock.adjust("400 millis");
       yield* Ref.update(frames, (count) => count + 1);
       yield* TestClock.adjust("5 seconds");
 
@@ -1668,7 +1668,7 @@ describe("EnvironmentSupervisor", () => {
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
       yield* harness.setNetworkStatus("offline");
-      yield* TestClock.adjust("1499 millis");
+      yield* TestClock.adjust("749 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");

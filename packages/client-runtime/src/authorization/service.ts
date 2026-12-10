@@ -129,7 +129,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
 
 const CACHED_ENDPOINT_SOCKET_TIMEOUT_MS = 3_000;
 const DPOP_AUTHORIZATION_TIMEOUT_MS = 30_000;
-const CHECKED_DESCRIPTOR_TTL_NANOS = 5_000_000_000n;
+const CHECKED_DESCRIPTOR_TTL_NANOS = 30_000_000_000n;
 // A loopback or LAN host answers well inside this, so a dead one frees its attempt sooner.
 const NEARBY_DESCRIPTOR_TIMEOUT_MS = 3_000;
 
@@ -254,8 +254,7 @@ export const make = Effect.gen(function* () {
       readonly bearerToken: string;
       readonly connectionMethod: ClientConnectionMethod;
     }) {
-      const descriptor = yield* verifyDirectEndpoint(input);
-      const socketUrl = yield* resolveRemoteWebSocketConnectionUrl({
+      const resolveSocketUrl = resolveRemoteWebSocketConnectionUrl({
         wsBaseUrl: input.wsBaseUrl,
         httpBaseUrl: input.httpBaseUrl,
         bearerToken: input.bearerToken,
@@ -265,6 +264,11 @@ export const make = Effect.gen(function* () {
         Effect.mapError(mapRemoteEnvironmentError),
         Effect.provideService(HttpClient.HttpClient, httpClient),
       );
+      // TLS already authenticates an https host, so descriptor verification and
+      // websocket token minting can overlap instead of paying two serial RTTs.
+      const [descriptor, socketUrl] = input.httpBaseUrl.startsWith("https:")
+        ? yield* Effect.all([verifyDirectEndpoint(input), resolveSocketUrl], { concurrency: 2 })
+        : [yield* verifyDirectEndpoint(input), yield* resolveSocketUrl];
       return {
         environmentId: descriptor.environmentId,
         label: descriptor.label,
@@ -620,11 +624,6 @@ export const make = Effect.gen(function* () {
     function* (
       input: Parameters<RemoteEnvironmentAuthorization["Service"]["authorizeDirectDpop"]>[0],
     ) {
-      const descriptor = yield* verifyDirectEndpoint({
-        expectedEnvironmentId: input.expectedEnvironmentId,
-        httpBaseUrl: input.httpBaseUrl,
-        connectionMethod: "direct",
-      });
       const connection = { connectionId: input.connectionId, httpBaseUrl: input.httpBaseUrl };
       const openSocket = (credential: DpopConnectionCredential) =>
         resolveRemoteDpopWebSocketConnectionUrl({
@@ -642,24 +641,37 @@ export const make = Effect.gen(function* () {
           clientMetadata: presentation.metadata,
           connectionMethod: "direct",
         }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
-      let credential = yield* directDpopToken(connection);
-      let socket = yield* openSocket(credential);
-      // A token the host refuses before its expiry, such as after a clock jump, renews once.
-      if (Result.isFailure(socket) && socket.failure._tag === "EnvironmentAuthInvalidError") {
-        credential = yield* directDpopToken(connection, credential.accessToken);
-        socket = yield* openSocket(credential);
-      }
-      if (Result.isFailure(socket)) {
-        const failure = socket.failure;
-        return yield* failure._tag === "ConnectionBlockedError"
-          ? failure
-          : mapRemoteDpopEnvironmentError(failure, "direct");
-      }
+      const authorizeSocket = Effect.gen(function* () {
+        let credential = yield* directDpopToken(connection);
+        let socket = yield* openSocket(credential);
+        // A token the host refuses before its expiry, such as after a clock jump, renews once.
+        if (Result.isFailure(socket) && socket.failure._tag === "EnvironmentAuthInvalidError") {
+          credential = yield* directDpopToken(connection, credential.accessToken);
+          socket = yield* openSocket(credential);
+        }
+        if (Result.isFailure(socket)) {
+          const failure = socket.failure;
+          return yield* failure._tag === "ConnectionBlockedError"
+            ? failure
+            : mapRemoteDpopEnvironmentError(failure, "direct");
+        }
+        return { credential, socketUrl: socket.success };
+      });
+      const verify = verifyDirectEndpoint({
+        expectedEnvironmentId: input.expectedEnvironmentId,
+        httpBaseUrl: input.httpBaseUrl,
+        connectionMethod: "direct",
+      });
+      // TLS already authenticates an https host, so descriptor verification and
+      // websocket token minting can overlap instead of paying two serial RTTs.
+      const [descriptor, { credential, socketUrl }] = input.httpBaseUrl.startsWith("https:")
+        ? yield* Effect.all([verify, authorizeSocket], { concurrency: 2 })
+        : [yield* verify, yield* authorizeSocket];
       return {
         environmentId: descriptor.environmentId,
         label: descriptor.label,
         httpBaseUrl: input.httpBaseUrl,
-        socketUrl: socket.success,
+        socketUrl,
         descriptor,
         httpAuthorization: directHttpAuthorization(connection, credential),
       };
