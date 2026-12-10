@@ -7,32 +7,78 @@ import type {
   OrchestrationV2ThreadDetailSnapshot,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { AppState } from "react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
 
 const PREFETCH_LIMIT = 6;
-const PREFETCH_IDLE_DELAY_MS = 600;
+const PREFETCH_IDLE_DELAY_MS = 1_200;
+const PREFETCH_BETWEEN_THREADS_MS = 250;
+const MAX_TRACKED_PREFETCH_KEYS = 64;
 
 interface PrefetchTarget {
+  readonly threadKey: string;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly updatedAtMs: number;
 }
 
-const attemptedThreadKeys = new Set<string>();
+interface PrefetchBatchInput {
+  readonly targets: ReadonlyArray<PrefetchTarget>;
+  readonly isCancelled: () => boolean;
+}
+
+// Bounded map of `${environmentId}\0${threadId}` -> latest confirmed cached updatedAtMs.
+const prefetchedUpdatedAtMs = new Map<string, number>();
+
+function recordPrefetched(threadKey: string, updatedAtMs: number) {
+  prefetchedUpdatedAtMs.delete(threadKey);
+  prefetchedUpdatedAtMs.set(threadKey, updatedAtMs);
+  while (prefetchedUpdatedAtMs.size > MAX_TRACKED_PREFETCH_KEYS) {
+    const oldest = prefetchedUpdatedAtMs.keys().next().value;
+    if (oldest === undefined) break;
+    prefetchedUpdatedAtMs.delete(oldest);
+  }
+}
+
+function scheduleIdle(callback: () => void): () => void {
+  const idleGlobal = globalThis as typeof globalThis & {
+    readonly requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number;
+    readonly cancelIdleCallback?: (handle: number) => void;
+  };
+  if (typeof idleGlobal.requestIdleCallback === "function") {
+    const handle = idleGlobal.requestIdleCallback(callback, { timeout: 2_000 });
+    return () => idleGlobal.cancelIdleCallback?.(handle);
+  }
+  const handle = setTimeout(callback, 0);
+  return () => clearTimeout(handle);
+}
 
 const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* (
   target: PrefetchTarget,
+  isCancelled: () => boolean,
 ) {
+  if (isCancelled() || AppState.currentState !== "active") return;
+
   const cache = yield* Persistence.EnvironmentCacheStore;
-  const existing = yield* cache
+  const existingBefore = yield* cache
     .loadThread(target.environmentId, target.threadId)
     .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationV2ThreadDetailSnapshot>()));
-  if (Option.isSome(existing)) return;
+  if (Option.isSome(existingBefore)) {
+    const cachedMs = DateTime.toEpochMillis(existingBefore.value.projection.thread.updatedAt);
+    if (cachedMs >= target.updatedAtMs) {
+      recordPrefetched(target.threadKey, cachedMs);
+      return;
+    }
+  }
+
+  if (isCancelled() || AppState.currentState !== "active") return;
 
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const loader = yield* ThreadSnapshotLoader;
@@ -44,10 +90,31 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
       ),
     )
     .pipe(Effect.orElseSucceed(() => Option.none()));
-  if (Option.isNone(prepared)) return;
+  if (Option.isNone(prepared) || isCancelled() || AppState.currentState !== "active") return;
 
   const loaded = yield* loader.load(prepared.value, target.threadId);
   if (loaded._tag !== "present") return;
+
+  // Recheck cancellation, environment registration, and newer cache writes after HTTP completes
+  // so a late prefetch never overwrites a live update or recreates a cleared/removed environment's row.
+  if (isCancelled() || AppState.currentState !== "active") return;
+  if (!(yield* SubscriptionRef.get(registry.entries)).has(target.environmentId)) return;
+
+  const existingAfter = yield* cache
+    .loadThread(target.environmentId, target.threadId)
+    .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationV2ThreadDetailSnapshot>()));
+  if (Option.isSome(existingAfter)) {
+    if (existingAfter.value.snapshotSequence >= loaded.snapshot.snapshotSequence) {
+      recordPrefetched(
+        target.threadKey,
+        DateTime.toEpochMillis(existingAfter.value.projection.thread.updatedAt),
+      );
+      return;
+    }
+  } else if (Option.isSome(existingBefore)) {
+    // Entry existed before HTTP and disappeared meanwhile (cleared or deleted); do not recreate it.
+    return;
+  }
 
   const snapshot: OrchestrationV2ThreadDetailSnapshot =
     loaded.history !== undefined
@@ -60,21 +127,35 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
         }
       : loaded.snapshot;
 
-  yield* cache.saveThread(target.environmentId, snapshot).pipe(Effect.ignore);
+  const saved = yield* cache.saveThread(target.environmentId, snapshot).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+  if (saved) {
+    recordPrefetched(
+      target.threadKey,
+      Math.max(target.updatedAtMs, DateTime.toEpochMillis(snapshot.projection.thread.updatedAt)),
+    );
+  }
 });
 
 const prefetchRecentThreadsAtom = connectionAtomRuntime.fn(
-  Effect.fn("mobile.threadPrefetch.batch")(function* (targets: ReadonlyArray<PrefetchTarget>) {
-    for (const target of targets) {
-      yield* prefetchThreadSnapshot(target).pipe(Effect.ignore);
+  Effect.fn("mobile.threadPrefetch.batch")(function* (input: PrefetchBatchInput) {
+    for (const [index, target] of input.targets.entries()) {
+      if (input.isCancelled() || AppState.currentState !== "active") return;
+      if (index > 0) {
+        yield* Effect.sleep(`${PREFETCH_BETWEEN_THREADS_MS} millis`);
+        if (input.isCancelled() || AppState.currentState !== "active") return;
+      }
+      yield* prefetchThreadSnapshot(target, input.isCancelled).pipe(Effect.ignore);
     }
   }),
 );
 
 /**
- * Quietly warms SQLite with the top recently updated threads on connected
- * environments so threads created on desktop/web open immediately during a
- * future mobile reconnect instead of waiting for network sync.
+ * Quietly warms SQLite with the top recently updated threads across connected
+ * environments after Home becomes idle, so both newly created and recently
+ * updated desktop/web threads open immediately during a future mobile reconnect.
  */
 export function usePrefetchRecentThreads(input: {
   readonly visible: boolean;
@@ -82,34 +163,63 @@ export function usePrefetchRecentThreads(input: {
   readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId>;
 }) {
   const { visible, threads, connectedEnvironmentIds } = input;
-  const candidateKey = !visible
-    ? ""
-    : threads
-        .filter((thread) => connectedEnvironmentIds.has(thread.environmentId))
-        .slice(0, PREFETCH_LIMIT)
-        .map((thread) => `${thread.environmentId}\0${thread.id}`)
-        .join("|");
+  const topCandidates = useMemo(() => {
+    if (!visible || connectedEnvironmentIds.size === 0) return [] as ReadonlyArray<PrefetchTarget>;
+    const top: Array<PrefetchTarget> = [];
+    for (const thread of threads) {
+      if (!connectedEnvironmentIds.has(thread.environmentId)) continue;
+      const updatedAtMs = Date.parse(thread.updatedAt);
+      if (!Number.isFinite(updatedAtMs)) continue;
+      const entry: PrefetchTarget = {
+        threadKey: `${thread.environmentId}\0${thread.id}`,
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        updatedAtMs,
+      };
+      if (top.length < PREFETCH_LIMIT) {
+        top.push(entry);
+        top.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      } else if (updatedAtMs > top[top.length - 1]!.updatedAtMs) {
+        top[top.length - 1] = entry;
+        top.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      }
+    }
+    return top;
+  }, [visible, threads, connectedEnvironmentIds]);
+
+  const candidateSignature = useMemo(
+    () => topCandidates.map((t) => `${t.threadKey}\0${t.updatedAtMs}`).join("|"),
+    [topCandidates],
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules low-priority SQLite cache prefetch for newly visible connected threads
   useEffect(() => {
-    if (candidateKey === "") return;
-    const targets: Array<PrefetchTarget> = [];
-    for (const part of candidateKey.split("|")) {
-      if (attemptedThreadKeys.has(part)) continue;
-      const sep = part.indexOf("\0");
-      if (sep <= 0) continue;
-      attemptedThreadKeys.add(part);
-      targets.push({
-        environmentId: part.slice(0, sep) as EnvironmentId,
-        threadId: part.slice(sep + 1) as ThreadId,
-      });
-    }
+    if (candidateSignature === "") return;
+    const targets = topCandidates.filter(
+      (candidate) => (prefetchedUpdatedAtMs.get(candidate.threadKey) ?? -1) < candidate.updatedAtMs,
+    );
     if (targets.length === 0) return;
 
+    let cancelled = false;
+    let cancelIdle: (() => void) | null = null;
+    let unmountAtom: (() => void) | null = null;
     const timer = setTimeout(() => {
-      appAtomRegistry.set(prefetchRecentThreadsAtom, targets);
+      if (cancelled || AppState.currentState !== "active") return;
+      cancelIdle = scheduleIdle(() => {
+        if (cancelled || AppState.currentState !== "active") return;
+        unmountAtom = appAtomRegistry.mount(prefetchRecentThreadsAtom);
+        appAtomRegistry.set(prefetchRecentThreadsAtom, {
+          targets,
+          isCancelled: () => cancelled,
+        });
+      });
     }, PREFETCH_IDLE_DELAY_MS);
 
-    return () => clearTimeout(timer);
-  }, [candidateKey]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      cancelIdle?.();
+      unmountAtom?.();
+    };
+  }, [candidateSignature, topCandidates]);
 }

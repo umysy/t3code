@@ -1345,7 +1345,7 @@ describe("EnvironmentSupervisor", () => {
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a LAN socket immediately on long resume while its host answers afresh", () =>
+  it.effect("replaces a LAN socket on long resume while its host answers afresh", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(LAN_ENTRY, {
@@ -1354,6 +1354,10 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
+      yield* TestClock.adjust("199 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+
+      yield* TestClock.adjust("1 millis");
       yield* awaitState(
         supervisor.state,
         (state) => state.phase === "connected" && state.generation === 2,
@@ -1363,7 +1367,7 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a remote socket only after 450ms of silence", () =>
+  it.effect("replaces a remote socket only after 750ms of silence", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
@@ -1372,7 +1376,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("449 millis");
+      yield* TestClock.adjust("749 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1393,6 +1397,10 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
+      yield* TestClock.adjust("199 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+
+      yield* TestClock.adjust("1 millis");
       yield* awaitState(
         supervisor.state,
         (state) => state.phase === "connected" && state.generation === 2,
@@ -1479,7 +1487,7 @@ describe("EnvironmentSupervisor", () => {
       yield* TestClock.adjust("100 millis");
       yield* Ref.update(frames, (count) => count + 1);
       // The running check sees the frame at 0.4 s, so a fresh one starts then.
-      yield* TestClock.adjust("499 millis");
+      yield* TestClock.adjust("799 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1682,7 +1690,7 @@ describe("EnvironmentSupervisor", () => {
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
       yield* harness.setNetworkStatus("offline");
-      yield* TestClock.adjust("449 millis");
+      yield* TestClock.adjust("749 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");

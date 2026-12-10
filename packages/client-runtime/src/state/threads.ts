@@ -449,17 +449,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       status:
         previous.status === "deleted" ? previous.status : statusWithoutLiveData(previous.data),
     }));
-    // Flush an active/running thread's latest projection once on disconnect so
-    // backgrounding or OS suspension does not lose its recent messages from cache.
-    if (current.status !== "deleted" && !current.history.expanded && Option.isSome(current.data)) {
-      yield* queuePersist(
+    // Flush an unpersisted active/running thread's latest projection once on disconnect using
+    // `current.sequence` (atomic with `current.data`) so the cursor never outruns the projection.
+    if (
+      !committed.persisted &&
+      current.status !== "deleted" &&
+      !current.history.expanded &&
+      Option.isSome(current.data)
+    ) {
+      yield* persist(
         snapshotToPersist(
-          yield* SubscriptionRef.get(lastSequence),
+          current.sequence,
           current.data.value,
           current.history,
           yield* Ref.get(acceptsBoundedSocketSnapshots),
         ),
-      );
+      ).pipe(Effect.forkScoped);
     }
   });
   const setStreamError = (message: string) =>
@@ -1254,11 +1259,13 @@ function coldThreadStateChanges(
         preloaded = undefined;
         return value;
       };
+      if (!(yield* SubscriptionRef.get(registry.entries)).has(environmentId)) {
+        // Environment was removed while reading cache; discard preloaded data so a
+        // later re-registration cannot consume a snapshot from before removal.
+        return threadStateChanges(environmentId, threadId, resumeCache);
+      }
       const live = threadStateChanges(environmentId, threadId, resumeCache, takePreloaded);
-      if (
-        Option.isNone(cached) ||
-        !(yield* SubscriptionRef.get(registry.entries)).has(environmentId)
-      ) {
+      if (Option.isNone(cached)) {
         return live;
       }
       const snapshot = cached.value;

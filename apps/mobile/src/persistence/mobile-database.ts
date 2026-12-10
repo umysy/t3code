@@ -258,30 +258,46 @@ const makeAvailable = Effect.gen(function* () {
     inFlightThreadSaves.clear();
   };
 
-  // Pre-warm the eight most recently updated thread snapshots in the background so cold navigation
-  // skips the multi-second SQLite read on startup while staying invalidated on any write/clear.
-  void database
-    .getAllAsync<{
-      readonly environment_id: EnvironmentId;
-      readonly cache_key: string;
-      readonly payload: string;
-    }>(
-      `SELECT environment_id, cache_key, payload
-       FROM client_cache
-       WHERE kind = 'thread'
-       ORDER BY updated_at DESC
-       LIMIT 8`,
-    )
-    .then((rows) => {
-      if (prewarmCancelled) return;
-      for (const row of rows) {
-        const key = threadMemoryKey(row.environment_id, row.cache_key);
-        if (!inFlightThreadSaves.has(key) && !threadCache.has(key)) {
-          setThreadMemoryEntry(key, row.payload);
-        }
-      }
-    })
-    .catch(() => {});
+  // Pre-warm the four most recently updated thread snapshots after a short delay
+  // in a scoped fiber so cold-start loadShell reads win the SQLite queue first and
+  // teardown cleanly cancels/awaits prewarm before closing the database.
+  yield* Effect.sleep("150 millis").pipe(
+    Effect.andThen(
+      Effect.suspend(() =>
+        prewarmCancelled
+          ? Effect.void
+          : Effect.tryPromise({
+              try: () =>
+                database.getAllAsync<{
+                  readonly environment_id: EnvironmentId;
+                  readonly cache_key: string;
+                  readonly payload: string;
+                }>(
+                  `SELECT environment_id, cache_key, payload
+                   FROM client_cache
+                   WHERE kind = 'thread'
+                   ORDER BY updated_at DESC
+                   LIMIT 4`,
+                ),
+              catch: databaseError("load-cache"),
+            }).pipe(
+              Effect.tap((rows) =>
+                Effect.sync(() => {
+                  if (prewarmCancelled) return;
+                  for (const row of rows) {
+                    const key = threadMemoryKey(row.environment_id, row.cache_key);
+                    if (!inFlightThreadSaves.has(key) && !threadCache.has(key)) {
+                      setThreadMemoryEntry(key, row.payload);
+                    }
+                  }
+                }),
+              ),
+              Effect.ignore,
+            ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
 
   return MobileDatabase.of({
     loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {

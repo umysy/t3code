@@ -59,7 +59,7 @@ const CONNECTION_PROBE_TIMEOUT = "15 seconds";
 const QUICK_CONNECTION_PROBE_TIMEOUT = "3 seconds";
 // After a long suspension pooled connections are often dead too, so the host
 // check can hang with the socket. A replacement is cheaper than the wait.
-const LONG_RESUME_PROBE_TIMEOUT = "450 millis";
+const LONG_RESUME_PROBE_TIMEOUT = "750 millis";
 // A probe still unanswered this long checks the host with a fresh request. If
 // the host answers while the socket stays silent, the socket is dead.
 const SILENT_SOCKET_CHECK_AFTER = "200 millis";
@@ -69,7 +69,7 @@ const FRAME_CHECK_EVERY = "100 millis";
 // socket must stay silent this long, except after a long resume. It must end
 // before QUICK_CONNECTION_PROBE_TIMEOUT so a resume replaces a silent socket
 // instead of timing out.
-const REMOTE_SILENT_SOCKET_AFTER = "450 millis";
+const REMOTE_SILENT_SOCKET_AFTER = "750 millis";
 const BACKOFF_RESET_AFTER_MS = 30_000;
 const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 // Each check of a dead route can wait out the full probe timeout, so a route
@@ -758,11 +758,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     longResume: boolean,
   ) {
     const startedAt = yield* Clock.monotonicTimeNanos;
-    // After a long suspension mobile sockets are usually already dead, so check
-    // the host immediately instead of waiting out the short-resume grace window.
-    if (!longResume) {
-      yield* Effect.sleep(SILENT_SOCKET_CHECK_AFTER);
-    }
+    yield* Effect.sleep(SILENT_SOCKET_CHECK_AFTER);
     const configLoaded = yield* lease.session.initialConfig.pipe(
       Effect.as(true),
       Effect.catchCause(() => Effect.succeed(false)),
