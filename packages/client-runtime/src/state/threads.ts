@@ -348,6 +348,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const persistence = yield* Queue.sliding<OrchestrationV2ThreadDetailSnapshot>(1);
   let queuedSnapshot = Option.getOrUndefined(cached);
   let savedSnapshot = queuedSnapshot;
+  let highestPersistedSequence = -1;
+  const persistLock = yield* Semaphore.make(1);
   const queuePersist = (snapshot: OrchestrationV2ThreadDetailSnapshot) =>
     Effect.suspend(() => {
       queuedSnapshot = snapshot;
@@ -357,44 +359,52 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const persist = Effect.fn("EnvironmentThreadState.persist")(function* (
     snapshot: OrchestrationV2ThreadDetailSnapshot,
   ) {
-    if (resumeCache !== undefined && resumeCache.owner !== owner) return;
-    if (committed.state.status === "deleted") return;
-    if (
-      committed.persisted &&
-      matchesThreadSnapshot(
-        committed,
-        snapshot.projection,
-        snapshot.snapshotSequence,
-        historyMetaFromCachedSnapshot(snapshot),
-      )
-    )
-      return;
-    yield* cache.saveThread(environmentId, snapshot).pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          savedSnapshot = snapshot;
-          if (
-            !matchesThreadSnapshot(
-              committed,
-              snapshot.projection,
-              snapshot.snapshotSequence,
-              historyMetaFromCachedSnapshot(snapshot),
-            )
+    yield* persistLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (resumeCache !== undefined && resumeCache.owner !== owner) return;
+        if (committed.state.status === "deleted") return;
+        if (snapshot.snapshotSequence < highestPersistedSequence) return;
+        if (
+          committed.persisted &&
+          matchesThreadSnapshot(
+            committed,
+            snapshot.projection,
+            snapshot.snapshotSequence,
+            historyMetaFromCachedSnapshot(snapshot),
           )
-            return;
-          committed = { ...committed, persisted: true };
-          if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
-        }),
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not persist the thread cache.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            threadId,
-            error: error.message,
-          }),
-        ),
-      ),
+        )
+          return;
+        yield* cache.saveThread(environmentId, snapshot).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              savedSnapshot = snapshot;
+              if (snapshot.snapshotSequence > highestPersistedSequence) {
+                highestPersistedSequence = snapshot.snapshotSequence;
+              }
+              if (
+                !matchesThreadSnapshot(
+                  committed,
+                  snapshot.projection,
+                  snapshot.snapshotSequence,
+                  historyMetaFromCachedSnapshot(snapshot),
+                )
+              )
+                return;
+              committed = { ...committed, persisted: true };
+              if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+            }),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not persist the thread cache.").pipe(
+              Effect.annotateLogs({
+                environmentId,
+                threadId,
+                error: error.message,
+              }),
+            ),
+          ),
+        );
+      }),
     );
   });
 
@@ -457,6 +467,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       !current.history.expanded &&
       Option.isSome(current.data)
     ) {
+      // Discard any older pending snapshot from the persistence queue before flushing.
+      yield* Queue.poll(persistence);
       yield* persist(
         snapshotToPersist(
           current.sequence,
@@ -1233,7 +1245,8 @@ function coldThreadStateChanges(
   return Stream.unwrap(
     Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-      if (!(yield* SubscriptionRef.get(registry.entries)).has(environmentId)) {
+      const entryBeforeLoad = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+      if (entryBeforeLoad === undefined) {
         return threadStateChanges(environmentId, threadId, resumeCache);
       }
       const cache = yield* Persistence.EnvironmentCacheStore;
@@ -1259,9 +1272,9 @@ function coldThreadStateChanges(
         preloaded = undefined;
         return value;
       };
-      if (!(yield* SubscriptionRef.get(registry.entries)).has(environmentId)) {
-        // Environment was removed while reading cache; discard preloaded data so a
-        // later re-registration cannot consume a snapshot from before removal.
+      if ((yield* SubscriptionRef.get(registry.entries)).get(environmentId) !== entryBeforeLoad) {
+        // Environment was removed (or removed and re-registered) while reading cache; discard
+        // preloaded data so a later registration cannot consume a snapshot from before removal.
         return threadStateChanges(environmentId, threadId, resumeCache);
       }
       const live = threadStateChanges(environmentId, threadId, resumeCache, takePreloaded);

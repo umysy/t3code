@@ -84,23 +84,6 @@ jobs:
         working-directory: apps/mobile
         run: npx expo prebuild --clean --platform android
 
-      - name: Configure release keystore (optional secret)
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        working-directory: apps/mobile/android
-        run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
-          {
-            echo "MYAPP_UPLOAD_STORE_FILE=release.keystore"
-            echo "MYAPP_UPLOAD_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-            echo "MYAPP_UPLOAD_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-            echo "MYAPP_UPLOAD_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
-          } >> gradle.properties
-
       - name: Build Android Release APK
         working-directory: apps/mobile/android
         run: |
@@ -120,11 +103,15 @@ jobs:
             exit 1
           fi
           APK_NAME="t3code-${APP_VARIANT}-${TARGET_ABI}-${SHORT_SHA}.apk"
+          ROLLING_APK_NAME="t3code-${APP_VARIANT}-${TARGET_ABI}.apk"
           mkdir -p dist-apk
           cp "$APK_SRC" "dist-apk/$APK_NAME"
+          cp "$APK_SRC" "dist-apk/$ROLLING_APK_NAME"
           SIZE_MB="$(du -m "dist-apk/$APK_NAME" | cut -f1)"
           echo "apk_path=dist-apk/$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "rolling_apk_path=dist-apk/$ROLLING_APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "rolling_apk_name=$ROLLING_APK_NAME" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
 
@@ -139,47 +126,64 @@ jobs:
         id: gofile
         if: ${{ env.UPLOAD_GOFILE == 'true' }}
         continue-on-error: true
+        env:
+          APK_PATH: ${{ steps.stage.outputs.apk_path }}
         run: |
-          RESP="$(curl -fsSL -F "file=@${{ steps.stage.outputs.apk_path }}" https://upload.gofile.io/uploadfile)"
-          echo "GoFile response: $RESP"
-          DOWNLOAD_PAGE="$(echo "$RESP" | jq -r '.data.downloadPage // empty')"
-          if [ -n "$DOWNLOAD_PAGE" ]; then
+          RESP="$(curl -fsSL -F "file=@${APK_PATH}" https://upload.gofile.io/uploadfile)"
+          STATUS="$(printf '%s' "$RESP" | jq -r '.status // "unknown"')"
+          DOWNLOAD_PAGE="$(printf '%s' "$RESP" | jq -r '.data.downloadPage // empty')"
+          if [[ "$DOWNLOAD_PAGE" =~ ^https://gofile\.io/d/[A-Za-z0-9]+$ ]]; then
             echo "url=$DOWNLOAD_PAGE" >> "$GITHUB_OUTPUT"
             echo "GOFILE_DOWNLOAD_URL=$DOWNLOAD_PAGE"
+          else
+            echo "::warning::GoFile upload returned unexpected status ($STATUS) or invalid downloadPage."
           fi
 
       - name: Publish rolling GitHub Prerelease
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          ROLLING_APK_PATH: ${{ steps.stage.outputs.rolling_apk_path }}
+          ROLLING_APK_NAME: ${{ steps.stage.outputs.rolling_apk_name }}
+          APK_NAME: ${{ steps.stage.outputs.apk_name }}
+          SHORT_SHA: ${{ steps.stage.outputs.short_sha }}
+          SIZE_MB: ${{ steps.stage.outputs.size_mb }}
+          GOFILE_URL: ${{ steps.gofile.outputs.url }}
         run: |
           TAG="mobile-${APP_VARIANT}-latest"
-          TITLE="Mobile ${APP_VARIANT} (${{ steps.stage.outputs.short_sha }})"
-          NOTES="Automated Android ${APP_VARIANT} APK build from \`${GITHUB_REF_NAME}\` (\`${{ steps.stage.outputs.short_sha }}\`), ABI: \`${TARGET_ABI}\`, Size: ~${{ steps.stage.outputs.size_mb }} MB."
-          if [ -n "${{ steps.gofile.outputs.url }}" ]; then
-            NOTES="${NOTES}\n\nGoFile mirror: ${{ steps.gofile.outputs.url }}"
+          TITLE="Mobile ${APP_VARIANT} (${SHORT_SHA})"
+          NOTES="Automated Android ${APP_VARIANT} APK build (\`${APK_NAME}\`) from \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`), ABI: \`${TARGET_ABI}\`, Size: ~${SIZE_MB} MB."
+          if [ -n "$GOFILE_URL" ]; then
+            NOTES="$(printf '%s\n\nGoFile mirror: %s' "$NOTES" "$GOFILE_URL")"
           fi
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --target "$GITHUB_SHA"
-            gh release upload "$TAG" "${{ steps.stage.outputs.apk_path }}" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" "$ROLLING_APK_PATH" --clobber
           else
-            gh release create "$TAG" "${{ steps.stage.outputs.apk_path }}" \
+            gh release create "$TAG" "$ROLLING_APK_PATH" \
               --prerelease \
               --title "$TITLE" \
-              --notes "$(printf '%b' "$NOTES")" \
-              --target "$GITHUB_SHA"
+              --notes "$NOTES"
           fi
-          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${{ steps.stage.outputs.apk_name }}"
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ROLLING_APK_NAME}"
           echo "url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
 
       - name: Write summary
+        env:
+          APK_NAME: ${{ steps.stage.outputs.apk_name }}
+          SHORT_SHA: ${{ steps.stage.outputs.short_sha }}
+          SIZE_MB: ${{ steps.stage.outputs.size_mb }}
+          RELEASE_URL: ${{ steps.release.outputs.url }}
+          GOFILE_URL: ${{ steps.gofile.outputs.url }}
         run: |
           {
             echo "### Android APK Ready"
-            echo "- **File**: \`${{ steps.stage.outputs.apk_name }}\` (~${{ steps.stage.outputs.size_mb }} MB)"
-            echo "- **Commit**: \`${{ steps.stage.outputs.short_sha }}\` (\`${GITHUB_REF_NAME}\`)"
-            echo "- **GitHub Release Direct APK**: ${{ steps.release.outputs.url }}"
-            if [ -n "${{ steps.gofile.outputs.url }}" ]; then
-              echo "- **GoFile Download**: ${{ steps.gofile.outputs.url }}"
+            echo "- **File**: \`${APK_NAME}\` (~${SIZE_MB} MB)"
+            echo "- **Commit**: \`${SHORT_SHA}\` (\`${GITHUB_REF_NAME}\`)"
+            echo "- **GitHub Release Direct APK**: ${RELEASE_URL}"
+            if [ -n "$GOFILE_URL" ]; then
+              echo "- **GoFile Download**: ${GOFILE_URL}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

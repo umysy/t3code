@@ -4026,10 +4026,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (
       settling &&
       ready &&
-      (state.isAtEnd ||
-        state.distanceFromEnd <= 24 ||
-        !state.isFollowingEnd ||
-        props.jumpToMessageId)
+      (state.distanceFromEnd <= 24 || !state.isFollowingEnd || props.jumpToMessageId)
     ) {
       setLandedListKey(feedThreadKey);
     }

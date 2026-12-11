@@ -1367,7 +1367,7 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a remote socket only after 750ms of silence", () =>
+  it.effect("replaces a remote socket only after 1200ms of silence", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
@@ -1376,7 +1376,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("749 millis");
+      yield* TestClock.adjust("1199 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
@@ -1385,6 +1385,33 @@ describe("EnvironmentSupervisor", () => {
         (state) => state.phase === "connected" && state.generation === 2,
       );
       expect(yield* Ref.get(harness.hostChecks)).toEqual(["RelayConnectionTarget"]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("keeps a remote socket alive when a frame arrives at 1s after a fast host answer", () =>
+    Effect.gen(function* () {
+      const frames = yield* Ref.make(0);
+      const probeAnswered = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        initialConfig: () => Effect.succeed(PROBE_CAPABLE_CONFIG),
+        probe: () => Deferred.await(probeAnswered),
+        inboundFrames: Ref.get(frames),
+        checkHost: () => Effect.succeed("answered"),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.wake("application-active-probe");
+      yield* TestClock.adjust("1000 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+
+      yield* Ref.update(frames, (count) => count + 1);
+      yield* Deferred.succeed(probeAnswered, undefined);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
@@ -1486,8 +1513,9 @@ describe("EnvironmentSupervisor", () => {
       yield* harness.wake("network-changed");
       yield* TestClock.adjust("100 millis");
       yield* Ref.update(frames, (count) => count + 1);
-      // The running check sees the frame at 0.4 s, so a fresh one starts then.
-      yield* TestClock.adjust("799 millis");
+      // The running check sees the frame at 0.4 s, so a fresh one starts then
+      // and waits out the 1200 ms remote silent-socket grace (total 1250 ms after 0.35 s).
+      yield* TestClock.adjust("1249 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");

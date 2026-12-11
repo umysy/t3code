@@ -69,7 +69,7 @@ const FRAME_CHECK_EVERY = "100 millis";
 // socket must stay silent this long, except after a long resume. It must end
 // before QUICK_CONNECTION_PROBE_TIMEOUT so a resume replaces a silent socket
 // instead of timing out.
-const REMOTE_SILENT_SOCKET_AFTER = "750 millis";
+const REMOTE_SILENT_SOCKET_AFTER = "1200 millis";
 const BACKOFF_RESET_AFTER_MS = 30_000;
 const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 // Each check of a dead route can wait out the full probe timeout, so a route

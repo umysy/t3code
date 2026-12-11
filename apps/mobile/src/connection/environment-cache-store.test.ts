@@ -27,7 +27,11 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as MobileDatabase from "../persistence/mobile-database";
-import { make } from "./environment-cache-store";
+import {
+  captureMobileThreadCacheTicket,
+  make,
+  saveMobilePrefetchedThread,
+} from "./environment-cache-store";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PROJECT_ID = ProjectId.make("project-1");
@@ -702,5 +706,61 @@ describe("mobile SQLite environment cache store", () => {
       expect(yield* store.loadVcsRefs(ENVIRONMENT_ID, "/repo")).toEqual(Option.none());
       expect(memory.removed).toEqual([id]);
     }),
+  );
+
+  it.effect(
+    "does not return a warm decoded thread after MobileDatabase clears caches directly",
+    () =>
+      Effect.gen(function* () {
+        const memory = makeDatabase();
+        const store = yield* make().pipe(
+          Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        );
+        yield* store.saveThread(ENVIRONMENT_ID, THREAD_SNAPSHOT);
+        expect(Option.isSome(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toBe(true);
+
+        yield* memory.database.clearEnvironmentCache(ENVIRONMENT_ID);
+        expect(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).toEqual(Option.none());
+
+        yield* store.saveThread(ENVIRONMENT_ID, THREAD_SNAPSHOT);
+        expect(Option.isSome(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toBe(true);
+        yield* memory.database.clearAllCaches;
+        expect(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).toEqual(Option.none());
+      }),
+  );
+
+  it.effect(
+    "skips conditional prefetch saves when a live save or removal occurred after ticket capture",
+    () =>
+      Effect.gen(function* () {
+        const memory = makeDatabase();
+        const store = yield* make().pipe(
+          Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        );
+        const ticketBeforeLive = captureMobileThreadCacheTicket(store, ENVIRONMENT_ID, THREAD_ID);
+        yield* store.saveThread(ENVIRONMENT_ID, { ...THREAD_SNAPSHOT, snapshotSequence: 5 });
+
+        const savedOverLive = yield* saveMobilePrefetchedThread(
+          store,
+          ENVIRONMENT_ID,
+          { ...THREAD_SNAPSHOT, snapshotSequence: 3 },
+          ticketBeforeLive,
+        );
+        expect(savedOverLive).toBe(false);
+        expect(
+          Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).snapshotSequence,
+        ).toBe(5);
+
+        const ticketBeforeDelete = captureMobileThreadCacheTicket(store, ENVIRONMENT_ID, THREAD_ID);
+        yield* store.removeThread(ENVIRONMENT_ID, THREAD_ID);
+        const savedAfterDelete = yield* saveMobilePrefetchedThread(
+          store,
+          ENVIRONMENT_ID,
+          { ...THREAD_SNAPSHOT, snapshotSequence: 6 },
+          ticketBeforeDelete,
+        );
+        expect(savedAfterDelete).toBe(false);
+        expect(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).toEqual(Option.none());
+      }),
   );
 });

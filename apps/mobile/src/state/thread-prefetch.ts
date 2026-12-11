@@ -14,6 +14,10 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
 
+import {
+  captureMobileThreadCacheTicket,
+  saveMobilePrefetchedThread,
+} from "../connection/environment-cache-store";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentThreads } from "./threads";
@@ -34,7 +38,8 @@ interface PrefetchTarget {
 }
 
 interface PrefetchBatchInput {
-  readonly targets: ReadonlyArray<PrefetchTarget>;
+  readonly fastTargets: ReadonlyArray<PrefetchTarget>;
+  readonly idleTargets: ReadonlyArray<PrefetchTarget>;
   readonly isCancelled: () => boolean;
 }
 
@@ -64,6 +69,11 @@ function scheduleIdle(callback: () => void): () => void {
   return () => clearTimeout(handle);
 }
 
+const waitForIdle = Effect.callback<void>((resume) => {
+  const cancel = scheduleIdle(() => resume(Effect.void));
+  return Effect.sync(cancel);
+});
+
 const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* (
   target: PrefetchTarget,
   isCancelled: () => boolean,
@@ -71,6 +81,13 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
   if (isCancelled() || AppState.currentState !== "active") return;
 
   const cache = yield* Persistence.EnvironmentCacheStore;
+  // Capture the cache mutation ticket BEFORE any async read/HTTP so any live save,
+  // delete, or environment clear during prefetch cancels this conditional write.
+  const ticketBeforeHttp = captureMobileThreadCacheTicket(
+    cache,
+    target.environmentId,
+    target.threadId,
+  );
   const existingBefore = yield* cache
     .loadThread(target.environmentId, target.threadId)
     .pipe(Effect.orElseSucceed(() => Option.none<OrchestrationV2ThreadDetailSnapshot>()));
@@ -85,6 +102,9 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
   if (isCancelled() || AppState.currentState !== "active") return;
 
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const entryBeforeHttp = (yield* SubscriptionRef.get(registry.entries)).get(target.environmentId);
+  if (entryBeforeHttp === undefined) return;
+
   const loader = yield* ThreadSnapshotLoader;
   const prepared = yield* registry
     .run(
@@ -99,10 +119,12 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
   const loaded = yield* loader.load(prepared.value, target.threadId);
   if (loaded._tag !== "present") return;
 
-  // Recheck cancellation, environment registration, and newer cache writes after HTTP completes
-  // so a late prefetch never overwrites a live update or recreates a cleared/removed environment's row.
+  // Recheck cancellation, environment registration identity, and newer cache writes
+  // after HTTP completes so a late prefetch never overwrites a live update or recreates
+  // a cleared/removed environment's row.
   if (isCancelled() || AppState.currentState !== "active") return;
-  if (!(yield* SubscriptionRef.get(registry.entries)).has(target.environmentId)) return;
+  if ((yield* SubscriptionRef.get(registry.entries)).get(target.environmentId) !== entryBeforeHttp)
+    return;
 
   const existingAfter = yield* cache
     .loadThread(target.environmentId, target.threadId)
@@ -131,10 +153,12 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
         }
       : loaded.snapshot;
 
-  const saved = yield* cache.saveThread(target.environmentId, snapshot).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-  );
+  const saved = yield* saveMobilePrefetchedThread(
+    cache,
+    target.environmentId,
+    snapshot,
+    ticketBeforeHttp,
+  ).pipe(Effect.orElseSucceed(() => false));
   if (saved) {
     environmentThreads.invalidateResumeIfOlder(
       appAtomRegistry,
@@ -151,13 +175,31 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
 
 const prefetchRecentThreadsAtom = connectionAtomRuntime.fn(
   Effect.fn("mobile.threadPrefetch.batch")(function* (input: PrefetchBatchInput) {
-    for (const [index, target] of input.targets.entries()) {
+    const runTargets = Effect.fn("mobile.threadPrefetch.runTargets")(function* (
+      targets: ReadonlyArray<PrefetchTarget>,
+    ) {
+      for (const [index, target] of targets.entries()) {
+        if (input.isCancelled() || AppState.currentState !== "active") return;
+        if (index > 0) {
+          yield* Effect.sleep(`${PREFETCH_BETWEEN_THREADS_MS} millis`);
+          if (input.isCancelled() || AppState.currentState !== "active") return;
+        }
+        yield* prefetchThreadSnapshot(target, input.isCancelled).pipe(Effect.ignore);
+      }
+    });
+
+    if (input.fastTargets.length > 0) {
+      yield* runTargets(input.fastTargets);
+    }
+    if (input.idleTargets.length > 0) {
       if (input.isCancelled() || AppState.currentState !== "active") return;
-      if (index > 0) {
-        yield* Effect.sleep(`${PREFETCH_BETWEEN_THREADS_MS} millis`);
+      if (input.fastTargets.length > 0) {
+        yield* Effect.sleep(`${PREFETCH_IDLE_DELAY_MS} millis`);
+        if (input.isCancelled() || AppState.currentState !== "active") return;
+        yield* waitForIdle;
         if (input.isCancelled() || AppState.currentState !== "active") return;
       }
-      yield* prefetchThreadSnapshot(target, input.isCancelled).pipe(Effect.ignore);
+      yield* runTargets(input.idleTargets);
     }
   }),
 );
@@ -212,17 +254,16 @@ export function usePrefetchRecentThreads(input: {
     if (targets.length === 0) return;
 
     // Fast-track the top 2 settled ("Done") threads or any previously tracked
-    // thread that just finished, so tapping a Done thread hits the decoded RAM
-    // LRU instead of waiting out the 1200ms cold-start idle delay.
+    // thread that just finished, while keeping the remaining targets behind the
+    // 1200ms + idle gate.
     const fastTargets = targets.filter(
       (target, index) =>
         target.settled &&
         (index < PREFETCH_FAST_TOP_COUNT || prefetchedUpdatedAtMs.has(target.threadKey)),
     );
+    const fastSet = new Set(fastTargets);
+    const idleTargets = targets.filter((target) => !fastSet.has(target));
     const hasFastTargets = fastTargets.length > 0;
-    const orderedTargets = hasFastTargets
-      ? [...fastTargets, ...targets.filter((target) => !fastTargets.includes(target))]
-      : targets;
     const delayMs = hasFastTargets ? PREFETCH_DONE_FAST_DELAY_MS : PREFETCH_IDLE_DELAY_MS;
 
     let cancelled = false;
@@ -234,7 +275,8 @@ export function usePrefetchRecentThreads(input: {
         if (cancelled || AppState.currentState !== "active") return;
         unmountAtom = appAtomRegistry.mount(prefetchRecentThreadsAtom);
         appAtomRegistry.set(prefetchRecentThreadsAtom, {
-          targets: orderedTargets,
+          fastTargets,
+          idleTargets,
           isCancelled: () => cancelled,
         });
       };

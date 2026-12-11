@@ -120,6 +120,8 @@ export class MobileDatabase extends Context.Service<
 >()("@t3tools/mobile/persistence/mobile-database/MobileDatabase") {}
 
 const makeAvailable = Effect.gen(function* () {
+  let prewarmCancelled = false;
+  let activePrewarmPromise: Promise<unknown> | null = null;
   const database = yield* Effect.acquireRelease(
     Effect.tryPromise({
       try: async () => {
@@ -130,7 +132,13 @@ const makeAvailable = Effect.gen(function* () {
     }),
     (openDatabase) =>
       Effect.tryPromise({
-        try: () => openDatabase.closeAsync(),
+        try: async () => {
+          prewarmCancelled = true;
+          if (activePrewarmPromise !== null) {
+            await activePrewarmPromise.catch(() => undefined);
+          }
+          await openDatabase.closeAsync();
+        },
         catch: databaseError("close"),
       }).pipe(Effect.ignore),
   );
@@ -179,7 +187,6 @@ const makeAvailable = Effect.gen(function* () {
   >();
   const inFlightThreadSaves = new Map<string, { cancelled: boolean }>();
   let threadCacheBytes = 0;
-  let prewarmCancelled = false;
   let inFlightThreadClears = 0;
 
   const threadMemoryKey = (environmentId: EnvironmentId, cacheKey: string) =>
@@ -267,8 +274,8 @@ const makeAvailable = Effect.gen(function* () {
         prewarmCancelled
           ? Effect.void
           : Effect.tryPromise({
-              try: () =>
-                database.getAllAsync<{
+              try: () => {
+                const promise = database.getAllAsync<{
                   readonly environment_id: EnvironmentId;
                   readonly cache_key: string;
                   readonly payload: string;
@@ -278,7 +285,14 @@ const makeAvailable = Effect.gen(function* () {
                    WHERE kind = 'thread'
                    ORDER BY updated_at DESC
                    LIMIT 4`,
-                ),
+                );
+                activePrewarmPromise = promise;
+                return promise.finally(() => {
+                  if (activePrewarmPromise === promise) {
+                    activePrewarmPromise = null;
+                  }
+                });
+              },
               catch: databaseError("load-cache"),
             }).pipe(
               Effect.tap((rows) =>
