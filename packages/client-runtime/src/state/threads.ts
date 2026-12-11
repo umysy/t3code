@@ -1325,6 +1325,22 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
+    /**
+     * Drops a stale retained in-memory snapshot when a background prefetch has
+     * stored a newer sequence in `EnvironmentCacheStore`, so reopening the thread
+     * hydrates directly from the newer cached snapshot instead of old memory state.
+     */
+    invalidateResumeIfOlder: (
+      registry: { readonly get: <A>(atom: Atom.Atom<A>) => A },
+      environmentId: EnvironmentIdType,
+      threadId: ThreadIdType,
+      snapshotSequence: number,
+    ) => {
+      const resume = registry.get(resumeFamily(threadKey({ environmentId, threadId })));
+      if (resume.snapshot !== undefined && resume.snapshot.sequence < snapshotSequence) {
+        resume.snapshot = undefined;
+      }
+    },
   };
 }
 

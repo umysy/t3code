@@ -41,50 +41,114 @@ class InvalidThreadCache extends Schema.TaggedError<InvalidThreadCache>()(
   {},
 ) {}
 
-const decodeJsonUnknown = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeCompactStored = Schema.decodeUnknownEffect(StoredCompactThreadSnapshot);
-const decodeFullStored = Schema.decodeUnknownEffect(StoredOrchestrationThreadSnapshot);
-
-const decodeCompatible = Effect.fnUntraced(function* (raw: string) {
-  const parsed = yield* decodeJsonUnknown(raw);
-  if (typeof parsed === "object" && parsed !== null && "schemaVersion" in parsed) {
-    if (parsed.schemaVersion === COMPACT_THREAD_CACHE_SCHEMA_VERSION) {
-      return yield* decodeCompactStored(parsed);
-    }
-    if (parsed.schemaVersion === ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION) {
-      return yield* decodeFullStored(parsed);
-    }
-  }
-  return yield* new InvalidThreadCache();
-});
-
 const EncodedRows = Schema.Array(Schema.Unknown);
 const ProjectionWithEncodedRows = OrchestrationV2ThreadProjectionJson.mapFields((fields) => ({
   ...fields,
   turnItems: EncodedRows,
   visibleTurnItems: EncodedRows,
 }));
-const encodeFullEnvelope = Schema.encodeEffect(
-  Schema.fromJsonString(
-    StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
-      ...fields,
-      snapshot: fields.snapshot.mapFields((snapshotFields) => ({
-        ...snapshotFields,
-        projection: ProjectionWithEncodedRows,
-      })),
-    })),
-  ),
+const decodeJsonUnknown = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const StoredFullEnvelopeSchema = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
+  ...fields,
+  snapshot: fields.snapshot.mapFields((snapshotFields) => ({
+    ...snapshotFields,
+    projection: ProjectionWithEncodedRows,
+  })),
+}));
+const StoredCompactEnvelopeSchema = StoredCompactThreadSnapshot.mapFields((fields) => ({
+  ...fields,
+  snapshot: fields.snapshot.mapFields((snapshotFields) => ({
+    ...snapshotFields,
+    projection: ProjectionWithEncodedRows,
+  })),
+}));
+const decodeFullEnvelope = Schema.decodeUnknownEffect(StoredFullEnvelopeSchema);
+const decodeCompactEnvelope = Schema.decodeUnknownEffect(StoredCompactEnvelopeSchema);
+const decodeTurnItemChunk = Schema.decodeUnknownEffect(
+  OrchestrationV2ThreadProjectionJson.fields.turnItems,
 );
+const decodeVisibleRowChunk = Schema.decodeUnknownEffect(
+  OrchestrationV2ThreadProjectionJson.fields.visibleTurnItems,
+);
+
+const decodeRowsChunked = Effect.fnUntraced(function* <Row>(
+  rows: ReadonlyArray<unknown>,
+  decodeChunk: (
+    chunk: ReadonlyArray<unknown>,
+  ) => Effect.Effect<ReadonlyArray<Row>, Schema.SchemaError>,
+) {
+  if (rows.length <= ROWS_PER_CHUNK) {
+    return yield* decodeChunk(rows);
+  }
+  const decoded: Array<Row> = [];
+  for (let offset = 0; offset < rows.length; offset += ROWS_PER_CHUNK) {
+    if (offset > 0) yield* yieldToHostTimer;
+    const chunk = yield* decodeChunk(rows.slice(offset, offset + ROWS_PER_CHUNK));
+    for (const item of chunk) decoded.push(item);
+  }
+  return decoded;
+});
+
+const decodeCompatible = Effect.fnUntraced(function* (raw: string) {
+  const parsed = yield* decodeJsonUnknown(raw);
+  if (typeof parsed === "object" && parsed !== null && "schemaVersion" in parsed) {
+    if (parsed.schemaVersion === COMPACT_THREAD_CACHE_SCHEMA_VERSION) {
+      const envelope = yield* decodeCompactEnvelope(parsed);
+      const turnItems = yield* decodeRowsChunked(
+        envelope.snapshot.projection.turnItems,
+        decodeTurnItemChunk,
+      );
+      if (envelope.snapshot.projection.turnItems.length > ROWS_PER_CHUNK) {
+        yield* yieldToHostTimer;
+      }
+      const visibleTurnItems = yield* decodeRowsChunked(
+        envelope.snapshot.projection.visibleTurnItems,
+        decodeVisibleRowChunk,
+      );
+      return {
+        ...envelope,
+        snapshot: {
+          ...envelope.snapshot,
+          projection: {
+            ...envelope.snapshot.projection,
+            turnItems,
+            visibleTurnItems,
+          },
+        },
+      };
+    }
+    if (parsed.schemaVersion === ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION) {
+      const envelope = yield* decodeFullEnvelope(parsed);
+      const turnItems = yield* decodeRowsChunked(
+        envelope.snapshot.projection.turnItems,
+        decodeTurnItemChunk,
+      );
+      if (envelope.snapshot.projection.turnItems.length > ROWS_PER_CHUNK) {
+        yield* yieldToHostTimer;
+      }
+      const visibleTurnItems = yield* decodeRowsChunked(
+        envelope.snapshot.projection.visibleTurnItems,
+        decodeVisibleRowChunk,
+      );
+      return {
+        ...envelope,
+        snapshot: {
+          ...envelope.snapshot,
+          projection: {
+            ...envelope.snapshot.projection,
+            turnItems,
+            visibleTurnItems,
+          },
+        },
+      };
+    }
+  }
+  return yield* new InvalidThreadCache();
+});
+
+const encodeFullEnvelope = Schema.encodeEffect(Schema.fromJsonString(StoredFullEnvelopeSchema));
 const encodeCompactEnvelope = Schema.encodeEffect(
-  Schema.fromJsonString(
-    StoredCompactThreadSnapshot.mapFields((fields) => ({
-      ...fields,
-      snapshot: fields.snapshot.mapFields((snapshotFields) => ({
-        ...snapshotFields,
-        projection: ProjectionWithEncodedRows,
-      })),
-    })),
-  ),
+  Schema.fromJsonString(StoredCompactEnvelopeSchema),
 );
 const encodeTurnItemChunk = Schema.encodeEffect(
   OrchestrationV2ThreadProjectionJson.fields.turnItems,

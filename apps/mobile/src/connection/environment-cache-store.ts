@@ -7,7 +7,12 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
 } from "@t3tools/client-runtime/platform";
-import { type EnvironmentId, ServerConfig, VcsListRefsResult } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type OrchestrationV2ThreadDetailSnapshot,
+  ServerConfig,
+  VcsListRefsResult,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -99,6 +104,31 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder();
   const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({ format: "compact" });
   const threadWriteOrder = makeThreadCacheWriteOrder();
+  const MAX_DECODED_THREAD_CACHE_ENTRIES = 12;
+  const decodedThreadCache = new Map<string, OrchestrationV2ThreadDetailSnapshot>();
+  let decodedMutationEpoch = 0;
+  const decodedKey = (environmentId: EnvironmentId, threadId: string) =>
+    `${environmentId}\0${threadId}`;
+  const setDecodedThread = (
+    environmentId: EnvironmentId,
+    threadId: string,
+    snapshot: OrchestrationV2ThreadDetailSnapshot,
+  ) => {
+    const key = decodedKey(environmentId, threadId);
+    decodedThreadCache.delete(key);
+    decodedThreadCache.set(key, snapshot);
+    while (decodedThreadCache.size > MAX_DECODED_THREAD_CACHE_ENTRIES) {
+      const oldest = decodedThreadCache.keys().next().value;
+      if (oldest === undefined) break;
+      decodedThreadCache.delete(oldest);
+    }
+  };
+  const clearDecodedEnvironment = (environmentId: EnvironmentId) => {
+    const prefix = `${environmentId}\0`;
+    for (const key of decodedThreadCache.keys()) {
+      if (key.startsWith(prefix)) decodedThreadCache.delete(key);
+    }
+  };
   return Persistence.EnvironmentCacheStore.of({
     loadShell: Effect.fn("MobileEnvironmentCache.loadShell")((environmentId) =>
       loadDecodedCache({
@@ -143,8 +173,16 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           .pipe(Effect.mapError(mapDatabaseError("save-shell")));
       },
     ),
-    loadThread: Effect.fn("MobileEnvironmentCache.loadThread")((environmentId, threadId) =>
-      loadDecodedCache({
+    loadThread: Effect.fn("MobileEnvironmentCache.loadThread")(function* (environmentId, threadId) {
+      const key = decodedKey(environmentId, threadId);
+      const hit = decodedThreadCache.get(key);
+      if (hit !== undefined) {
+        decodedThreadCache.delete(key);
+        decodedThreadCache.set(key, hit);
+        return Option.some(hit);
+      }
+      const epochBeforeLoad = decodedMutationEpoch;
+      const loaded = yield* loadDecodedCache({
         database,
         environmentId,
         kind: "thread",
@@ -155,10 +193,15 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           stored.environmentId === environmentId && stored.threadId === threadId
             ? Option.some(stored.snapshot)
             : Option.none(),
-      }),
-    ),
+      });
+      if (Option.isSome(loaded) && decodedMutationEpoch === epochBeforeLoad) {
+        setDecodedThread(environmentId, threadId, loaded.value);
+      }
+      return loaded;
+    }),
     saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(function* (environmentId, snapshot) {
       const threadId = snapshot.projection.thread.id;
+      decodedMutationEpoch += 1;
       const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
       const payload = yield* encodeStoredThreadSnapshot({
         environmentId,
@@ -168,19 +211,38 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       if (!isLatest()) return;
       // An older copy of a thread now too large to keep would paint stale on reopen.
       yield* Option.match(payload, {
-        onNone: () => database.removeCache(environmentId, "thread", threadId),
-        onSome: (encoded) =>
-          database.saveCache(
-            environmentId,
-            "thread",
-            threadId,
-            COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-            encoded,
+        onNone: () =>
+          database.removeCache(environmentId, "thread", threadId).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                decodedMutationEpoch += 1;
+                decodedThreadCache.delete(decodedKey(environmentId, threadId));
+              }),
+            ),
           ),
+        onSome: (encoded) =>
+          database
+            .saveCache(
+              environmentId,
+              "thread",
+              threadId,
+              COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+              encoded,
+            )
+            .pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  decodedMutationEpoch += 1;
+                  if (isLatest()) setDecodedThread(environmentId, threadId, snapshot);
+                }),
+              ),
+            ),
       }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
+      decodedMutationEpoch += 1;
       threadWriteOrder.removeThread(environmentId, threadId);
+      decodedThreadCache.delete(decodedKey(environmentId, threadId));
       return database
         .removeCache(environmentId, "thread", threadId)
         .pipe(Effect.mapError(mapDatabaseError("remove-thread")));
@@ -253,7 +315,9 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
         .pipe(Effect.mapError(mapDatabaseError("clear-vcs-refs"))),
     ),
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
+      decodedMutationEpoch += 1;
       threadWriteOrder.clearEnvironment(environmentId);
+      clearDecodedEnvironment(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.mapError(mapDatabaseError("clear-environment")),

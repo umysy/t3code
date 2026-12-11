@@ -48,7 +48,7 @@ jobs:
     env:
       APP_VARIANT: ${{ inputs.app_variant || 'preview' }}
       TARGET_ABI: ${{ inputs.abi || 'arm64-v8a' }}
-      UPLOAD_GOFILE: ${{ inputs.upload_gofile != false && 'true' || 'false' }}
+      UPLOAD_GOFILE: ${{ github.event_name != 'workflow_dispatch' || inputs.upload_gofile }}
       EXPO_NO_GIT_STATUS: "1"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:

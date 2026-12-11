@@ -16,9 +16,11 @@ import { AppState } from "react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
+import { environmentThreads } from "./threads";
 
 const PREFETCH_LIMIT = 6;
 const PREFETCH_IDLE_DELAY_MS = 1_200;
+const PREFETCH_DONE_FAST_DELAY_MS = 200;
 const PREFETCH_BETWEEN_THREADS_MS = 250;
 const MAX_TRACKED_PREFETCH_KEYS = 64;
 
@@ -27,6 +29,7 @@ interface PrefetchTarget {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly updatedAtMs: number;
+  readonly settled: boolean;
 }
 
 interface PrefetchBatchInput {
@@ -132,6 +135,12 @@ const prefetchThreadSnapshot = Effect.fn("mobile.threadPrefetch.one")(function* 
     Effect.orElseSucceed(() => false),
   );
   if (saved) {
+    environmentThreads.invalidateResumeIfOlder(
+      appAtomRegistry,
+      target.environmentId,
+      target.threadId,
+      snapshot.snapshotSequence,
+    );
     recordPrefetched(
       target.threadKey,
       Math.max(target.updatedAtMs, DateTime.toEpochMillis(snapshot.projection.thread.updatedAt)),
@@ -175,6 +184,7 @@ export function usePrefetchRecentThreads(input: {
         environmentId: thread.environmentId,
         threadId: thread.id,
         updatedAtMs,
+        settled: thread.runtime?.status !== "running",
       };
       if (top.length < PREFETCH_LIMIT) {
         top.push(entry);
@@ -200,20 +210,32 @@ export function usePrefetchRecentThreads(input: {
     );
     if (targets.length === 0) return;
 
+    // Fast-track when a previously tracked thread finishes ("Done") with a newer
+    // timestamp so tapping it opens the fresh reply from decoded RAM LRU in <16ms.
+    const hasNewlyFinishedThread = targets.some(
+      (target) => target.settled && prefetchedUpdatedAtMs.has(target.threadKey),
+    );
+    const delayMs = hasNewlyFinishedThread ? PREFETCH_DONE_FAST_DELAY_MS : PREFETCH_IDLE_DELAY_MS;
+
     let cancelled = false;
     let cancelIdle: (() => void) | null = null;
     let unmountAtom: (() => void) | null = null;
     const timer = setTimeout(() => {
       if (cancelled || AppState.currentState !== "active") return;
-      cancelIdle = scheduleIdle(() => {
+      const runBatch = () => {
         if (cancelled || AppState.currentState !== "active") return;
         unmountAtom = appAtomRegistry.mount(prefetchRecentThreadsAtom);
         appAtomRegistry.set(prefetchRecentThreadsAtom, {
           targets,
           isCancelled: () => cancelled,
         });
-      });
-    }, PREFETCH_IDLE_DELAY_MS);
+      };
+      if (hasNewlyFinishedThread) {
+        runBatch();
+      } else {
+        cancelIdle = scheduleIdle(runBatch);
+      }
+    }, delayMs);
 
     return () => {
       cancelled = true;
