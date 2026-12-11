@@ -19,8 +19,9 @@ import { appAtomRegistry } from "./atom-registry";
 import { environmentThreads } from "./threads";
 
 const PREFETCH_LIMIT = 6;
+const PREFETCH_FAST_TOP_COUNT = 2;
 const PREFETCH_IDLE_DELAY_MS = 1_200;
-const PREFETCH_DONE_FAST_DELAY_MS = 200;
+const PREFETCH_DONE_FAST_DELAY_MS = 150;
 const PREFETCH_BETWEEN_THREADS_MS = 250;
 const MAX_TRACKED_PREFETCH_KEYS = 64;
 
@@ -210,12 +211,19 @@ export function usePrefetchRecentThreads(input: {
     );
     if (targets.length === 0) return;
 
-    // Fast-track when a previously tracked thread finishes ("Done") with a newer
-    // timestamp so tapping it opens the fresh reply from decoded RAM LRU in <16ms.
-    const hasNewlyFinishedThread = targets.some(
-      (target) => target.settled && prefetchedUpdatedAtMs.has(target.threadKey),
+    // Fast-track the top 2 settled ("Done") threads or any previously tracked
+    // thread that just finished, so tapping a Done thread hits the decoded RAM
+    // LRU instead of waiting out the 1200ms cold-start idle delay.
+    const fastTargets = targets.filter(
+      (target, index) =>
+        target.settled &&
+        (index < PREFETCH_FAST_TOP_COUNT || prefetchedUpdatedAtMs.has(target.threadKey)),
     );
-    const delayMs = hasNewlyFinishedThread ? PREFETCH_DONE_FAST_DELAY_MS : PREFETCH_IDLE_DELAY_MS;
+    const hasFastTargets = fastTargets.length > 0;
+    const orderedTargets = hasFastTargets
+      ? [...fastTargets, ...targets.filter((target) => !fastTargets.includes(target))]
+      : targets;
+    const delayMs = hasFastTargets ? PREFETCH_DONE_FAST_DELAY_MS : PREFETCH_IDLE_DELAY_MS;
 
     let cancelled = false;
     let cancelIdle: (() => void) | null = null;
@@ -226,11 +234,11 @@ export function usePrefetchRecentThreads(input: {
         if (cancelled || AppState.currentState !== "active") return;
         unmountAtom = appAtomRegistry.mount(prefetchRecentThreadsAtom);
         appAtomRegistry.set(prefetchRecentThreadsAtom, {
-          targets,
+          targets: orderedTargets,
           isCancelled: () => cancelled,
         });
       };
-      if (hasNewlyFinishedThread) {
+      if (hasFastTargets) {
         runBatch();
       } else {
         cancelIdle = scheduleIdle(runBatch);

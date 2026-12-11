@@ -4026,7 +4026,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (
       settling &&
       ready &&
-      (state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
+      (state.isAtEnd ||
+        state.distanceFromEnd <= 24 ||
+        !state.isFollowingEnd ||
+        props.jumpToMessageId)
     ) {
       setLandedListKey(feedThreadKey);
     }
@@ -4619,7 +4622,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               setLoadedListKey(feedThreadKey);
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
-              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
+              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 120);
             }}
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
