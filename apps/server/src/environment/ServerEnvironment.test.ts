@@ -285,6 +285,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         Effect.provide(
           ServerEnvironment.layer.pipe(
             Layer.provide(layerEmptySecretStore),
+            Layer.provide(ServerSettings.layerTest()),
             Layer.provide(Layer.succeed(ServerConfig.ServerConfig, config)),
           ),
         ),

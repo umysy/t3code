@@ -2,6 +2,15 @@ name: Fork Preview Android
 on:
   push:
     branches: [fork/preview]
+    paths:
+      - "apps/mobile/**"
+      - "packages/**"
+      - "patches/**"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".pnpmfile.cjs"
   workflow_dispatch:
 concurrency:
   group: fork-preview-android
