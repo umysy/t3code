@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
@@ -118,7 +119,10 @@ describe("cooperative thread cache encoding", () => {
       const encoded = yield* makeStoredThreadSnapshotEncoder({ format: "compact" })(
         stored(projection),
       );
-      const decoded = yield* decodeStoredThreadSnapshot(Option.getOrThrow(encoded));
+      const decoded = yield* decodeStoredThreadSnapshot(
+        Option.getOrThrow(encoded),
+        Effect.die("Unexpected yield within a single clock tick"),
+      ).pipe(Effect.provide(TestClock.layer()));
       expect(decoded.snapshot.projection).toEqual(projection);
     }),
   );

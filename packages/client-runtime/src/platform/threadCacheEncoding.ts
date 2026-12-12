@@ -30,6 +30,7 @@ const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
 const ROWS_PER_CHUNK = 32;
 const WORK_SLICE_MS = 2;
+const DECODE_SLICE_NS = 10_000_000n;
 
 const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
   ...fields,
@@ -84,11 +85,12 @@ const decodeEnvelope = Schema.decodeUnknownEffect(
 const decodeRows = Effect.fn("ThreadCache.decodeRows")(function* <A, E>(
   rows: readonly unknown[],
   decode: (chunk: unknown) => Effect.Effect<readonly A[], E>,
+  checkBudget: Effect.Effect<void>,
 ) {
   if (rows.length <= ROWS_PER_CHUNK) return yield* decode(rows);
   const result: A[] = [];
   for (let offset = 0; offset < rows.length; offset += ROWS_PER_CHUNK) {
-    if (offset > 0) yield* yieldToHostTimer;
+    if (offset > 0) yield* checkBudget;
     result.push(...(yield* decode(rows.slice(offset, offset + ROWS_PER_CHUNK))));
   }
   return result;
@@ -304,15 +306,24 @@ export function makeStoredThreadSnapshotEncoder(options: {
   });
 }
 
-export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(function* (raw: string) {
+export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(function* (
+  raw: string,
+  yieldToHost: Effect.Effect<void> = yieldToHostTimer,
+) {
+  let sliceStart = yield* Clock.monotonicTimeNanos;
+  const checkBudget = Effect.gen(function* () {
+    if ((yield* Clock.monotonicTimeNanos) - sliceStart < DECODE_SLICE_NS) return;
+    yield* yieldToHost;
+    sliceStart = yield* Clock.monotonicTimeNanos;
+  });
   const envelope = yield* decodeEnvelope(raw);
   const rows = envelope.snapshot.projection;
   const decoded = {
     ...rows,
-    messages: yield* decodeRows(rows.messages, decodeMessages),
-    runs: yield* decodeRows(rows.runs, decodeRuns),
-    turnItems: yield* decodeRows(rows.turnItems, decodeItems),
-    visibleTurnItems: yield* decodeRows(rows.visibleTurnItems, decodeVisible),
+    messages: yield* decodeRows(rows.messages, decodeMessages, checkBudget),
+    runs: yield* decodeRows(rows.runs, decodeRuns, checkBudget),
+    turnItems: yield* decodeRows(rows.turnItems, decodeItems, checkBudget),
+    visibleTurnItems: yield* decodeRows(rows.visibleTurnItems, decodeVisible, checkBudget),
   };
   const stored = { ...envelope, snapshot: { ...envelope.snapshot, projection: decoded } };
   if (!("turnItemsOmitLocalVisible" in stored.snapshot)) return stored;

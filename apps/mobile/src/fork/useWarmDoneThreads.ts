@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "../lib/scopedEntities";
-import { startThreadTiming } from "./threadOpenTiming";
+import { previewTimings } from "./threadOpenTiming";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   hasUnseenCompletion,
@@ -12,7 +12,10 @@ import { environmentThreads } from "../state/threads";
 
 export function prepareThreadOpen(thread: EnvironmentThreadShell) {
   const { environmentId, id, updatedAt } = thread;
-  startThreadTiming(scopedThreadKey(environmentId, id));
+  previewTimings?.open(
+    scopedThreadKey(environmentId, id),
+    hasUnseenCompletion(thread) ? thread.latestRun?.runId : undefined,
+  );
   environmentThreads.noteShellUpdate(appAtomRegistry, environmentId, id, Date.parse(updatedAt));
   // Bridge the navigation animation with the same subscription the detail route will mount.
   const release = appAtomRegistry.mount(environmentThreads.stateAtom(environmentId, id));

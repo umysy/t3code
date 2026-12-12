@@ -1,18 +1,15 @@
 import Constants from "expo-constants";
+import { createPreviewTimings } from "./previewTimings";
 
-const preview = Constants.expoConfig?.extra?.fork?.preview === true;
-let current: { key: string; start: number; visible?: number; synced?: number } | undefined;
+export const previewTimings =
+  Constants.expoConfig?.extra?.fork?.preview === true
+    ? createPreviewTimings(() => performance.now())
+    : undefined;
 
-export function startThreadTiming(key: string) {
-  if (preview) current = { key, start: performance.now() };
-}
-
-export function recordThreadTiming(key: string, stage: "visible" | "synced") {
-  if (!current || current.key !== key || current[stage] !== undefined) return;
-  current[stage] = Math.round(performance.now() - current.start);
-}
-
-export function lastThreadTiming() {
-  if (!current) return undefined;
-  return { visible: current.visible, synced: current.synced };
+export function recordThreadTiming(
+  key: string,
+  stage: "visible" | "synced",
+  completedRun?: string,
+) {
+  previewTimings?.record(key, stage, completedRun);
 }

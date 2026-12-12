@@ -192,6 +192,7 @@ function recordLogs(logs: Array<unknown>, annotations?: Array<unknown>) {
 }
 
 const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?: {
+  readonly observeRecovery?: () => ConnectionWakeups.RecoveryObserver;
   readonly networkStatus?: NetworkStatus;
   readonly prepare?: (
     attempt: number,
@@ -309,6 +310,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
     Layer.succeed(
       ConnectionWakeups.ConnectionWakeups,
       ConnectionWakeups.ConnectionWakeups.of({
+        ...(options?.observeRecovery && { observeRecovery: options.observeRecovery }),
         changes: SubscriptionRef.changes(wakeups).pipe(
           Stream.drop(1),
           Stream.map((event) => event.reason),
@@ -386,7 +388,11 @@ describe("EnvironmentSupervisor", () => {
 
   it.effect("waits while offline and connects immediately when the network returns", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ networkStatus: "offline" });
+      const events: string[] = [];
+      const harness = yield* makeHarness({
+        networkStatus: "offline",
+        observeRecovery: () => (event) => events.push(event),
+      });
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
@@ -397,6 +403,7 @@ describe("EnvironmentSupervisor", () => {
       yield* harness.setNetworkStatus("online");
       const ready = yield* awaitState(supervisor.state, (state) => state.phase === "connected");
 
+      expect(events).toEqual(["online", "connected"]);
       expect(ready).toMatchObject({
         desired: true,
         network: "online",
@@ -878,7 +885,9 @@ describe("EnvironmentSupervisor", () => {
   it.effect("keeps a live mobile session after a long background resume", () =>
     Effect.gen(function* () {
       const probeCount = yield* Ref.make(0);
+      const events: string[] = [];
       const harness = yield* makeHarness({
+        observeRecovery: () => (event) => events.push(event),
         probe: () => Ref.update(probeCount, (count) => count + 1),
       });
       const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
@@ -889,6 +898,7 @@ describe("EnvironmentSupervisor", () => {
       yield* harness.wake("application-active-long");
       yield* TestClock.adjust("5 seconds");
 
+      expect(events).toEqual(["connected", "application-active-long", "answered"]);
       expect(yield* Ref.get(probeCount)).toBe(1);
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
       // Thread lists wait for this answer before they count the socket as current.
@@ -956,7 +966,6 @@ describe("EnvironmentSupervisor", () => {
 
   it.effect("a resume replaces a dead socket without waiting for its probe to time out", () =>
     Effect.gen(function* () {
-      // The socket check gives a remote socket 2.5 seconds, and its probe 15.
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
         initiallyDesired: true,
@@ -976,14 +985,11 @@ describe("EnvironmentSupervisor", () => {
       );
 
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("149 millis");
+      yield* TestClock.adjust("69 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 2,
-      );
+      expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(2);
       // The session on screen never read as disconnected.
       expect(new Set(yield* Ref.get(phases))).toEqual(new Set(["connected"]));
       expect(yield* Ref.get(sessions)).toBe(0);

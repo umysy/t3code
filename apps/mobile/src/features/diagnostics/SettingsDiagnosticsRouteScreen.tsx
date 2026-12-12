@@ -1,4 +1,4 @@
-import { lastThreadTiming } from "../../fork/threadOpenTiming";
+import { previewTimings } from "../../fork/threadOpenTiming";
 import { isTelemetryEnabledByDefault } from "@t3tools/shared/fork/telemetryDefault";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -86,10 +86,30 @@ function appIdentity() {
   };
 }
 
+function formatTiming(metric: {
+  count: number;
+  total: number;
+  last: number | undefined;
+  p50: number | undefined;
+  p95: number | undefined;
+}) {
+  const values = [
+    metric.last === undefined ? null : `${metric.last} ms`,
+    `${metric.count}/${metric.total}`,
+  ];
+  if (metric.count) values.push(`P50 ${metric.p50} ms`, `P95 ${metric.p95} ms`);
+  return values.filter(Boolean).join(" · ");
+}
+
+const subscribeTimings = previewTimings?.subscribe ?? (() => () => {});
+const timingRevision = previewTimings?.revision ?? (() => 0);
+
 export function SettingsDiagnosticsRouteScreen() {
   const insets = useSafeAreaInsets();
   const state = useCrashLogState();
-  const timing = lastThreadTiming();
+  useSyncExternalStore(subscribeTimings, timingRevision);
+  const timing = previewTimings?.report();
+  const [copiedTiming, setCopiedTiming] = useState(false);
   const gt = useGT();
   const [copied, setCopied] = useState(false);
 
@@ -110,18 +130,35 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {timing ? (
-          <SettingsSection title={gt`Thread`}>
+        {timing && (timing.threads.length > 0 || timing.connections.length > 0) ? (
+          <SettingsSection title={gt`Diagnostics`}>
             <View className="gap-2 p-4">
-              <Text className="text-sm text-foreground">
-                {gt`First message visible`} ·{" "}
-                {timing.visible === undefined ? "…" : `${timing.visible} ms`}
-              </Text>
-              <Text className="text-sm text-foreground">
-                {gt`Thread synchronized`} ·{" "}
-                {timing.synced === undefined ? "…" : `${timing.synced} ms`}
-              </Text>
+              {(
+                [
+                  [gt`First message visible`, "visible"],
+                  [gt`Thread synchronized`, "synced"],
+                  [gt`Done`, "replyCommit"],
+                  [gt`Resume`, "answered"],
+                  [gt`Reconnect`, "connected"],
+                ] as const
+              ).map(([label, stage]) => {
+                const metric = timing.summary[stage];
+                return metric.total ? (
+                  <Text key={stage} className="text-sm text-foreground">
+                    {label} · {formatTiming(metric)}
+                  </Text>
+                ) : null;
+              })}
             </View>
+            <SettingsActionRow
+              icon={copiedTiming ? "checkmark" : "doc.on.doc"}
+              label={copiedTiming ? gt`Copied` : gt`Copy`}
+              onPress={() => {
+                void tryCopyTextWithHaptic(JSON.stringify(previewTimings?.report()), {
+                  target: "timings",
+                }).then(setCopiedTiming);
+              }}
+            />
           </SettingsSection>
         ) : null}
         {crashReportingAvailable ? <CrashReportsSetting /> : null}

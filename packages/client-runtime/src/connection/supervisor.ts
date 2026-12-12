@@ -75,7 +75,7 @@ const SILENT_SOCKET_CHECK_AFTER = "500 millis";
 // waiting for its probe to time out costs seconds. A mobile resume whose probe
 // is still unanswered this long connects a replacement beside the socket, and
 // whichever answers first wins. A healthy LAN or tailnet socket answers sooner.
-const RESUME_REPLACEMENT_AFTER = "150 millis";
+const RESUME_REPLACEMENT_AFTER = "70 millis";
 // Pooled HTTP connections usually died with the socket, and a request on one
 // stalls until it times out. Before a replacement connects, host checks start
 // this far apart, each taking one such connection. The first answer drops the
@@ -375,6 +375,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const recovery = wakeups.observeRecovery?.();
   // The primary environment served this client or runs beside it on loopback,
   // so the device reporting offline (often wrongly) never parks it. The report
   // still probes its live session, like any other network change.
@@ -1359,6 +1360,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
             yield* dropReplacement;
+            recovery?.("answered");
             if (mobileResume) yield* confirmResume;
           }
           yield* probeEvent.exit;
@@ -1559,6 +1561,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     if (options?.followLabel !== undefined) {
       yield* followServerLabel(options.followLabel, connectedLease).pipe(Effect.forkScoped);
     }
+    recovery?.("connected");
     yield* setState({
       desired: true,
       network: currentIntent.network,
@@ -1675,6 +1678,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
       const currentIntent = yield* Ref.get(intent);
       if (!currentIntent.desired) {
+        recovery?.("cancelled");
         resetRetryLadder();
         latestFailure = null;
         yield* clearLease;
@@ -1844,6 +1848,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const applyNetwork = (network: NetworkStatus) =>
     Ref.modify(intent, (current) => {
       const next = targetNetwork(network);
+      if (current.desired && current.network === "offline" && next === "online")
+        recovery?.("online");
       return current.network === next
         ? [false, current]
         : ([true, { ...current, network: next }] as const);
@@ -1866,15 +1872,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     "wakeup-listener",
     wakeups.changes.pipe(
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
-      Stream.runForEach((reason) =>
+      Stream.runForEach((reason) => {
         // A mobile app switch can hide a network change even after a brief suspension.
-        (reason === "network-changed" ||
-        reason === "application-active-probe" ||
-        reason === "application-active-long"
-          ? forgetSilentRoutes
-          : Effect.void
-        ).pipe(Effect.andThen(signal({ _tag: "Wakeup", reason }))),
-      ),
+        const checkRoutes =
+          reason === "network-changed" ||
+          reason === "application-active-probe" ||
+          reason === "application-active-long";
+        if (recovery && checkRoutes && Ref.getUnsafe(intent).desired) recovery(reason);
+        return (checkRoutes ? forgetSilentRoutes : Effect.void).pipe(
+          Effect.andThen(signal({ _tag: "Wakeup", reason })),
+        );
+      }),
     ),
   );
   yield* keepRunning(
