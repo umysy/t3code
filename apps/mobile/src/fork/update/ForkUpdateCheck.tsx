@@ -24,6 +24,7 @@ import {
   type ForkRelease,
 } from "./forkUpdate.logic";
 
+const preview = Constants.expoConfig?.extra?.fork?.preview === true;
 const repository = Constants.expoConfig?.extra?.fork?.updateRepository;
 // The installed APK's versionName; the bundled JS config can carry a different version.
 const currentVersion = () => Application.nativeApplicationVersion ?? "0.0.0";
@@ -66,11 +67,16 @@ function getUpdaterState(): UpdaterState {
   return updaterState;
 }
 
+let activeDownload: AbortController | undefined;
+
 async function startInAppUpdate(release: ForkRelease): Promise<void> {
   if (!isInAppApkUpdaterAvailable()) {
     void tryOpenExternalUrl(release.apkUrl);
     return;
   }
+  if (activeDownload) return;
+  const controller = new AbortController();
+  activeDownload = controller;
   setUpdaterState({
     kind: "downloading",
     release,
@@ -83,12 +89,22 @@ async function startInAppUpdate(release: ForkRelease): Promise<void> {
     },
   });
   try {
-    const result = await downloadForkApk(release, (progress) => {
-      if (updaterState.kind === "downloading" && updaterState.release.version === release.version) {
-        setUpdaterState({ kind: "downloading", release, progress });
-      }
-    });
+    const result = await downloadForkApk(
+      release,
+      (progress) => {
+        if (
+          !controller.signal.aborted &&
+          updaterState.kind === "downloading" &&
+          updaterState.release.version === release.version
+        ) {
+          setUpdaterState({ kind: "downloading", release, progress });
+        }
+      },
+      controller.signal,
+    );
+    if (controller.signal.aborted) return;
     const installResult = await installForkApk(result.filePath);
+    if (controller.signal.aborted) return;
     setUpdaterState({
       kind: "ready",
       release,
@@ -96,12 +112,15 @@ async function startInAppUpdate(release: ForkRelease): Promise<void> {
       needsPermission: installResult === "needsPermission",
     });
   } catch (error) {
+    if (controller.signal.aborted) return;
     const message = error instanceof Error ? error.message : "Could not download update.";
     if (message.toLowerCase().includes("cancel")) {
       setUpdaterState({ kind: "idle" });
       return;
     }
     setUpdaterState({ kind: "error", release, message });
+  } finally {
+    if (activeDownload === controller) activeDownload = undefined;
   }
 }
 
@@ -204,6 +223,7 @@ function ForkUpdateModal() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  activeDownload?.abort();
                   cancelForkApkDownload();
                   setUpdaterState({ kind: "idle" });
                 }}
@@ -291,7 +311,7 @@ export function ForkUpdateRow() {
       onPress={() => {
         if (!repository) return;
         setStatus("checking");
-        void fetchForkRelease(repository).then((release) => {
+        void fetchForkRelease(repository, preview).then((release) => {
           if (!release) return setStatus("failed");
           if (isForkUpdateAvailable(currentVersion(), release)) {
             setStatus("idle");
@@ -313,7 +333,7 @@ export function ForkUpdateLaunchCheck() {
     // gt changes with the language; check only once per launch.
     if (!repository || checked.current) return;
     checked.current = true;
-    void fetchForkRelease(repository).then((release) => {
+    void fetchForkRelease(repository, preview).then((release) => {
       if (release && isForkUpdateAvailable(currentVersion(), release)) showForkUpdate(gt, release);
     });
   }, [gt]);

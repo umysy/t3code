@@ -881,6 +881,7 @@ function composerWindowShortLabel(window: ServerProviderUsageWindow): string {
 }
 
 function accountMatchesInstanceId(account: LimitAccount, instanceId: ProviderInstanceId): boolean {
+  if (account.origins?.some((origin) => origin.instanceId === instanceId)) return true;
   if (account.redeem && "instanceId" in account.redeem.input) {
     return account.redeem.input.instanceId === instanceId;
   }
@@ -930,17 +931,24 @@ export function selectComposerFiveHourQuota(
     );
   if (withWindow.length === 0) return null;
 
+  const instanceId = options?.instanceId;
+  const selected = instanceId
+    ? withWindow.find((entry) => accountMatchesInstanceId(entry.account, instanceId))
+    : undefined;
+  if (!selected && instanceId && activeDriver === "antigravity") return null;
   const activeEntry =
-    (options?.instanceId
-      ? withWindow.find((entry) => accountMatchesInstanceId(entry.account, options.instanceId!))
-      : undefined) ??
-    withWindow.find((entry) => entry.account.current === true) ??
-    withWindow[0]!;
+    selected ?? withWindow.find((entry) => entry.account.current === true) ?? withWindow[0]!;
   const activeRemaining = remainingPercent(activeEntry.window);
 
   let idlestSummary: ComposerFiveHourQuota["idlestAccount"];
-  if (withWindow.length > 1) {
-    const idlestEntry = [...withWindow].sort(
+  const comparable = withWindow.filter(
+    ({ window }) =>
+      window.kind === activeEntry.window.kind &&
+      window.windowDurationMins === activeEntry.window.windowDurationMins &&
+      (window.kind !== "other" || window.id === activeEntry.window.id),
+  );
+  if (comparable.length > 1) {
+    const idlestEntry = comparable.sort(
       (left, right) =>
         remainingPercent(right.window) - remainingPercent(left.window) ||
         compareIdlest(left.account, right.account, nowMs),

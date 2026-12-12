@@ -43,3 +43,10 @@ it.each([
     expect(config.android?.intentFilters).toEqual([]);
   },
 );
+
+it("keeps preview installs and updates separate from production", async () => {
+  const config = await loadConfig("preview");
+  expect(config.android?.package).toBe("com.umysy.t3codefork.preview");
+  expect(config.extra?.fork?.preview).toBe(true);
+  expect(config.updates?.enabled).toBe(false);
+});

@@ -14,7 +14,6 @@ import {
   getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
-  groupAccountsByProvider,
   isAccountInErrorState,
   type ProviderAccountGroup,
   type QuotaSeverity,
@@ -30,7 +29,7 @@ import {
 import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, use, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -75,8 +74,11 @@ function providerLabel(account: Pick<LimitAccount, "driver">): string {
   return providerClients.get(account.driver)?.label ?? String(account.driver);
 }
 
-function accountLabel(account: LimitAccount): string {
-  return account.email ?? account.displayName ?? account.sourceLabel ?? providerLabel(account);
+const RevealEmail = createContext(false);
+function accountLabel(account: LimitAccount, revealed: boolean): string {
+  const label =
+    account.email ?? account.displayName ?? account.sourceLabel ?? providerLabel(account);
+  return revealed ? label : label.replace(/([^\s@])[^\s@]*@[^\s@]+/g, "$1•••@•••");
 }
 
 function accountPlan(account: LimitAccount): string | undefined {
@@ -331,6 +333,7 @@ function AccountCard({
   readonly refreshing: boolean;
   readonly embedded?: boolean;
 }) {
+  const revealed = use(RevealEmail);
   const gt = useGT();
   const locale = useLocale();
   const color = useAccountColor(account);
@@ -364,7 +367,7 @@ function AccountCard({
     >
       <View className="gap-1.5">
         <Text selectable className="text-base font-t3-medium text-foreground" numberOfLines={1}>
-          {accountLabel(account)}
+          {accountLabel(account, revealed)}
         </Text>
         <View className="flex-row flex-wrap gap-1.5">
           {plan ? <Pill label={plan} /> : null}
@@ -462,6 +465,7 @@ function MatrixRow({
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
 }) {
+  const revealed = use(RevealEmail);
   const gt = useGT();
   const m = useMessages();
   const color = useAccountColor(account);
@@ -497,7 +501,7 @@ function MatrixRow({
               <View className="flex-row items-center gap-2">
                 <View className="min-w-0 flex-1 gap-1">
                   <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-                    {accountLabel(account)}
+                    {accountLabel(account, revealed)}
                   </Text>
                   <View className="flex-row flex-wrap items-center gap-1.5">
                     <ExpiryPill account={account} now={now} />
@@ -546,7 +550,7 @@ function MatrixRow({
             <>
               <View className="min-w-0 flex-1 gap-1">
                 <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-                  {accountLabel(account)}
+                  {accountLabel(account, revealed)}
                 </Text>
                 <View className="flex-row flex-wrap items-center gap-1.5">
                   <ExpiryPill account={account} now={now} />
@@ -618,6 +622,7 @@ function MatrixGroup({
   readonly onRetry: (() => void) | undefined;
   readonly refreshing: boolean;
 }) {
+  const revealed = use(RevealEmail);
   const gt = useGT();
   const m = useMessages();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -653,8 +658,8 @@ function MatrixGroup({
         <View className="gap-1 px-1">
           {group.poolWinners.map((winner) => {
             const name = winner.poolLabel
-              ? `${winner.poolLabel} · ${accountLabel(winner.account)}`
-              : accountLabel(winner.account);
+              ? `${winner.poolLabel} · ${accountLabel(winner.account, revealed)}`
+              : accountLabel(winner.account, revealed);
             const label7d = gt`7d`;
             return (
               <Text key={winner.poolId} className="text-sm text-foreground-muted">
@@ -755,11 +760,13 @@ function useCmaRefreshHint(accounts: readonly LimitAccount[], refreshing: boolea
 
 /** Fork: single accounts as one detail card, several as a sortable matrix with inline details. */
 export function UsageAccountMatrixSection({
+  groups,
   accounts,
   now,
   onRetry,
   refreshing = false,
 }: {
+  readonly groups: readonly ProviderAccountGroup[];
   readonly accounts: readonly LimitAccount[];
   readonly now: number;
   readonly onRetry?: (() => void) | undefined;
@@ -772,44 +779,62 @@ export function UsageAccountMatrixSection({
   const sortPreferences = AsyncResult.isSuccess(preferences)
     ? (preferences.value.forkUsageAccountSort ?? {})
     : {};
-  const groups = groupAccountsByProvider(accounts, now);
+  const [revealed, setRevealed] = useState(false);
   if (groups.length === 0) return null;
   return (
-    <View className="gap-6">
-      {showCmaHint ? (
-        <Text accessibilityRole="alert" className="px-1 text-sm text-foreground-muted">
-          {gt`CMA can read account data at most once every 5 minutes`}
-        </Text>
-      ) : null}
-      {groups.map((group) => {
-        if (group.mode === "single") {
+    <RevealEmail value={revealed}>
+      <View className="gap-4">
+        {accounts.some((account) => account.email || account.displayName?.includes("@")) ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setRevealed((value) => !value)}
+            className="min-h-11 flex-row items-center gap-2 self-end px-2 active:opacity-60"
+          >
+            <SymbolView
+              name={revealed ? "eye.slash" : "eye"}
+              size={16}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text className="text-sm text-foreground-muted">
+              {revealed ? gt`Hide account email` : gt`Reveal account email`}
+            </Text>
+          </Pressable>
+        ) : null}
+        {showCmaHint ? (
+          <Text accessibilityRole="alert" className="px-1 text-sm text-foreground-muted">
+            {gt`CMA can read account data at most once every 5 minutes`}
+          </Text>
+        ) : null}
+        {groups.map((group) => {
+          if (group.mode === "single") {
+            return (
+              <SingleAccountGroup
+                key={group.driver}
+                group={group}
+                now={now}
+                onRetry={onRetry}
+                refreshing={refreshing}
+              />
+            );
+          }
+          const stored = sortPreferences[group.driver];
           return (
-            <SingleAccountGroup
+            <MatrixGroup
               key={group.driver}
               group={group}
               now={now}
+              sortMode={isSortMode(stored) ? stored : "idlest"}
+              onSortModeChange={(mode) =>
+                void savePreferences({
+                  forkUsageAccountSort: { ...sortPreferences, [group.driver]: mode },
+                })
+              }
               onRetry={onRetry}
               refreshing={refreshing}
             />
           );
-        }
-        const stored = sortPreferences[group.driver];
-        return (
-          <MatrixGroup
-            key={group.driver}
-            group={group}
-            now={now}
-            sortMode={isSortMode(stored) ? stored : "idlest"}
-            onSortModeChange={(mode) =>
-              void savePreferences({
-                forkUsageAccountSort: { ...sortPreferences, [group.driver]: mode },
-              })
-            }
-            onRetry={onRetry}
-            refreshing={refreshing}
-          />
-        );
-      })}
-    </View>
+        })}
+      </View>
+    </RevealEmail>
   );
 }

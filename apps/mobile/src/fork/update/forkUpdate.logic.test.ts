@@ -42,6 +42,14 @@ it("selects an APK release asset along with size, digest, and sha256 sidecar", (
     sha256Url: "https://example.test/T3.apk.sha256",
   });
   expect(isForkUpdateAvailable("0.1.12-fork.1", release)).toBe(true);
+  const preview = {
+    tag_name: "fork-preview-latest",
+    name: "T3 Fork Preview 0.1.15-fork.4",
+    assets: [{ name: "preview.apk", browser_download_url: "https://example.test/preview.apk" }],
+  };
+  expect(releaseFromGithub(preview)).toBeUndefined();
+  expect(releaseFromGithub(preview, true)?.version).toBe("0.1.15-fork.4");
+  expect(releaseFromGithub({ ...preview, tag_name: "v0.1.15-fork.4" }, true)).toBeUndefined();
 });
 
 it("parses SHA-256 digests from sha256sum files and GitHub asset digests", () => {

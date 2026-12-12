@@ -331,6 +331,13 @@ describe("usageAccountMatrix", () => {
       severity: "warning",
     });
 
+    expect(
+      selectComposerFiveHourQuota([primaryAg], ANTIGRAVITY, envA, NOW, {
+        instanceId: ProviderInstanceId.make("antigravity_hhsgm"),
+        model: "gemini-4-neon",
+      }),
+    ).toBeNull();
+
     const olderAg = selectComposerFiveHourQuota([primaryAg, secondAg], ANTIGRAVITY, envA, NOW, {
       instanceId: ProviderInstanceId.make("antigravity_hhsgm"),
       model: "gemini-4-hydrogen",

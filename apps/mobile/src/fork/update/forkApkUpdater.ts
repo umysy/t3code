@@ -43,12 +43,14 @@ export function isInAppApkUpdaterAvailable(): boolean {
 export async function downloadForkApk(
   release: ForkRelease,
   onProgress?: (progress: ForkDownloadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<ForkApkDownloadResult> {
   const updater = getNativeUpdater();
   if (!updater) {
     throw new Error("In-app APK updater is unavailable on this build.");
   }
   const expectedSha256 = await resolveReleaseSha256(release);
+  if (signal?.aborted) throw new Error("Download cancelled.");
   const subscription =
     onProgress && typeof updater.addListener === "function"
       ? updater.addListener("onDownloadProgress", onProgress)

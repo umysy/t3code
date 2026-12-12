@@ -104,6 +104,7 @@ function loadDecodedCache<A, B, E>(input: {
   readonly kind: MobileDatabase.ClientCacheKind;
   readonly cacheKey: string;
   readonly operation: CacheOperation;
+  readonly isCurrent?: () => boolean;
   readonly decode: (raw: string) => Effect.Effect<A, E>;
   readonly select: (value: A) => Option.Option<B>;
 }): Effect.Effect<Option.Option<B>, Persistence.ConnectionPersistenceError> {
@@ -114,7 +115,9 @@ function loadDecodedCache<A, B, E>(input: {
         onNone: () => Effect.succeed(Option.none<B>()),
         onSome: (raw) =>
           input.decode(raw).pipe(
-            Effect.map(input.select),
+            Effect.map((value) =>
+              input.isCurrent?.() === false ? Option.none<B>() : input.select(value),
+            ),
             Effect.catch((cause) =>
               Effect.logWarning("Discarding corrupt mobile client cache record.", {
                 environmentId: input.environmentId,
@@ -123,9 +126,11 @@ function loadDecodedCache<A, B, E>(input: {
                 cause: String(cause),
               }).pipe(
                 Effect.andThen(
-                  input.database
-                    .removeCache(input.environmentId, input.kind, input.cacheKey)
-                    .pipe(Effect.ignore),
+                  input.isCurrent?.() === false
+                    ? Effect.void
+                    : input.database
+                        .removeCache(input.environmentId, input.kind, input.cacheKey)
+                        .pipe(Effect.ignore),
                 ),
                 Effect.as(Option.none<B>()),
               ),
@@ -148,6 +153,28 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
     yieldToHost: yieldToScrollIdle,
   });
   const threadWriteOrder = makeThreadCacheWriteOrder();
+  type DecodedThread = Effect.Success<ReturnType<typeof decodeStoredThreadSnapshot>>;
+  const decodedThreads = new Map<string, { raw: string; value: DecodedThread }>();
+  const decodeThread = Effect.fn("MobileEnvironmentCache.decodeThread")(function* (
+    raw: string,
+    key: string,
+  ) {
+    const hit = decodedThreads.get(key);
+    decodedThreads.delete(key);
+    if (hit?.raw === raw) {
+      decodedThreads.set(key, hit);
+      return hit.value;
+    }
+    const value = yield* decodeStoredThreadSnapshot(raw);
+    if (raw.length <= 512 * 1024) {
+      decodedThreads.set(key, { raw, value });
+      if (decodedThreads.size > 8) {
+        const oldest = decodedThreads.keys().next().value;
+        if (oldest !== undefined) decodedThreads.delete(oldest);
+      }
+    }
+    return value;
+  });
   return Persistence.EnvironmentCacheStore.of({
     loadShell: Effect.fn("MobileEnvironmentCache.loadShell")((environmentId) =>
       loadDecodedCache({
@@ -199,9 +226,10 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
         database,
         environmentId,
         kind: "thread",
+        isCurrent: threadWriteOrder.beginRead(environmentId, threadId),
         cacheKey: threadId,
         operation: "load-thread",
-        decode: decodeStoredThreadSnapshot,
+        decode: (raw) => decodeThread(raw, JSON.stringify([environmentId, threadId])),
         select: (stored) =>
           stored.environmentId === environmentId && stored.threadId === threadId
             ? Option.some(stored.snapshot)
@@ -235,6 +263,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
+      decodedThreads.delete(JSON.stringify([environmentId, threadId]));
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
         .removeCache(environmentId, "thread", threadId)
@@ -312,6 +341,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
         .pipe(Effect.mapError(mapDatabaseError("clear-vcs-refs"))),
     ),
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
+      decodedThreads.clear();
       threadWriteOrder.clearEnvironment(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),

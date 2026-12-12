@@ -24,23 +24,31 @@ export function forkVersionCode(version: string): number | undefined {
   return code;
 }
 
-export function applyForkAppConfig(config: ExpoConfig): ExpoConfig {
-  if (config.extra?.appVariant !== "production") return config;
+function parsePreviewBuild(version?: string) {
+  const build = version?.match(/-fork\.(\d+)$/)?.[1];
+  return build ? Number(build) : 1;
+}
 
-  const versionCode = forkVersionCode(config.version ?? "");
+export function applyForkAppConfig(config: ExpoConfig): ExpoConfig {
+  const preview = config.extra?.appVariant === "preview";
+  if (!preview && config.extra?.appVariant !== "production") return config;
+
+  const versionCode = preview
+    ? parsePreviewBuild(config.version)
+    : forkVersionCode(config.version ?? "");
   const intentFilters = config.android?.intentFilters?.filter((filter) => {
     const data = Array.isArray(filter.data) ? filter.data : [filter.data];
     return !(filter.autoVerify && data.some((item) => item?.host === "app.t3.codes"));
   });
   return {
     ...config,
-    name: "T3 Code Fork",
-    scheme: "t3code-fork",
+    name: preview ? "T3 Fork Preview" : "T3 Code Fork",
+    scheme: preview ? "t3code-fork-preview" : "t3code-fork",
     icon: "./assets/fork/ios-icon.png",
     updates: { ...config.updates, enabled: false },
     android: {
       ...config.android,
-      package: "com.umysy.t3codefork",
+      package: preview ? "com.umysy.t3codefork.preview" : "com.umysy.t3codefork",
       icon: "./assets/fork/ios-icon.png",
       versionCode,
       intentFilters,
@@ -49,7 +57,7 @@ export function applyForkAppConfig(config: ExpoConfig): ExpoConfig {
         foregroundImage: "./assets/fork/android-adaptive-foreground.png",
       },
     },
-    extra: { ...config.extra, fork: { updateRepository: "umysy/t3code" } },
+    extra: { ...config.extra, fork: { updateRepository: "umysy/t3code", preview } },
     plugins: [...(config.plugins ?? []), "./plugins/fork/withForkAndroidReleaseSigning.cjs"],
   };
 }

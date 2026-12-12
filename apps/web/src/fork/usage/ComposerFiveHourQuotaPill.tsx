@@ -68,7 +68,7 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
             data-composer-fork-leading
             size="xs"
             className={severityClass(quota.severity)}
-            aria-label={gt`5-hour quota: ${{ remaining: quota.remainingPercent }}% left. Open usage limits`}
+            aria-label={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
             onClick={() => void navigate({ to: "/usage", search: { account: quota.accountKey } })}
           />
         }
@@ -89,7 +89,7 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
           </span>
           {idlest ? (
             <span className="text-muted-foreground tabular-nums">
-              {gt`Most available: ${{ account: maskEmail(idlest.label) }} (5h ${{ remaining: idlest.remainingPercent }}%)`}
+              {`${maskEmail(idlest.label)} · ${quota.windowLabel} ${idlest.remainingPercent}%`}
             </span>
           ) : null}
         </div>

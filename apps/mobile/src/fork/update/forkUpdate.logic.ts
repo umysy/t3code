@@ -43,11 +43,17 @@ export function parseSha256Text(value: string | undefined): string | undefined {
   return match?.[1]?.toLowerCase();
 }
 
-export function releaseFromGithub(value: unknown): ForkRelease | undefined {
+export function releaseFromGithub(value: unknown, preview = false): ForkRelease | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const release = value as { tag_name?: unknown; assets?: unknown };
-  const version =
-    typeof release.tag_name === "string" ? release.tag_name.replace(/^v/, "") : undefined;
+  const release = value as { tag_name?: unknown; assets?: unknown; name?: unknown };
+  if (preview && release.tag_name !== "fork-preview-latest") return undefined;
+  const version = preview
+    ? typeof release.name === "string"
+      ? release.name.replace(/^T3 Fork Preview /, "")
+      : undefined
+    : typeof release.tag_name === "string"
+      ? release.tag_name.replace(/^v/, "")
+      : undefined;
   const assets = Array.isArray(release.assets) ? release.assets : [];
   type AssetRecord = {
     name?: unknown;
@@ -102,13 +108,19 @@ export function isForkUpdateAvailable(current: string, latest: ForkRelease | und
   return latest !== undefined && compareForkVersions(latest.version, current) > 0;
 }
 
-export async function fetchForkRelease(repository: string): Promise<ForkRelease | undefined> {
+export async function fetchForkRelease(
+  repository: string,
+  preview = false,
+): Promise<ForkRelease | undefined> {
   try {
-    const response = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
+    const response = await fetch(
+      `https://api.github.com/repos/${repository}/releases/${preview ? "tags/fork-preview-latest" : "latest"}`,
+      {
+        headers: { Accept: "application/vnd.github+json" },
+      },
+    );
     if (!response.ok) return undefined;
-    return releaseFromGithub(await response.json());
+    return releaseFromGithub(await response.json(), preview);
   } catch {
     return undefined;
   }
