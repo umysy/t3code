@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "Kein Codex-Konto verfügbar. Prüfe Kontostatus und Anmeldung.",
+  "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",
+  "9d07ed44f7aa75ea": "Zu viele Anfragen. Warte kurz und versuche es erneut.",
+  "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort.",
   "58340a699c9ec941": "Nebenchat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],

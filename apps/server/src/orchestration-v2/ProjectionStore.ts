@@ -239,6 +239,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
     Pick<OrchestrationV2ThreadShell, "modelSelection"> &
       Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt">
   > & {
+    readonly poolUnavailable?: boolean;
     readonly continuationOfRunId?: RunId;
   };
 
@@ -6068,11 +6069,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND CASE WHEN json_valid(failure.payload_json) THEN
                   json_extract(failure.payload_json, '$.failure.class') = 'usage_limit'
                   ELSE 0 END
+              UNION ALL
+              SELECT recent.thread_id FROM orchestration_v2_projection_threads recent
+              WHERE ${booleanInt(options.includePoolFailover === true && options.autoResume)}
+                AND recent.updated_at >= ${DateTime.formatIso(DateTime.subtract(options.now, { minutes: 55 }))}
             )
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
-            AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            AND (json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+              OR (${booleanInt(options.includePoolFailover === true && options.autoResume)}
+                AND json_extract(item.payload_json,'$.failure.class')='provider_error'
+                AND json_extract(item.payload_json,'$.failure.code')='codex_runtime_rotation_pool_exhausted'
+                AND json_extract(r.payload_json,'$.usageLimitContinuationOfRunId') IS NULL))
             AND (
               ${booleanInt(options.includePoolFailover === true)}
               OR (
@@ -6133,8 +6142,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             item.type === "error" ? item.failure : null,
             row.last_error,
           );
-          if (summary.lastErrorClass !== "usage_limit") continue;
+          const poolUnavailable =
+            summary.lastErrorClass === "provider_error" &&
+            item.type === "error" &&
+            item.failure.code === "codex_runtime_rotation_pool_exhausted";
+          if (summary.lastErrorClass !== "usage_limit" && !poolUnavailable) continue;
           candidates.push({
+            ...(poolUnavailable ? { poolUnavailable: true } : {}),
             id: thread.id,
             status: "failed",
             ...(options.includePoolFailover

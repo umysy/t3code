@@ -81,6 +81,26 @@ describe("provider update launch notification logic", () => {
     expect(isProviderSettingsUpdateCandidate(manual)).toBe(false);
   });
 
+  it("warns when the installer finished but the new version could not be verified", () => {
+    const view = getProviderUpdateSidebarPillView(
+      [
+        provider({
+          driver: driver("codex"),
+          updateState: {
+            verificationFailed: true,
+            status: "failed",
+            startedAt: checkedAt,
+            finishedAt: laterCheckedAt,
+            message: "Update command completed, but T3 Code could not verify the provider version.",
+            output: null,
+          },
+        }),
+      ],
+      { visibleAfterIso: sessionStartedAt },
+    );
+    expect(view?.tone).toBe("warning");
+    expect(view?.title).not.toMatch(/failed|still needs/i);
+  });
   it("shows a newer success before falling back to an older failure", () => {
     const providers = [
       provider({

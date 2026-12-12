@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "Kein Codex-Konto verfügbar. Prüfe Kontostatus und Anmeldung.",
+  "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",
+  "9d07ed44f7aa75ea": "Zu viele Anfragen. Warte kurz und versuche es erneut.",
+  "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull Requests",
   "fa6d4078ba835d1f": "Issues",

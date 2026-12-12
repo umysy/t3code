@@ -42,6 +42,10 @@ it.effect("shares a CMA CLI read across concurrent extension calls", () => {
     expect(reads).toBe(1);
     expect(first[0]?.id).toBe("cma");
     expect(second[0]?.id).toBe("cma");
+    yield* extension.read(first);
+    expect(reads).toBe(1);
+    yield* extension.read(first, true);
+    expect(reads).toBe(2);
   }).pipe(
     Effect.provide(
       CmaUsageSource.layer.pipe(

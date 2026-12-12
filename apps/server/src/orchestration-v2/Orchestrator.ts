@@ -7909,19 +7909,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (command.usageLimitContinuationOfRunId !== undefined) {
-      const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+      const poolDispatch = yield* PoolRecoveryDispatch;
+      const poolReady = poolDispatch === "pool-ready";
+      const run = poolReady
+        ? (latestExecutedRun(projection.runs) ?? null)
+        : usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
-      const poolDispatch = yield* PoolRecoveryDispatch;
-      const immediateSwitch = poolDispatch === "switch";
+      const immediateSwitch = poolDispatch === "switch" || poolReady;
       const snoozed =
         projection.thread.snoozedUntil != null &&
         DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now);
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
-        failure?.class !== "usage_limit" ||
-        threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
+        failure === null ||
+        (poolReady
+          ? run.status !== "failed" ||
+            run.usageLimitContinuationOfRunId !== undefined ||
+            failure?.class !== "provider_error" ||
+            failure.code !== "codex_runtime_rotation_pool_exhausted"
+          : failure?.class !== "usage_limit" ||
+            threadShellFromProjection(projection).lastErrorClass !== "usage_limit") ||
         (immediateSwitch
           ? (recovery?.runId === run.id && !recovery.autoResume && !recovery.snooze) ||
             (yield* stopReachedRun(command, command.threadId, run.id))

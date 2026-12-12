@@ -355,7 +355,7 @@ function AccountCard({
       : null,
     billingPeriod || null,
     source ? gt`Via ${{ source }}` : null,
-    checkedAt ? gt`Updated ${{ time: checkedAt }}` : null,
+    checkedAt && !account.limits.unavailable ? gt`Updated ${{ time: checkedAt }}` : null,
   ].filter((part): part is string => Boolean(part));
   return (
     <View
@@ -471,6 +471,16 @@ function MatrixRow({
   const color = useAccountColor(account);
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
+  const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
+  const locale = useLocale();
+  const checked = formatCmaTimestamp(account.limits.checkedAt, locale);
+  const stamp =
+    checked && !account.limits.unavailable ? (
+      <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
+        {stale ? "⚠ " : ""}
+        {gt`Updated ${{ time: checked }}`}
+      </Text>
+    ) : null;
   const isMultiPool = summary.pools.length > 1 || summary.pools.some((pool) => pool.label !== null);
   const singlePool = summary.pools[0];
   const singleResetMs = singlePool?.nextReset?.atMs;
@@ -503,6 +513,7 @@ function MatrixRow({
                   <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
                     {accountLabel(account, revealed)}
                   </Text>
+                  {stamp}
                   <View className="flex-row flex-wrap items-center gap-1.5">
                     <ExpiryPill account={account} now={now} />
                     <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
@@ -552,6 +563,7 @@ function MatrixRow({
                 <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
                   {accountLabel(account, revealed)}
                 </Text>
+                {stamp}
                 <View className="flex-row flex-wrap items-center gap-1.5">
                   <ExpiryPill account={account} now={now} />
                   <ResetCreditsPill credits={account.limits.resetCredits} now={now} />

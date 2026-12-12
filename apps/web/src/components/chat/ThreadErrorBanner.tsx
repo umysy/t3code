@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
@@ -92,6 +93,16 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
 }) {
   const gt = useGT();
   if (!error) return null;
+  const notice =
+    errorCode === "codex_runtime_rotation_pool_exhausted"
+      ? gt`No Codex account is available. Check account status and sign-in.`
+      : errorCode === "codex_auth_required"
+        ? gt`Codex sign-in expired. Sign in again before retrying.`
+        : errorCode === "rateLimitExceeded"
+          ? gt`Too many requests. Wait briefly before retrying.`
+          : errorClass === "transport_error"
+            ? gt`Connection interrupted. Check the last response before retrying.`
+            : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
@@ -104,7 +115,9 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           <CircleAlertIcon />
         )}
         <AlertDescription>
-          {chatGptLimit ? (
+          {notice ? (
+            <p>{notice}</p>
+          ) : chatGptLimit ? (
             <div className="space-y-1">
               <p className="font-medium">
                 <T>ChatGPT usage limit reached</T>
@@ -119,9 +132,11 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
           )}
         </AlertDescription>
-        {(chatGptLimit || onDismiss) && (
+        {(notice || chatGptLimit || onDismiss) && (
           <AlertAction>
-            {workspaceLimit ? (
+            {notice && errorClass !== "transport_error" ? (
+              <Link to="/usage" className="text-xs underline">{gt`Usage limits`}</Link>
+            ) : workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>
                 <T>Copy request for admin</T>
               </Button>

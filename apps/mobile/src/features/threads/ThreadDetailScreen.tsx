@@ -1907,6 +1907,17 @@ function ThreadDetailBody(
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
                     <UsageLimitRecoveryCard
+                      onShowLimits={() =>
+                        showUsageLimits(
+                          collectProviderUsageLimits(
+                            props.selectedThread.modelSelection.instanceId,
+                            props.serverConfig?.providers ?? [],
+                            props.serverConfig?.usageLimitSources ?? [],
+                            Date.now(),
+                            props.selectedThread.modelSelection.model,
+                          ),
+                        )
+                      }
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}

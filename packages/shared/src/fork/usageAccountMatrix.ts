@@ -269,7 +269,9 @@ function selectNextReset(
 }
 
 export function summarizeAccountQuota(account: LimitAccount, nowMs: number): AccountQuotaSummary {
-  const windows = account.limits.windows;
+  const windows = account.limits.windows.filter(
+    (w) => !w.resetsAt || Date.parse(w.resetsAt) > nowMs,
+  );
   if (account.driver === "antigravity" && windows.length > 0) {
     const grouped = new Map<
       string,

@@ -87,6 +87,17 @@ describe("UsageAccountMatrixSection", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("marks old measurements without requiring the user to expand the account", async () => {
+    const accounts = cmaAccounts();
+    await using screen = await render(
+      <UsageAccountMatrixSection accounts={accounts} now={Date.parse(checkedAt) + 360000} />,
+    );
+    await expect.element(screen.getByText(/⚠ .*Updated/)).toBeVisible();
+    await screen.rerender(
+      <UsageAccountMatrixSection accounts={accounts} now={Date.parse(checkedAt)} />,
+    );
+    await expect.element(screen.getByText(/⚠ .*Updated/)).not.toBeInTheDocument();
+  });
   it("reveals and hides all account emails together across header, rows, and expanded card", async () => {
     window.localStorage.removeItem("t3code:fork:usage-email-revealed:v1");
     const accounts = cmaAccounts();

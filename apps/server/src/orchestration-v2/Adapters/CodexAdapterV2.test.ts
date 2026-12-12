@@ -5984,7 +5984,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect("fails a stalled 429 provider retry as a usage limit and stops the Codex turn", () =>
+  it.effect("keeps a stalled 429 distinct from quota exhaustion and stops the Codex turn", () =>
     Effect.gen(function* () {
       const scenario = "codex-provider-retry-stall";
       const nativeThreadId = `native-${scenario}-thread`;
@@ -6065,8 +6065,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const terminal = harness.terminalEvents()[0];
       assert.equal(terminal?.status, "failed");
       if (terminal?.status !== "failed") return;
-      assert.equal(terminal.failure.class, "usage_limit");
-      assert.equal(terminal.failure.code, "responseStreamDisconnected");
+      assert.equal(terminal.failure.class, "provider_error");
+      assert.equal(terminal.failure.code, "rateLimitExceeded");
       assert.equal(
         terminal.failure.message,
         "exceeded retry limit, last status: 429 Too Many Requests",
@@ -8752,7 +8752,24 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       code: "responseTooManyFailedAttempts",
       errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
       notification: false,
-      expectedClass: "usage_limit",
+      expectedClass: "provider_error",
+    },
+    {
+      name: "pool-unavailable",
+      message: "All managed Codex accounts are temporarily unavailable for this runtime request.",
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+      notification: false,
+      expectedClass: "provider_error",
+      expectedCode: "codex_runtime_rotation_pool_exhausted",
+      expectedMessage: "All managed Codex accounts",
+    },
+    {
+      name: "auth-expired",
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      notification: false,
+      expectedClass: "permission_error",
     },
     {
       name: "exhausted-500",
@@ -9281,21 +9298,21 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  // regression: #17501 Codex 429 retry exhaustion classifies as a usage limit
+  // A bare 429 cannot establish a billing window or a reset time.
   it.effect.each([
     {
       code: "responseTooManyFailedAttempts",
       notificationStatus: 500,
       completionStatus: 429,
       willRetry: false,
-      expectedClass: "usage_limit",
+      expectedClass: "provider_error",
     },
     {
       code: "responseTooManyFailedAttempts",
       notificationStatus: 429,
       completionStatus: null,
       willRetry: false,
-      expectedClass: "usage_limit",
+      expectedClass: "provider_error",
     },
   ] as const)(
     "honors $code completion HTTP status from $notificationStatus to $completionStatus (retry: $willRetry)",
@@ -9365,19 +9382,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(terminal?.status, "failed");
         if (terminal?.status !== "failed") return;
         assert.equal(terminal.failure.class, expectedClass);
-        assert.equal(terminal.failure.code, code);
+        assert.equal(terminal.failure.code, "rateLimitExceeded");
         assert.equal(terminal.threadDisposition, "reusable");
-        const notificationClass =
-          code === "responseTooManyFailedAttempts"
-            ? notificationStatus === 429
-              ? "usage_limit"
-              : "provider_error"
-            : notificationStatus === null
-              ? "transport_error"
-              : "provider_error";
         assert.equal(
           terminal.failure.message,
-          expectedClass === notificationClass ? additionalDetails : message,
+          completionStatus === null ? additionalDetails : message,
         );
         if (willRetry) assert.equal(terminal.retry?.attempt, 1);
       }).pipe(

@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "Nenhuma conta do Codex disponível. Verifique o status da conta e o login.",
+  "ceee3b7152cbf459": "A sessão do Codex expirou. Entre novamente antes de tentar de novo.",
+  "9d07ed44f7aa75ea": "Muitas solicitações. Aguarde um pouco e tente novamente.",
+  "69ca198d523ba0ce": "Conexão interrompida. Verifique a última resposta antes de tentar novamente.",
   "58340a699c9ec941": "Chat paralelo",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread em ", ["machine"]],

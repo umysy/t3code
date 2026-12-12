@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "Nenhuma conta do Codex disponível. Verifique o status da conta e o login.",
+  "ceee3b7152cbf459": "A sessão do Codex expirou. Entre novamente antes de tentar de novo.",
+  "9d07ed44f7aa75ea": "Muitas solicitações. Aguarde um pouco e tente novamente.",
+  "69ca198d523ba0ce": "Conexão interrompida. Verifique a última resposta antes de tentar novamente.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",

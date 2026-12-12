@@ -412,8 +412,20 @@ export function getProviderUpdateSidebarPillView(
   ).filter((provider) => !options?.dismissedKeys?.has(terminalUpdateKey(provider)));
   const terminalCandidates: ProviderUpdateSidebarPillView[] = [];
 
+  for (const provider of recentTerminalProviders) {
+    if (provider.updateState?.status !== "failed" || !provider.updateState.verificationFailed)
+      continue;
+    terminalCandidates.push({
+      ...terminalPillIdentity([provider]),
+      tone: "warning",
+      title: resolve(msg("Check provider versions")),
+      description: getFailedProviderUpdateDescription([provider], resolve),
+      dismissible: true,
+    });
+  }
   const failedProviders = recentTerminalProviders.filter(
-    (provider) => provider.updateState?.status === "failed",
+    (provider) =>
+      provider.updateState?.status === "failed" && !provider.updateState.verificationFailed,
   );
   if (failedProviders.length > 0) {
     const failedProvider = failedProviders[0]!;

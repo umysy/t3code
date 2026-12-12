@@ -303,6 +303,7 @@ function isStillInstalled(provider: ServerProvider): boolean {
 }
 
 function makeUpdateState(input: {
+  readonly verificationFailed?: boolean;
   readonly status: ServerProviderUpdateState["status"];
   readonly startedAt: string | null;
   readonly finishedAt: string | null;
@@ -310,6 +311,7 @@ function makeUpdateState(input: {
   readonly output?: string | null;
 }): ServerProviderUpdateState {
   return {
+    ...(input.verificationFailed ? { verificationFailed: true } : {}),
     status: input.status,
     startedAt: input.startedAt,
     finishedAt: input.finishedAt,
@@ -758,6 +760,14 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     installedVersion?.replace(/^v/, "") !== targetVersion)
                 );
               });
+            const verificationFailed =
+              couldNotVerify &&
+              (verifiedProviders.length === 0 ||
+                verifiedProviders.some(
+                  (p) =>
+                    p.status === "error" ||
+                    !(p.installedVersion === undefined ? p.version : p.installedVersion),
+                ));
             const startupFailure = verifiedProviders.find(
               (verifiedProvider) =>
                 verifiedProvider.status === "error" && verifiedProvider.message?.trim(),
@@ -767,7 +777,12 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               verifiedProviders.some((verifiedProvider) => isOutdatedProvider(verifiedProvider));
             return yield* finish(
               makeUpdateState({
-                status: couldNotVerify || stillOutdated ? "unchanged" : "succeeded",
+                verificationFailed: verificationFailed && !startupFailure,
+                status: verificationFailed
+                  ? "failed"
+                  : couldNotVerify || stillOutdated
+                    ? "unchanged"
+                    : "succeeded",
                 startedAt,
                 finishedAt,
                 message: couldNotVerify

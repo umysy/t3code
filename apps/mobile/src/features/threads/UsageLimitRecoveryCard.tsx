@@ -26,7 +26,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 export function UsageLimitRecoveryCard({
   thread,
   environmentId,
+  onShowLimits,
 }: {
+  onShowLimits?: () => void;
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
 }) {
@@ -59,6 +61,27 @@ export function UsageLimitRecoveryCard({
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const code = thread.runtime?.lastErrorCode;
+  const notice =
+    code === "codex_runtime_rotation_pool_exhausted"
+      ? gt`No Codex account is available. Check account status and sign-in.`
+      : code === "codex_auth_required"
+        ? gt`Codex sign-in expired. Sign in again before retrying.`
+        : code === "rateLimitExceeded"
+          ? gt`Too many requests. Wait briefly before retrying.`
+          : thread.runtime?.lastErrorClass === "transport_error"
+            ? gt`Connection interrupted. Check the last response before retrying.`
+            : null;
+  if (notice && thread.runtime?.status === "failed" && runId)
+    return (
+      <View className="gap-2 px-4 py-2">
+        <Text className="text-sm text-foreground">{notice}</Text>
+        {onShowLimits && thread.runtime.lastErrorClass !== "transport_error" ? (
+          <Pressable accessibilityRole="button" onPress={onShowLimits}>
+            <Text className="text-sm text-foreground underline">{gt`Usage limits`}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;

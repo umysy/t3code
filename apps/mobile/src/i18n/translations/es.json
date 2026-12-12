@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "No hay cuentas de Codex disponibles. Revisa su estado y el inicio de sesión.",
+  "ceee3b7152cbf459": "La sesión de Codex caducó. Vuelve a iniciar sesión antes de reintentar.",
+  "9d07ed44f7aa75ea": "Demasiadas solicitudes. Espera un momento antes de reintentar.",
+  "69ca198d523ba0ce": "Conexión interrumpida. Revisa la última respuesta antes de reintentar.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",

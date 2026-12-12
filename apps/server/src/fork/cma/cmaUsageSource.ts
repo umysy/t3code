@@ -18,7 +18,7 @@ import { AccountPoolService } from "../accountPool/AccountPoolService.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
 
 const CMA_SOURCE_ID = UsageLimitSourceId.make("cma");
-const CMA_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(5));
+const CMA_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(1));
 
 const cmaWindowKind = (window: CmaUsageReader.CmaUsageWindow): "session" | "weekly" => {
   if (window.windowMinutes !== undefined && window.windowMinutes > 0) {
@@ -27,7 +27,10 @@ const cmaWindowKind = (window: CmaUsageReader.CmaUsageWindow): "session" | "week
   return window.id === "primary" ? "session" : "weekly";
 };
 
-const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAccount => ({
+const cmaAccount = (
+  account: CmaUsageReader.CmaUsageAccount,
+  observedAt: string,
+): UsageLimitSourceAccount => ({
   id: account.id,
   driver: ProviderDriverKind.make("codex"),
   ...(account.email ? { email: account.email } : {}),
@@ -37,7 +40,7 @@ const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAc
   ...(account.current === undefined ? {} : { current: account.current }),
   ...(account.subscription ? { subscription: account.subscription } : {}),
   usageLimits: {
-    checkedAt: account.quota.checkedAt,
+    checkedAt: account.quota.checkedAt ?? observedAt,
     windows: account.quota.windows.map((window) => ({
       id: window.id,
       kind: cmaWindowKind(window),
@@ -47,11 +50,11 @@ const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAc
       ...(window.windowMinutes === undefined ? {} : { windowDurationMins: window.windowMinutes }),
     })),
     ...(account.resetCredits ? { resetCredits: account.resetCredits } : {}),
-    ...(account.error
+    ...(account.error || !account.quota.checkedAt
       ? {
           unavailable: {
             reason: "probeFailed" as const,
-            message: account.error,
+            message: account.error ?? "Quota measurement time unavailable.",
           },
         }
       : {}),
@@ -66,7 +69,7 @@ const cmaSnapshot = (
   kind: "cma",
   label: "CMA",
   checkedAt,
-  accounts: accounts.map(cmaAccount),
+  accounts: accounts.map((account) => cmaAccount(account, checkedAt)),
 });
 
 type RefreshCompletion = Deferred.Deferred<UsageLimitSourceSnapshot>;
@@ -79,13 +82,16 @@ const make = Effect.gen(function* () {
 
   const read = Effect.fn("CmaUsageSource.read")(function* (
     previous: ReadonlyArray<UsageLimitSourceSnapshot>,
+    fresh: boolean = false,
   ) {
     const observedAt = yield* DateTime.now;
     const observedAtMs = DateTime.toEpochMillis(observedAt);
     const cached = previous.find((source) => source.id === CMA_SOURCE_ID);
     const lastAttempt = yield* Ref.get(lastAttemptAtMs);
     if (
+      !fresh &&
       cached !== undefined &&
+      cached.error === undefined &&
       lastAttempt !== undefined &&
       observedAtMs - lastAttempt < CMA_REFRESH_MIN_AGE_MS
     ) {

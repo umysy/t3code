@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "No Codex account is available. Check account status and sign-in.",
+  "ceee3b7152cbf459": "Codex sign-in expired. Sign in again before retrying.",
+  "9d07ed44f7aa75ea": "Too many requests. Wait briefly before retrying.",
+  "69ca198d523ba0ce": "Connection interrupted. Check the last response before retrying.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",

@@ -1,4 +1,8 @@
 {
+  "87c8ace6409f6161": "Aucun compte Codex disponible. Vérifiez son état et la connexion.",
+  "ceee3b7152cbf459": "La session Codex a expiré. Reconnectez-vous avant de réessayer.",
+  "9d07ed44f7aa75ea": "Trop de requêtes. Patientez un peu avant de réessayer.",
+  "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer.",
   "58340a699c9ec941": "Discussion annexe",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],

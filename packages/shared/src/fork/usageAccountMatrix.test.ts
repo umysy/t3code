@@ -72,6 +72,14 @@ function makeAccount(
 }
 
 describe("usageAccountMatrix", () => {
+  it("does not carry a previous session percentage past its reset", () => {
+    const summary = summarizeAccountQuota(
+      makeAccount({ key: "expired" }),
+      Date.parse("2026-11-28T15:00:00Z"),
+    );
+    expect(summary.pools[0]?.fiveHour).toBeNull();
+    expect(summary.pools[0]?.sevenDay).toBeTruthy();
+  });
   it("groups single-account providers as single and multi-account providers as matrix", () => {
     const accounts = [
       makeAccount({ key: "codex-a", driver: CODEX }),

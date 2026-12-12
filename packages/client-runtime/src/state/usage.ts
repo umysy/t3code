@@ -63,13 +63,25 @@ export async function refreshUsageLimits<A>(
     done: (pending?.done.catch(() => undefined) ?? Promise.resolve()).then(refresh),
     automatic,
   };
+  limitsRefreshAfter.delete(environmentId);
   limitsRefreshes.set(environmentId, entry);
   try {
-    return await entry.done;
+    const result = await entry.done;
+    if (
+      limitsRefreshes.get(environmentId) === entry &&
+      !(
+        typeof result === "object" &&
+        result !== null &&
+        "_tag" in result &&
+        result._tag === "Failure"
+      )
+    ) {
+      // @effect-diagnostics-next-line globalDate:off
+      limitsRefreshAfter.set(environmentId, Date.now() + 30_000);
+    }
+    return result;
   } finally {
     if (limitsRefreshes.get(environmentId) === entry) limitsRefreshes.delete(environmentId);
-    // @effect-diagnostics-next-line globalDate:off
-    limitsRefreshAfter.set(environmentId, Date.now() + 5 * 60_000);
   }
 }
 
