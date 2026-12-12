@@ -11262,6 +11262,8 @@
   "027d07300132b7bb": "Close device preview",
   "01c880e6e1bf6e64": "Show device controls",
   "a373590cbd15c434": "Connecting to device...",
+  "b801a211784b5ec2": "First message visible",
+  "3bcde1a965e2abdb": "Thread synchronized",
   "464403aea87c6189": "Crash log unavailable",
   "7464b878a45eda77": "Startup crash records are only kept in store and TestFlight builds.",
   "b769ecfb64585798": "Crash reports",

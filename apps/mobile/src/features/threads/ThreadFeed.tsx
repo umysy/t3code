@@ -1,3 +1,4 @@
+import { recordThreadTiming } from "../../fork/threadOpenTiming";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -4063,6 +4064,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
+  const showingContent = !settling && props.feed.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the first visible timeline commit in preview diagnostics
+  useLayoutEffect(() => {
+    if (showingContent) recordThreadTiming(feedThreadKey, "visible");
+  }, [feedThreadKey, showingContent]);
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();

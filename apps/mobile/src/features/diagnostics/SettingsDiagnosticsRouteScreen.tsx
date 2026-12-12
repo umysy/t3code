@@ -1,3 +1,4 @@
+import { lastThreadTiming } from "../../fork/threadOpenTiming";
 import { isTelemetryEnabledByDefault } from "@t3tools/shared/fork/telemetryDefault";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -88,6 +89,7 @@ function appIdentity() {
 export function SettingsDiagnosticsRouteScreen() {
   const insets = useSafeAreaInsets();
   const state = useCrashLogState();
+  const timing = lastThreadTiming();
   const gt = useGT();
   const [copied, setCopied] = useState(false);
 
@@ -108,6 +110,20 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        {timing ? (
+          <SettingsSection title={gt`Thread`}>
+            <View className="gap-2 p-4">
+              <Text className="text-sm text-foreground">
+                {gt`First message visible`} ·{" "}
+                {timing.visible === undefined ? "…" : `${timing.visible} ms`}
+              </Text>
+              <Text className="text-sm text-foreground">
+                {gt`Thread synchronized`} ·{" "}
+                {timing.synced === undefined ? "…" : `${timing.synced} ms`}
+              </Text>
+            </View>
+          </SettingsSection>
+        ) : null}
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
 
