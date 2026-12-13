@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { cmaProcessEnvironment } from "./cmaEnvironment.ts";
 
 export type CmaUsageWindowId = "primary" | "secondary";
 
@@ -642,12 +643,6 @@ export const cliInvocation = Effect.gen(function* () {
 // Keep the account pool and refresh state local to one T3 host when an
 // installation opts into a dedicated CMA directory. The override is inherited
 // by the child process and never contains credentials itself.
-export const cmaProcessEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
-  const directory = environment.T3CODE_CMA_DIR?.trim();
-  if (!directory || environment.CODEX_MULTI_AUTH_DIR?.trim()) return environment;
-  return { ...environment, CODEX_MULTI_AUTH_DIR: directory };
-};
-
 const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const environment = yield* HostProcess.Environment;

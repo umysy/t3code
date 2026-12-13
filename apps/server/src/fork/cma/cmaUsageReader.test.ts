@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as NodePath from "node:path";
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -6,6 +7,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
+import { cmaProcessEnvironment, resolveCmaDirectory } from "./cmaEnvironment.ts";
 
 const output = (stdout: string, code = 0, stderr = "") =>
   ({
@@ -47,7 +49,7 @@ const readerWith = (
 describe("CMA usage reader", () => {
   it("maps the optional T3 CMA directory to the child process without overriding an explicit CMA directory", () => {
     expect(
-      CmaUsageReader.cmaProcessEnvironment({
+      cmaProcessEnvironment({
         T3CODE_CMA_DIR: "C:/t3/server-cma",
         PATH: "test",
       }),
@@ -56,11 +58,14 @@ describe("CMA usage reader", () => {
       CODEX_MULTI_AUTH_DIR: "C:/t3/server-cma",
     });
     expect(
-      CmaUsageReader.cmaProcessEnvironment({
+      cmaProcessEnvironment({
         T3CODE_CMA_DIR: "C:/t3/server-cma",
         CODEX_MULTI_AUTH_DIR: "C:/explicit",
       }),
     ).toMatchObject({ CODEX_MULTI_AUTH_DIR: "C:/explicit" });
+    expect(resolveCmaDirectory({ T3CODE_HOME: "C:/t3/server" })).toBe(
+      NodePath.join("C:/t3/server", "codex-multi-auth"),
+    );
   });
 
   it("keeps sign-in and cooldown markers even if cached percentages show room", () => {

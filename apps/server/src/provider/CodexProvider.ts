@@ -58,6 +58,7 @@ import {
   type CodexResetCreditsSummary,
 } from "./codexUsageLimits.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCmaDirectory } from "../fork/cma/cmaEnvironment.ts";
 import packageJson from "../../package.json" with { type: "json" };
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 
@@ -635,7 +636,7 @@ const codexProcessEnvironment = Effect.fn("codexProcessEnvironment")(function* (
     : undefined;
   const ambient = yield* HostProcess.Environment;
   const configured = input.environment ?? {};
-  const cmaDirectory = ambient.T3CODE_CMA_DIR?.trim();
+  const cmaDirectory = resolveCmaDirectory(ambient);
   return {
     ...codexAppServerEnvironment(input.environment),
     ...(resolvedHomePath ? { CODEX_HOME: resolvedHomePath } : {}),
