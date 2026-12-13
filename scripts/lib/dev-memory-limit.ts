@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure -- Dev-runner helper that probes OS process memory outside the Effect runtime.
 /** Stops a dev server whose process tree outgrows a memory limit, so a leak cannot fill RAM and swap. */
 
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Build-time icon generation script that reads and writes files directly.
 // oxlint-disable-next-line t3code/namespace-node-imports -- keep the script's Node dependencies explicit
 import { mkdir } from "node:fs/promises";
 // oxlint-disable-next-line t3code/namespace-node-imports -- keep the script's Node dependencies explicit
