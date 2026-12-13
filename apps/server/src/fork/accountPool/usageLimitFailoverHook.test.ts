@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
-import { limitRecoveryCommand } from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "../../orchestration-v2/usageLimitRecovery.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";

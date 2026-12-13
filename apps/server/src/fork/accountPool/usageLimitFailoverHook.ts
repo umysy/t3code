@@ -19,7 +19,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
-import type { limitRecoveryCommand } from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import type { limitRecoveryCommand } from "../../orchestration-v2/usageLimitRecovery.ts";
 import { windowLimitsModel } from "../../provider/claudeUsageLimits.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
