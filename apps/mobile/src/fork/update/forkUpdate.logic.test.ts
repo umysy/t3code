@@ -48,8 +48,18 @@ it("selects an APK release asset along with size, digest, and sha256 sidecar", (
     assets: [{ name: "preview.apk", browser_download_url: "https://example.test/preview.apk" }],
   };
   expect(releaseFromGithub(preview)).toBeUndefined();
-  expect(releaseFromGithub(preview, true)?.version).toBe("0.1.15-fork.4");
-  expect(releaseFromGithub({ ...preview, tag_name: "v0.1.15-fork.4" }, true)).toBeUndefined();
+  expect(releaseFromGithub(preview, "fork-preview-latest")?.version).toBe("0.1.15-fork.4");
+  expect(
+    releaseFromGithub({ ...preview, tag_name: "v0.1.15-fork.4" }, "fork-preview-latest"),
+  ).toBeUndefined();
+  // An x86_64 emulator build must not take the phone channel's arm64 APK.
+  expect(releaseFromGithub(preview, "fork-preview-x86_64-latest")).toBeUndefined();
+  expect(
+    releaseFromGithub(
+      { ...preview, tag_name: "fork-preview-x86_64-latest" },
+      "fork-preview-x86_64-latest",
+    )?.version,
+  ).toBe("0.1.15-fork.4");
 });
 
 it("parses SHA-256 digests from sha256sum files and GitHub asset digests", () => {

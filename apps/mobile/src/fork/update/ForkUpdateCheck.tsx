@@ -24,7 +24,7 @@ import {
   type ForkRelease,
 } from "./forkUpdate.logic";
 
-const preview = Constants.expoConfig?.extra?.fork?.preview === true;
+const previewTag: string | undefined = Constants.expoConfig?.extra?.fork?.previewTag;
 const repository = Constants.expoConfig?.extra?.fork?.updateRepository;
 // The installed APK's versionName; the bundled JS config can carry a different version.
 const currentVersion = () => Application.nativeApplicationVersion ?? "0.0.0";
@@ -311,7 +311,7 @@ export function ForkUpdateRow() {
       onPress={() => {
         if (!repository) return;
         setStatus("checking");
-        void fetchForkRelease(repository, preview).then((release) => {
+        void fetchForkRelease(repository, previewTag).then((release) => {
           if (!release) return setStatus("failed");
           if (isForkUpdateAvailable(currentVersion(), release)) {
             setStatus("idle");
@@ -333,7 +333,7 @@ export function ForkUpdateLaunchCheck() {
     // gt changes with the language; check only once per launch.
     if (!repository || checked.current) return;
     checked.current = true;
-    void fetchForkRelease(repository, preview).then((release) => {
+    void fetchForkRelease(repository, previewTag).then((release) => {
       if (release && isForkUpdateAvailable(currentVersion(), release)) showForkUpdate(gt, release);
     });
   }, [gt]);

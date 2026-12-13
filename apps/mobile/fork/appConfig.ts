@@ -57,7 +57,16 @@ export function applyForkAppConfig(config: ExpoConfig): ExpoConfig {
         foregroundImage: "./assets/fork/android-adaptive-foreground.png",
       },
     },
-    extra: { ...config.extra, fork: { updateRepository: "umysy/t3code", preview } },
+    extra: {
+      ...config.extra,
+      fork: {
+        updateRepository: "umysy/t3code",
+        preview,
+        previewTag: preview
+          ? process.env.T3CODE_FORK_PREVIEW_TAG || "fork-preview-latest"
+          : undefined,
+      },
+    },
     plugins: [...(config.plugins ?? []), "./plugins/fork/withForkAndroidReleaseSigning.cjs"],
   };
 }

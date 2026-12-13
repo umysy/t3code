@@ -43,17 +43,19 @@ export function parseSha256Text(value: string | undefined): string | undefined {
   return match?.[1]?.toLowerCase();
 }
 
-export function releaseFromGithub(value: unknown, preview = false): ForkRelease | undefined {
+/** `previewTag` names the rolling prerelease a Preview build updates from; omit it for production. */
+export function releaseFromGithub(value: unknown, previewTag?: string): ForkRelease | undefined {
   if (!value || typeof value !== "object") return undefined;
   const release = value as { tag_name?: unknown; assets?: unknown; name?: unknown };
-  if (preview && release.tag_name !== "fork-preview-latest") return undefined;
-  const version = preview
-    ? typeof release.name === "string"
-      ? release.name.replace(/^T3 Fork Preview /, "")
-      : undefined
-    : typeof release.tag_name === "string"
-      ? release.tag_name.replace(/^v/, "")
-      : undefined;
+  if (previewTag !== undefined && release.tag_name !== previewTag) return undefined;
+  const version =
+    previewTag !== undefined
+      ? typeof release.name === "string"
+        ? release.name.replace(/^T3 Fork Preview /, "")
+        : undefined
+      : typeof release.tag_name === "string"
+        ? release.tag_name.replace(/^v/, "")
+        : undefined;
   const assets = Array.isArray(release.assets) ? release.assets : [];
   type AssetRecord = {
     name?: unknown;
@@ -110,17 +112,17 @@ export function isForkUpdateAvailable(current: string, latest: ForkRelease | und
 
 export async function fetchForkRelease(
   repository: string,
-  preview = false,
+  previewTag?: string,
 ): Promise<ForkRelease | undefined> {
   try {
     const response = await fetch(
-      `https://api.github.com/repos/${repository}/releases/${preview ? "tags/fork-preview-latest" : "latest"}`,
+      `https://api.github.com/repos/${repository}/releases/${previewTag === undefined ? "latest" : `tags/${previewTag}`}`,
       {
         headers: { Accept: "application/vnd.github+json" },
       },
     );
     if (!response.ok) return undefined;
-    return releaseFromGithub(await response.json(), preview);
+    return releaseFromGithub(await response.json(), previewTag);
   } catch {
     return undefined;
   }

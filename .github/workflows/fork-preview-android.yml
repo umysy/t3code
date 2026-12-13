@@ -12,11 +12,24 @@ on:
       - "pnpm-workspace.yaml"
       - ".pnpmfile.cjs"
   workflow_dispatch:
+    inputs:
+      abi:
+        description: "Android ABI. x86_64 builds go to fork-preview-x86_64-latest for emulator testing; phones keep arm64-v8a."
+        required: true
+        default: arm64-v8a
+        type: choice
+        options:
+          - arm64-v8a
+          - x86_64
 concurrency:
-  group: fork-preview-android
+  group: fork-preview-android-${{ inputs.abi || 'arm64-v8a' }}
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  TARGET_ABI: ${{ inputs.abi || 'arm64-v8a' }}
+  # Phones update from fork-preview-latest; emulator ABIs get their own release and update channel.
+  T3CODE_FORK_PREVIEW_TAG: ${{ (inputs.abi || 'arm64-v8a') == 'arm64-v8a' && 'fork-preview-latest' || format('fork-preview-{0}-latest', inputs.abi) }}
 jobs:
   build:
     if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/preview'
@@ -61,7 +74,7 @@ jobs:
           export FORK_ANDROID_KEY_ALIAS
           unset SIGNING
           export FORK_ANDROID_KEYSTORE_PASSWORD="$password" FORK_ANDROID_KEY_PASSWORD="$password"
-          ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
+          ./gradlew assembleRelease --build-cache -PreactNativeArchitectures="$TARGET_ABI"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/t3-fork-preview.apk"
           signer="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$signer" verify --print-certs "$GITHUB_WORKSPACE/t3-fork-preview.apk" | grep 'CN=T3 Fork Preview'
@@ -85,12 +98,16 @@ jobs:
           VERSION: 0.1.15-fork.${{ github.run_number }}
         run: |
           set -euo pipefail
-          tag=fork-preview-latest
+          tag="$T3CODE_FORK_PREVIEW_TAG"
+          # The app parses its version from this title, so keep the ABI out of it.
           title="T3 Fork Preview $VERSION"
           apk=t3-fork-preview.apk
           sha256sum "$apk" > "$apk.sha256"
-          url="$(curl --max-time 180 -fsSL -F "file=@$apk" https://upload.gofile.io/uploadfile | jq -r '.data.downloadPage // empty')" || url=""
-          notes="Commit $GITHUB_SHA · arm64-v8a"
+          url=""
+          if [[ "$TARGET_ABI" == arm64-v8a ]]; then
+            url="$(curl --max-time 180 -fsSL -F "file=@$apk" https://upload.gofile.io/uploadfile | jq -r '.data.downloadPage // empty')" || url=""
+          fi
+          notes="Commit $GITHUB_SHA · $TARGET_ABI"
           if [[ "$url" =~ ^https://gofile\.io/d/[A-Za-z0-9]+$ ]]; then
             notes="$notes · $url"
           fi
