@@ -583,19 +583,21 @@ export function UsageLimitsSection({
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
-  const instanceDrivers = new Map(
-    [...selected.values()].flatMap((presentation) =>
-      (presentation.serverConfig?.providers ?? []).map(
-        (provider) => [provider.instanceId, provider.driver] as const,
-      ),
-    ),
-  );
+  // Instance ids are per environment, so one id can name different drivers on different machines.
+  const instanceDrivers = new Map<string, Set<string>>();
+  for (const presentation of selected.values()) {
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const drivers = instanceDrivers.get(provider.instanceId) ?? new Set<string>();
+      drivers.add(provider.driver);
+      instanceDrivers.set(provider.instanceId, drivers);
+    }
+  }
   const visibleQuotaSources = activeDriver
     ? quotaSources.flatMap((source) => {
         const quotaAccounts = source.quotaAccounts?.filter(
           (account) =>
             account.providerInstanceId !== undefined &&
-            instanceDrivers.get(account.providerInstanceId) === activeDriver,
+            instanceDrivers.get(account.providerInstanceId)?.has(activeDriver) === true,
         );
         return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
       })
