@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Windows updater preflight runs synchronously right before autoUpdater.quitAndInstall exits the process.
+// oxlint-disable effecttsgo/node-builtin-import -- Windows updater preflight runs synchronously right before autoUpdater.quitAndInstall exits the process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

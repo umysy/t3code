@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Windows process tree cleanup uses child_process directly at the OS boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Windows process tree cleanup uses child_process directly at the OS boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";

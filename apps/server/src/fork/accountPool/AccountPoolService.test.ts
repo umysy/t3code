@@ -85,14 +85,13 @@ it.layer(NodeServices.layer)("account pool service", (it) => {
           };
           const first = yield* Effect.forkChild(pool.tryFailover(firstInput));
           yield* Deferred.await(started);
-          const followers = [];
-          for (const modelSlug of ["requested", "alternate", "another"]) {
-            followers.push(
-              yield* Effect.forkChild(pool.tryFailover({ ...firstInput, modelSlug }), {
+          const followers = yield* Effect.forEach(
+            ["requested", "alternate", "another"],
+            (modelSlug) =>
+              Effect.forkChild(pool.tryFailover({ ...firstInput, modelSlug }), {
                 startImmediately: true,
               }),
-            );
-          }
+          );
           yield* Deferred.succeed(finish, undefined);
           for (const fiber of [first, ...followers]) {
             expect(yield* Fiber.join(fiber)).toEqual({ action: "switched", account: backup });

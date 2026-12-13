@@ -21,6 +21,7 @@ export class CmaPoolError extends Schema.TaggedError<CmaPoolError>()("CmaPoolErr
     "invalidOutput",
     "invalidRef",
   ]),
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message() {
     const detail = `codex-multi-auth ${this.operation} failed (${this.reason}).`;
@@ -96,7 +97,9 @@ const make = Effect.gen(function* () {
       ? yield* reader.value
           .resolveAccountRef(accountRef)
           .pipe(
-            Effect.mapError(() => new CmaPoolError({ operation: "switch", reason: "invalidRef" })),
+            Effect.mapError(
+              (cause) => new CmaPoolError({ operation: "switch", reason: "invalidRef", cause }),
+            ),
           )
       : accountRef;
     if (!/^[1-9]\d*$/.test(ref) || !Number.isSafeInteger(Number(ref))) {

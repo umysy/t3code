@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-// @effect-diagnostics deterministicKeys:off globalDate:off globalJsonInEffect:off
+// oxlint-disable effecttsgo/deterministic-keys, effecttsgo/global-date -- Parses codex-multi-auth output and its wall-clock timestamps.
 
 import * as ProcessRunner from "../../processRunner.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";

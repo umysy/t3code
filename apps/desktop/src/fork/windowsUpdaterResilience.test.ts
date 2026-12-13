@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Windows regression test invokes powershell.exe to validate the generated watchdog matcher.
+// oxlint-disable effecttsgo/node-builtin-import -- Windows regression test invokes powershell.exe to validate the generated watchdog matcher.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
