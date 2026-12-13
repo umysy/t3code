@@ -3331,9 +3331,7 @@ export const layerWsRpc = (
               yield* Effect.all(
                 [
                   input.instanceId === undefined
-                    ? input.fresh
-                      ? usageLimitSources.refreshFresh
-                      : usageLimitSources.refresh
+                    ? usageLimitSources.requestRefresh(input.fresh === true)
                     : Effect.void,
                   providerRegistry.refreshUsageLimits(input.instanceId, {
                     fresh: input.fresh === true,

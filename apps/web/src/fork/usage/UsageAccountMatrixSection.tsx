@@ -8,6 +8,7 @@ import {
   type AccountPoolRow,
   type AccountSortMode,
   accountErrorMessage,
+  measuredWindows,
   getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
@@ -399,6 +400,7 @@ function AccountAuditCard({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const color = barColor(account.driver);
   const plan = accountPlan(account);
+  const windows = measuredWindows(account, now);
   const errored = isAccountInErrorState(account);
   const subscription = account.subscription;
   const source = accountSource(account);
@@ -448,13 +450,13 @@ function AccountAuditCard({
         <ErrorNotice account={account} onRetry={onRetry} refreshing={refreshing} />
       ) : account.sourceError ? (
         <p role="status" className="text-xs text-warning-foreground">
-          {gt`Showing the last known quota data: ${{ error: account.sourceError }}`}
+          {gt`Showing the last known quota data: ${{ error: accountErrorMessage(account) ?? "" }}`}
         </p>
       ) : null}
 
-      {account.limits.windows.length > 0 ? (
+      {windows.length > 0 ? (
         <div className="grid gap-3">
-          {account.limits.windows.map((window) => {
+          {windows.map((window) => {
             const remaining = remainingPercent(window);
             return (
               <div key={`${window.kind}:${window.id}`} className="grid gap-1.5">
@@ -496,7 +498,7 @@ function AccountAuditCard({
       <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-2xs text-muted-foreground">
         {subscriptionParts.length > 0 ? <span>{subscriptionParts.join(" · ")}</span> : null}
         {source ? <span>{gt`Via ${{ source }}`}</span> : null}
-        {account.limits.checkedAt && !account.limits.unavailable ? (
+        {account.limits.checkedAt && (!errored || windows.length > 0) ? (
           <span>
             {gt`Updated ${{
               time: formatUpcomingTimestamp(
@@ -589,8 +591,11 @@ function MatrixRow({
   const plan = accountPlan(account);
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
+  const showWarningWithQuota =
+    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay);
+  const errorOnly = errored && !showWarningWithQuota;
   const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
-  const stamp = account.limits.unavailable ? null : (
+  const stamp = errorOnly ? null : (
     <span className="text-2xs text-muted-foreground">
       {stale ? "⚠ " : ""}
       {gt`Updated ${{ time: formatUpcomingTimestamp(account.limits.checkedAt, timestampFormat, now, undefined, m) }}`}
@@ -613,12 +618,12 @@ function MatrixRow({
         onClick={onToggle}
         className={cn(
           "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-2 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          isMultiPool && !errored
+          isMultiPool && !errorOnly
             ? "flex flex-col gap-1.5"
             : cn("grid items-center gap-x-3", MATRIX_COLUMNS),
         )}
       >
-        {isMultiPool && !errored ? (
+        {isMultiPool && !errorOnly ? (
           <>
             <span className={cn("grid w-full items-center gap-x-3", MATRIX_COLUMNS)}>
               <span className="col-span-3 flex min-w-0 flex-col gap-1 sm:col-span-4">
@@ -636,6 +641,11 @@ function MatrixRow({
                 <span className="flex flex-wrap gap-1 empty:hidden">
                   <AccountPoolBadges rows={poolRows} current={account.current} />
                   {stamp}
+                  {showWarningWithQuota ? (
+                    <span className="text-2xs text-warning-foreground">
+                      {accountErrorMessage(account)}
+                    </span>
+                  ) : null}
                 </span>
               </span>
               <ChevronDownIcon
@@ -688,9 +698,14 @@ function MatrixRow({
               <span className="flex flex-wrap gap-1 empty:hidden">
                 <AccountPoolBadges rows={poolRows} current={account.current} />
                 {stamp}
+                {showWarningWithQuota ? (
+                  <span className="text-2xs text-warning-foreground">
+                    {accountErrorMessage(account)}
+                  </span>
+                ) : null}
               </span>
             </span>
-            {errored ? (
+            {errorOnly ? (
               <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-2xs text-warning-foreground sm:col-span-3">
                 <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">

@@ -694,7 +694,8 @@ export function unshownFailedHubAccounts(
   for (const [environmentId, presentation] of presentations) {
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
-        if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
+        if (isCmaSource(source) || account.usageLimits.unavailable?.reason !== "probeFailed")
+          continue;
         const row = hubRowKey(resolveKey, environmentId, source, account);
         if (shownRows.has(row)) continue;
         shownRows.add(row);
@@ -1028,6 +1029,10 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
   });
   const driver = accounts[0]?.driver;
   return pools.sort((left, right) => compareUsageWindows(driver, left, right));
+}
+
+export function redactUsageEmails(text: string): string {
+  return text.replace(/[^\s<>()[\],:;"]+@[^\s<>()[\],:;"]+/gu, "•••");
 }
 
 function limitsNotice(limits: ServerProviderUsageLimits): string | null {

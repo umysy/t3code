@@ -13,6 +13,7 @@ import {
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
+  redactUsageEmails,
   type ResetCreditChoice,
   resetCountdown,
   unshownFailedHubAccounts,
@@ -66,6 +67,7 @@ export function limitsNotice(
   limits: ServerProviderUsageLimits,
   resolve: M = mFallback,
 ): string | null {
+  if (limits.unavailable?.message) return redactUsageEmails(limits.unavailable.message);
   if (limits.needsUsageAccess) {
     return resolve(msg("Allow usage access to show this agent's limits."));
   }
@@ -128,7 +130,7 @@ export function collectLimitNotices(
       }
     }
   }
-  return [...notices];
+  return [...new Set([...notices].map(redactUsageEmails))];
 }
 
 /** @public */

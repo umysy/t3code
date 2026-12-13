@@ -10,6 +10,7 @@ import {
 
 import {
   mergeLimitAccountOrigins,
+  redactUsageEmails,
   remainingPercent,
   type LimitAccount,
   type LimitAccountPoolTarget,
@@ -181,10 +182,11 @@ export function isAccountInErrorState(account: LimitAccount): boolean {
 }
 
 export function accountErrorMessage(account: LimitAccount): string | undefined {
-  if (account.limits.unavailable?.message) return account.limits.unavailable.message;
-  if (account.sourceError) return account.sourceError;
-  if (account.limits.unavailable) return account.limits.unavailable.reason;
-  return undefined;
+  const message =
+    account.limits.unavailable?.message ||
+    account.sourceError ||
+    account.limits.unavailable?.reason;
+  return message ? redactUsageEmails(message) : undefined;
 }
 
 const ANTIGRAVITY_POOL_ORDER = [
@@ -268,10 +270,12 @@ function selectNextReset(
   return soonest;
 }
 
+export function measuredWindows(account: LimitAccount, nowMs: number) {
+  return account.limits.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > nowMs);
+}
+
 export function summarizeAccountQuota(account: LimitAccount, nowMs: number): AccountQuotaSummary {
-  const windows = account.limits.windows.filter(
-    (w) => !w.resetsAt || Date.parse(w.resetsAt) > nowMs,
-  );
+  const windows = measuredWindows(account, nowMs);
   if (account.driver === "antigravity" && windows.length > 0) {
     const grouped = new Map<
       string,
@@ -606,8 +610,14 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
   const [first] = group;
   if (!first || group.length === 1) return first!;
 
+  const managed = group.filter((account) => account.sourceKind === "cma");
+  const blocked =
+    managed.length && managed.every(isAccountInErrorState)
+      ? managed.find((account) => account.limits.unavailable)?.limits.unavailable
+      : undefined;
   const healthy = group.filter((account) => !isAccountInErrorState(account));
-  const winnerPool = healthy.length > 0 ? healthy : group;
+  const measured = group.filter((account) => account.limits.windows.length > 0);
+  const winnerPool = blocked && measured.length ? measured : healthy.length > 0 ? healthy : group;
   const winner = [...winnerPool].sort((left, right) => checkedAtMs(right) - checkedAtMs(left))[0]!;
 
   const freshestBy = <T>(
@@ -712,6 +722,7 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
     ...(cmaAccountId ? { cmaAccountId } : {}),
     limits: {
       ...winner.limits,
+      ...(blocked ? { unavailable: blocked } : {}),
       ...(creditSource?.limits.resetCredits
         ? { resetCredits: creditSource.limits.resetCredits }
         : { resetCredits: undefined }),

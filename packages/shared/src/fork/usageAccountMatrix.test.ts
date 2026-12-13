@@ -574,6 +574,24 @@ describe("usageAccountMatrix", () => {
       },
     });
 
+    const blocked = {
+      ...cloudCma,
+      limits: {
+        ...cloudCma.limits,
+        unavailable: { reason: "probeFailed" as const, message: "Cooling down" },
+      },
+    };
+    const [streamed] = deduplicateUsageAccounts([blocked, cloudNative]);
+    expect(streamed?.limits.windows[0]?.usedPercent).toBe(80);
+    expect(streamed?.limits.unavailable?.message).toBe("Cooling down");
+    const [newerBlocked] = deduplicateUsageAccounts([
+      {
+        ...blocked,
+        limits: { ...blocked.limits, checkedAt: "2026-11-28T11:59:00.000Z" },
+      },
+      cloudNative,
+    ]);
+    expect(newerBlocked?.limits.windows[0]?.usedPercent).toBe(100);
     const deduped = deduplicateUsageAccounts([cloudCma, pcCma, cloudNative]);
     expect(deduped).toHaveLength(1);
     expect(deduped[0]).toMatchObject({

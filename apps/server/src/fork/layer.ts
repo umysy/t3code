@@ -13,9 +13,8 @@ const accountPool = Layer.unwrap(
   Effect.map(ServerConfig, ({ stateDir }) => AccountPool.layer(stateDir)),
 ).pipe(Layer.provide(reader), Layer.provide(ProcessRunner.layer));
 
-export const layer = CmaUsageSource.layer.pipe(
-  Layer.provideMerge(accountPool),
-  Layer.provide(reader),
-);
+export const layer = Layer.unwrap(
+  Effect.map(ServerConfig, ({ stateDir }) => CmaUsageSource.layerWithCache(stateDir)),
+).pipe(Layer.provideMerge(accountPool), Layer.provide(reader));
 
 export const layerUsageLimitFailover = UsageLimitFailover.layer;

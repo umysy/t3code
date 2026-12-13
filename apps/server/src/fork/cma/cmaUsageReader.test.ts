@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -184,15 +185,12 @@ describe("CMA usage reader", () => {
         CmaUsageReader.layer.pipe(
           Layer.provide(
             Layer.succeed(ProcessRunner.ProcessRunner, {
-              run: (() => {
-                let call = 0;
-                return (_input: ProcessRunner.ProcessRunInput) =>
-                  Effect.succeed(
-                    call++ === 0
-                      ? output("not-json", 0, JSON.stringify({ accounts: [{ id: "acct-a" }] }))
-                      : output(JSON.stringify({ accounts: [] })),
-                  );
-              })(),
+              run: (input: ProcessRunner.ProcessRunInput) =>
+                Effect.succeed(
+                  input.args.includes("status")
+                    ? output("not-json", 0, JSON.stringify({ accounts: [{ id: "acct-a" }] }))
+                    : output(JSON.stringify({ accounts: [] })),
+                ),
             }),
           ),
         ),
@@ -330,6 +328,11 @@ describe("CMA usage reader", () => {
           Layer.succeed(ProcessRunner.ProcessRunner, {
             run: (input: ProcessRunner.ProcessRunInput) => {
               invokedArgs.push(input.args);
+              if (input.args.includes("forecast")) {
+                return Effect.succeed(
+                  output(JSON.stringify({ liveProbe: true, probeErrors: ["private detail"] })),
+                );
+              }
               if (input.args.includes("limits")) {
                 return Effect.succeed(
                   output(
@@ -346,7 +349,7 @@ describe("CMA usage reader", () => {
                             primary: {
                               usedPercent: 4,
                               windowMinutes: 300,
-                              resetAtMs: 1_700_023_000_000,
+                              resetAtMs: null,
                             },
                             secondary: {
                               usedPercent: 95,
@@ -404,7 +407,33 @@ describe("CMA usage reader", () => {
         ),
       );
       const reader = yield* CmaUsageReader.CmaUsageReader.pipe(Effect.provide(layer));
-      const accounts = yield* reader.read;
+      const stages: number[] = [];
+      const accounts = yield* reader.readProgress(false, (rows) =>
+        Effect.sync(() => {
+          stages.push(rows[0]?.quota.windows[0]?.usedPercent ?? -1);
+          expect(invokedArgs.some((args) => args.includes("resets"))).toBe(false);
+        }),
+      );
+      expect(stages).toEqual([75, 4]);
+      yield* reader.read;
+      expect(invokedArgs.filter((args) => args.includes("subscription"))).toHaveLength(1);
+      expect(invokedArgs.filter((args) => args.includes("resets"))).toHaveLength(1);
+      expect(invokedArgs.filter((args) => args.includes("limits"))).toHaveLength(2);
+      yield* TestClock.setTime(1_700_000_001_000);
+      const recent = yield* reader.read;
+      expect(recent[0]?.quota.windows[0]?.usedPercent).toBe(75);
+      expect(invokedArgs.filter((args) => args.includes("limits"))).toHaveLength(2);
+      expect(invokedArgs.some((args) => args.includes("forecast"))).toBe(false);
+      const failedLive = yield* reader.readProgress(true, () => Effect.void).pipe(Effect.flip);
+      expect(failedLive.command).toBe("forecast");
+      expect(failedLive.message).not.toContain("private detail");
+      yield* reader.readProgress(true, () => Effect.void);
+      expect(
+        invokedArgs.filter((args) => args.includes("forecast") && args.includes("--live")),
+      ).toHaveLength(1);
+      yield* TestClock.adjust("5 minutes");
+      yield* reader.read;
+      expect(invokedArgs.filter((args) => args.includes("limits"))).toHaveLength(3);
       expect(
         invokedArgs.some((args) => args.includes("limits") && args.includes("--refresh")),
       ).toBe(true);

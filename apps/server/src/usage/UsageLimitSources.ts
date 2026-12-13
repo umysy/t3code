@@ -68,6 +68,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    readonly requestRefresh: (manual: boolean) => Effect.Effect<void>;
     readonly refreshFresh: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
@@ -78,9 +79,12 @@ export class UsageLimitSources extends Context.Service<
 export class UsageLimitSourceExtension extends Context.Service<
   UsageLimitSourceExtension,
   {
+    readonly initial?: UsageLimitSourceSnapshot | undefined;
     readonly read: (
       previous: ReadonlyArray<UsageLimitSourceSnapshot>,
       fresh?: boolean,
+      progress?: (snapshot: UsageLimitSourceSnapshot) => Effect.Effect<void>,
+      live?: boolean,
     ) => Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly consumeResetCredit?: (input: UsageLimitSourceConsumeResetCreditInput) => Effect.Effect<
       Option.Option<{
@@ -106,7 +110,7 @@ function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
  * A refused read of one account keeps its last good reading, as provider probes keep their bars
  * (see ServerProviderUsageLimits); a reading with none to keep stays listed as unreadable.
  */
-function keepLastGoodReadings(
+export function keepLastGoodReadings(
   previous: ReadonlyArray<UsageLimitSourceSnapshot>,
   next: ReadonlyArray<UsageLimitSourceSnapshot>,
 ): ReadonlyArray<UsageLimitSourceSnapshot> {
@@ -119,7 +123,9 @@ function keepLastGoodReadings(
     return {
       ...source,
       accounts: source.accounts.map((account) => {
-        if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
+        const failed = account.usageLimits.unavailable?.reason === "probeFailed";
+        if (source.kind !== "cma" && !failed) return account;
+        if (account.usageLimits.credentialFingerprint !== undefined) return account;
         // Without a listed login, a reused auth file name cannot be told apart from the old one.
         if (account.email === undefined && account.workspaceId === undefined) return account;
         const last = before.accounts.find(
@@ -131,7 +137,21 @@ function keepLastGoodReadings(
             candidate.email === account.email &&
             candidate.workspaceId === account.workspaceId,
         );
-        if (!last || last.usageLimits.unavailable) return account;
+        if (!last) return account;
+        if (source.kind === "cma") {
+          const prior = last.usageLimits;
+          const current = account.usageLimits;
+          if (
+            !prior.windows.length ||
+            (current.windows.length && Date.parse(current.checkedAt) >= Date.parse(prior.checkedAt))
+          )
+            return account;
+          return {
+            ...account,
+            usageLimits: { ...current, checkedAt: prior.checkedAt, windows: prior.windows },
+          };
+        }
+        if (last.usageLimits.unavailable) return account;
         // Only the reading is lent; an unread model list stays unknown.
         return { ...last, models: account.models };
       }),
@@ -291,8 +311,10 @@ export const make = Effect.gen(function* () {
   const refreshLock = yield* Semaphore.make(1);
   // Resolved here, not per refresh: background refreshes run in the layer's context, not a caller's.
   const extension = yield* Effect.serviceOption(UsageLimitSourceExtension);
+  if (Option.isSome(extension) && extension.value.initial)
+    yield* Ref.set(stateRef, [extension.value.initial]);
   const refreshSources = Effect.fn("UsageLimitSources.refresh")(
-    function* (fresh: boolean) {
+    function* (fresh: boolean, live = false) {
       const settings = yield* settingsService.getSettings.pipe(
         Effect.orElseSucceed((): ServerSettings | null => null),
       );
@@ -305,15 +327,30 @@ export const make = Effect.gen(function* () {
         { concurrency: "unbounded" },
       );
       const previous = yield* Ref.get(stateRef);
-      const extra =
-        extension._tag === "Some" ? yield* extension.value.read(previous, fresh) : ([] as const);
-      yield* publish(keepLastGoodReadings(previous, [...snapshots, ...extra]));
+      const publishExtra = Effect.fn("UsageLimitSources.publishExtra")(function* (
+        extra: readonly UsageLimitSourceSnapshot[],
+      ) {
+        yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), [...snapshots, ...extra]));
+      });
+      const extra = Option.isSome(extension)
+        ? yield* extension.value.read(previous, fresh, (snapshot) => publishExtra([snapshot]), live)
+        : [];
+      yield* publishExtra(extra);
     },
     refreshLock.withPermits(1),
     Effect.ignoreCause({ log: true }),
   );
 
   const refresh = refreshSources(false);
+  const scope = yield* Effect.scope;
+  const manualPermit = yield* Semaphore.make(1);
+  const automaticPermit = yield* Semaphore.make(1);
+  const requestRefresh = (manual: boolean) =>
+    refreshSources(manual, manual).pipe(
+      (manual ? manualPermit : automaticPermit).withPermitsIfAvailable(1),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -405,6 +442,7 @@ export const make = Effect.gen(function* () {
     consumeResetCredit,
     refresh,
     refreshFresh: refreshSources(true),
+    requestRefresh,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {
