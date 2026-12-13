@@ -7,7 +7,8 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { cmaProcessEnvironment, CmaUsageReader, cliInvocation } from "../cma/cmaUsageReader.ts";
+import { CmaUsageReader, cliInvocation } from "../cma/cmaUsageReader.ts";
+import { cmaProcessEnvironment } from "../cma/cmaEnvironment.ts";
 
 const Operation = Schema.Literals(["rotation", "switch", "unpin"]);
 type Operation = typeof Operation.Type;
