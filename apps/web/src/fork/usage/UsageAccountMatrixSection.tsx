@@ -1062,7 +1062,7 @@ export function UsageAccountMatrixSection({
     <div className="flex flex-col gap-8">
       {showCmaHint ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {gt`CMA can read account data at most once every 5 minutes`}
+          {gt`CMA can read account data at most once a minute`}
         </p>
       ) : null}
       {groups.map((group) =>

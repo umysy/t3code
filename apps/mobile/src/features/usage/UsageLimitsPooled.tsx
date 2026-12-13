@@ -583,6 +583,26 @@ export function UsageLimitsSection({
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
+  const instanceDrivers = new Map(
+    [...selected.values()].flatMap((presentation) =>
+      (presentation.serverConfig?.providers ?? []).map(
+        (provider) => [provider.instanceId, provider.driver] as const,
+      ),
+    ),
+  );
+  const visibleQuotaSources = activeDriver
+    ? quotaSources.flatMap((source) => {
+        const quotaAccounts = source.quotaAccounts?.filter(
+          (account) =>
+            account.providerInstanceId !== undefined &&
+            instanceDrivers.get(account.providerInstanceId) === activeDriver,
+        );
+        return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
+      })
+    : quotaSources;
+  const visibleLinks = activeDriver
+    ? externalLinks.filter((link) => link.driver === activeDriver)
+    : externalLinks;
   const colors = useProviderColors();
   const gt = useGT();
   return (
@@ -631,32 +651,31 @@ export function UsageLimitsSection({
           })}
         </ProviderList>
       ) : null}
-      {!activeDriver &&
-        quotaSources.map((source) => (
-          <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
-            <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-            {source.quotaAccounts?.map((account) => (
-              <View key={account.id} className="gap-1">
-                <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
-                {account.windows.map((window) => {
-                  const remaining = remainingPercent(window);
-                  const reset = resetLabels(window, now, m);
-                  return (
-                    <View key={window.id} className="flex-row justify-between gap-3">
-                      <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                      <Text className="text-sm text-foreground-muted">
-                        {showUsed
-                          ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                          : gt`${{ remaining }}% left`}
-                        {reset ? ` · ${reset.compact}` : ""}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        ))}
+      {visibleQuotaSources.map((source) => (
+        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
+          <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
+          {source.quotaAccounts?.map((account) => (
+            <View key={account.id} className="gap-1">
+              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
+              {account.windows.map((window) => {
+                const remaining = remainingPercent(window);
+                const reset = resetLabels(window, now, m);
+                return (
+                  <View key={window.id} className="flex-row justify-between gap-3">
+                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
+                    <Text className="text-sm text-foreground-muted">
+                      {showUsed
+                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                        : gt`${{ remaining }}% left`}
+                      {reset ? ` · ${reset.compact}` : ""}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      ))}
       {pools
         .filter((pool) => !activeDriver || pool.driver === activeDriver)
         .map((pool) => {
@@ -739,28 +758,27 @@ export function UsageLimitsSection({
         onRetry={onRetry}
         refreshing={manualRefreshPending}
       />
-      {!activeDriver &&
-        externalLinks.map((link) => (
-          <View
-            key={`${link.driver}:${link.url}`}
-            className="gap-3 rounded-xl border border-border-subtle p-4"
+      {visibleLinks.map((link) => (
+        <View
+          key={`${link.driver}:${link.url}`}
+          className="gap-3 rounded-xl border border-border-subtle p-4"
+        >
+          <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
+          <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
+          {link.message ? (
+            <Text className="text-sm text-foreground-muted">{link.message}</Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="link"
+            className="min-h-11 justify-center"
+            onPress={() => void tryOpenExternalUrl(link.url)}
           >
-            <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
-            <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
-            {link.message ? (
-              <Text className="text-sm text-foreground-muted">{link.message}</Text>
-            ) : null}
-            <Pressable
-              accessibilityRole="link"
-              className="min-h-11 justify-center"
-              onPress={() => void tryOpenExternalUrl(link.url)}
-            >
-              <Text className="text-sm font-t3-medium text-primary">
-                <T>Manage usage</T>
-              </Text>
-            </Pressable>
-          </View>
-        ))}
+            <Text className="text-sm font-t3-medium text-primary">
+              <T>Manage usage</T>
+            </Text>
+          </Pressable>
+        </View>
+      ))}
       {notices.length > 0 || failedLabels.length > 0 ? (
         <View
           accessible

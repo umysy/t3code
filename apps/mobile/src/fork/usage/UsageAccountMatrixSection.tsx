@@ -814,7 +814,7 @@ export function UsageAccountMatrixSection({
         ) : null}
         {showCmaHint ? (
           <Text accessibilityRole="alert" className="px-1 text-sm text-foreground-muted">
-            {gt`CMA can read account data at most once every 5 minutes`}
+            {gt`CMA can read account data at most once a minute`}
           </Text>
         ) : null}
         {groups.map((group) => {

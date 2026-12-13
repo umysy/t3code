@@ -15314,11 +15314,11 @@
   "2f69830790bdf497": ["Sortuj konta: ", ["mode"]],
   "259a7be5d0298290": ["Najbardziej dostępne: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ade9ec6c4a772202": ["Najbardziej dostępne: ", ["account"], " (7d ", ["remaining"], "%)"],
-  "5b39fdba83f143af": "CMA może odczytywać dane konta najwyżej raz na 5 minut",
   "87c8ace6409f6161": "Brak dostępnego konta Codex. Sprawdź stan konta i logowanie.",
   "ceee3b7152cbf459": "Sesja Codex wygasła. Zaloguj się ponownie przed kolejną próbą.",
   "9d07ed44f7aa75ea": "Za dużo żądań. Poczekaj chwilę i spróbuj ponownie.",
   "69ca198d523ba0ce": "Połączenie przerwane. Przed ponowieniem sprawdź ostatnią odpowiedź.",
   "b801a211784b5ec2": "Wyświetlenie pierwszej wiadomości",
-  "3bcde1a965e2abdb": "Zsynchronizowano wątek"
+  "3bcde1a965e2abdb": "Zsynchronizowano wątek",
+  "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę"
 }

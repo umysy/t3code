@@ -23590,9 +23590,9 @@
   "a1c81bc9d15ce959": ["(7T ", ["remaining"], "%)"],
   "dcd56cb8b2a3dd75": "5h",
   "07ec97fc0be859ab": "Nächste Zurücksetzung",
-  "5b39fdba83f143af": "CMA kann Kontodaten höchstens alle 5 Minuten abrufen",
   "87c8ace6409f6161": "Kein Codex-Konto verfügbar. Prüfe Kontostatus und Anmeldung.",
   "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",
   "9d07ed44f7aa75ea": "Zu viele Anfragen. Warte kurz und versuche es erneut.",
-  "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort."
+  "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort.",
+  "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen"
 }

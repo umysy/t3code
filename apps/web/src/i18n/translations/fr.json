@@ -23630,9 +23630,9 @@
   "a1c81bc9d15ce959": ["(7j ", ["remaining"], "%)"],
   "dcd56cb8b2a3dd75": "5h",
   "07ec97fc0be859ab": "Prochaine réinit.",
-  "5b39fdba83f143af": "CMA peut lire les données du compte au maximum une fois toutes les 5 minutes",
   "87c8ace6409f6161": "Aucun compte Codex disponible. Vérifiez son état et la connexion.",
   "ceee3b7152cbf459": "La session Codex a expiré. Reconnectez-vous avant de réessayer.",
   "9d07ed44f7aa75ea": "Trop de requêtes. Patientez un peu avant de réessayer.",
-  "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer."
+  "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer.",
+  "6497e74d636bbfa6": "CMA peut lire les données du compte au maximum une fois par minute"
 }

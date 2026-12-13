@@ -14221,11 +14221,11 @@
   "2f69830790bdf497": ["Ordenar cuentas: ", ["mode"]],
   "259a7be5d0298290": ["Más disponible: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ade9ec6c4a772202": ["Más disponible: ", ["account"], " (7d ", ["remaining"], "%)"],
-  "5b39fdba83f143af": "CMA puede leer los datos de la cuenta como máximo una vez cada 5 minutos",
   "87c8ace6409f6161": "No hay cuentas de Codex disponibles. Revisa su estado y el inicio de sesión.",
   "ceee3b7152cbf459": "La sesión de Codex caducó. Vuelve a iniciar sesión antes de reintentar.",
   "9d07ed44f7aa75ea": "Demasiadas solicitudes. Espera un momento antes de reintentar.",
   "69ca198d523ba0ce": "Conexión interrumpida. Revisa la última respuesta antes de reintentar.",
   "b801a211784b5ec2": "Primer mensaje visible",
-  "3bcde1a965e2abdb": "Conversación sincronizada"
+  "3bcde1a965e2abdb": "Conversación sincronizada",
+  "6497e74d636bbfa6": "CMA puede leer los datos de la cuenta como máximo una vez por minuto"
 }
