@@ -14266,5 +14266,11 @@
   "2f69830790bdf497": ["Trier les comptes : ", ["mode"]],
   "259a7be5d0298290": ["Plus disponible : ", ["account"], " (5h ", ["remaining"], "%)"],
   "ade9ec6c4a772202": ["Plus disponible : ", ["account"], " (7j ", ["remaining"], "%)"],
-  "5b39fdba83f143af": "CMA peut lire les données du compte au maximum une fois toutes les 5 minutes"
+  "5b39fdba83f143af": "CMA peut lire les données du compte au maximum une fois toutes les 5 minutes",
+  "87c8ace6409f6161": "Aucun compte Codex disponible. Vérifiez son état et la connexion.",
+  "ceee3b7152cbf459": "La session Codex a expiré. Reconnectez-vous avant de réessayer.",
+  "9d07ed44f7aa75ea": "Trop de requêtes. Patientez un peu avant de réessayer.",
+  "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer.",
+  "b801a211784b5ec2": "Premier message visible",
+  "3bcde1a965e2abdb": "Discussion synchronisée"
 }

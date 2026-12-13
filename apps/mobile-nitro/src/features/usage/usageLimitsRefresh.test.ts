@@ -4,6 +4,11 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
+vi.mock("../../platform/deviceSignals.ts", () => ({
+  currentAppState: () => "active",
+  onAppStateChange: () => () => {},
+}));
+
 type RefreshResult = AsyncResult.AsyncResult<void, string>;
 
 const state = vi.hoisted(() => ({
@@ -93,7 +98,7 @@ it("does not let an older refresh clear a newer failure for the same environment
   expect(failures([a, b])).toEqual([a]);
 });
 
-it("skips an automatic refresh inside the throttle window without touching the outcome", async () => {
+it("retries failed limit refreshes", async () => {
   const a = EnvironmentId.make("mobile-limits-throttle");
   const { registry, failures } = setup(() => Promise.resolve(failure));
   failures([a]);
@@ -101,7 +106,7 @@ it("skips an automatic refresh inside the throttle window without touching the o
   expect(failures([a])).toEqual([a]);
   state.refresh = () => Promise.resolve(success);
   await refreshEnvironmentLimits(registry, a, { automatic: true });
-  expect(failures([a])).toEqual([a]);
+  expect(failures([a])).toEqual([]);
   await refreshEnvironmentLimits(registry, a);
   expect(failures([a])).toEqual([]);
 });

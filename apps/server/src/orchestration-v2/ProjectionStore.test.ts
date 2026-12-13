@@ -8868,6 +8868,36 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       yield* applyRun("failed");
       yield* assertSummary("Plan limit reached.", "usage_limit");
+      yield* store.apply({
+        id: EventId.make("event:pool-unavailable"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...limitItem,
+          failure: {
+            ...limitItem.failure,
+            class: "provider_error",
+            code: "codex_runtime_rotation_pool_exhausted",
+            resetAt: null,
+          },
+        },
+      });
+      yield* assertSummary("Plan limit reached.", "provider_error");
+      const poolRows = yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+        includePoolFailover: true,
+      });
+      assert.isTrue(poolRows.some((row) => row.id === threadId && row.poolUnavailable));
+      yield* store.apply({
+        id: EventId.make("event:quota-exhausted"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: limitItem,
+      });
       const queuedRunId = RunId.make("run:limit-shell:queued");
       yield* store.apply({
         id: EventId.make("event:limit-shell:queued"),

@@ -1,3 +1,4 @@
+import { recordThreadTiming } from "../../fork/threadOpenTiming";
 import * as Dialog from "../../components/ui/Dialog";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -500,6 +501,18 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
       ? null
       : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
   const selectedThreadDetailState = useSelectedThreadDetailState();
+  const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
+  const latestDetailRun = selectedThreadDetail?.runs.at(-1);
+  const completedRun = latestDetailRun?.completedAt ? latestDetailRun.id : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records synchronization separately from cached content visibility
+  useEffect(() => {
+    if (
+      routeThreadKey &&
+      selectedThreadKey === routeThreadKey &&
+      selectedThreadDetailState.status === "live"
+    )
+      recordThreadTiming(routeThreadKey, "synced", completedRun);
+  }, [routeThreadKey, selectedThreadKey, selectedThreadDetailState.status, completedRun]);
   const detailError = selectedThreadDetailState.error;
   const [errorBeforeConnected, setErrorBeforeConnected] = useState(() =>
     routeConnectionState === "connected" ? Option.none<string>() : detailError,

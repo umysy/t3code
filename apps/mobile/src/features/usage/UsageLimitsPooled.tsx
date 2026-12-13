@@ -22,7 +22,7 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { type ReactNode, use, useId, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView as ProviderList, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -571,6 +571,14 @@ export function UsageLimitsSection({
     accounts.filter((account) => !usesAccountMatrix(account.driver)),
     now,
   );
+  const groups = groupAccountsByProvider(matrixAccounts, now);
+  const [selectedDriver, selectDriver] = useState<LimitAccount["driver"] | null>(null);
+  const drivers = [
+    ...new Set([...groups.map((group) => group.driver), ...pools.map((pool) => pool.driver)]),
+  ].sort((a, b) =>
+    (providerClients.get(a)?.label ?? a).localeCompare(providerClients.get(b)?.label ?? b),
+  );
+  const activeDriver = selectedDriver && drivers.includes(selectedDriver) ? selectedDriver : null;
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -580,7 +588,7 @@ export function UsageLimitsSection({
   return (
     <View className="gap-4">
       {pools.length === 0 &&
-      groupAccountsByProvider(matrixAccounts, now).length === 0 &&
+      groups.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
@@ -591,121 +599,168 @@ export function UsageLimitsSection({
             : gt`No provider on the selected environments reports subscription limits.`}
         </Text>
       ) : null}
-      {quotaSources.map((source) => (
-        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
-          <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-          {source.quotaAccounts?.map((account) => (
-            <View key={account.id} className="gap-1">
-              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = resetLabels(window, now, m);
-                return (
-                  <View key={window.id} className="flex-row justify-between gap-3">
-                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                    <Text className="text-sm text-foreground-muted">
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset.compact}` : ""}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-      ))}
-      {pools.map((pool) => {
-        const windows = displayLimitWindows(pool);
-        const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
-        const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
-        const account = single && accountName(single, m);
-        const count = single?.limits.resetCredits?.availableCount ?? 0;
-        const credits =
-          count > 0
-            ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
-            : undefined;
-        const accountLabel = [provider, account === provider ? null : account, credits]
-          .filter(Boolean)
-          .join(", ");
-        const heading = (
-          <View className="min-w-0 grow shrink flex-row items-center gap-2">
-            <ProviderIcon provider={pool.driver} size={20} />
-            <View className="min-w-0 flex-1">
-              <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
-              {account && account !== provider ? (
-                <Text numberOfLines={1} className="text-sm text-foreground-muted">
-                  {account}
+      {drivers.length > 1 ? (
+        <ProviderList
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {[null, ...drivers].map((driver) => {
+            const active = driver === activeDriver;
+            const count = driver
+              ? (groups.find((group) => group.driver === driver)?.accounts.length ??
+                pools.find((pool) => pool.driver === driver)?.accounts.length)
+              : undefined;
+            return (
+              <Pressable
+                key={driver ?? "all"}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => selectDriver(driver)}
+                className={`min-h-11 flex-row items-center gap-2 rounded-full border px-3 active:opacity-70 ${active ? "border-accent bg-accent/10" : "border-border-subtle bg-grouped-card"}`}
+              >
+                {driver ? <ProviderIcon provider={driver} size={16} /> : null}
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {driver ? (providerClients.get(driver)?.label ?? driver) : gt`All providers`}
                 </Text>
-              ) : null}
-            </View>
-            {count > 0 ? (
-              <View className="flex-row items-center gap-1" accessible accessibilityLabel={credits}>
-                <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />
-                <Text className="text-sm font-t3-medium tabular-nums text-foreground">{count}</Text>
+                {count !== undefined ? (
+                  <Text className="text-xs tabular-nums text-foreground-muted">{count}</Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </ProviderList>
+      ) : null}
+      {!activeDriver &&
+        quotaSources.map((source) => (
+          <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
+            <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
+            {source.quotaAccounts?.map((account) => (
+              <View key={account.id} className="gap-1">
+                <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
+                {account.windows.map((window) => {
+                  const remaining = remainingPercent(window);
+                  const reset = resetLabels(window, now, m);
+                  return (
+                    <View key={window.id} className="flex-row justify-between gap-3">
+                      <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
+                      <Text className="text-sm text-foreground-muted">
+                        {showUsed
+                          ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                          : gt`${{ remaining }}% left`}
+                        {reset ? ` · ${reset.compact}` : ""}
+                      </Text>
+                    </View>
+                  );
+                })}
               </View>
-            ) : null}
-          </View>
-        );
-        const rows = windows.map((window) => ({
-          window,
-          details:
-            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined,
-        }));
-        const inlineHeading = rows.length === 1 && rows[0]?.details?.label === null;
-        return (
-          <View
-            key={pool.driver}
-            className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
-          >
-            {inlineHeading ? null : heading}
-            {rows.map(({ window, details }) => (
-              <PoolWindowRow
-                key={`${window.kind}:${window.id}`}
-                pool={window}
-                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                now={now}
-                environmentIds={
-                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                }
-                heading={inlineHeading ? heading : null}
-                accountLabel={accountLabel}
-                label={details?.label}
-                description={details?.description}
-                wide={wide}
-              />
             ))}
           </View>
-        );
-      })}
+        ))}
+      {pools
+        .filter((pool) => !activeDriver || pool.driver === activeDriver)
+        .map((pool) => {
+          const windows = displayLimitWindows(pool);
+          const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
+          const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+          const account = single && accountName(single, m);
+          const count = single?.limits.resetCredits?.availableCount ?? 0;
+          const credits =
+            count > 0
+              ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
+              : undefined;
+          const accountLabel = [provider, account === provider ? null : account, credits]
+            .filter(Boolean)
+            .join(", ");
+          const heading = (
+            <View className="min-w-0 grow shrink flex-row items-center gap-2">
+              <ProviderIcon provider={pool.driver} size={20} />
+              <View className="min-w-0 flex-1">
+                <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
+                {account && account !== provider ? (
+                  <Text numberOfLines={1} className="text-sm text-foreground-muted">
+                    {account}
+                  </Text>
+                ) : null}
+              </View>
+              {count > 0 ? (
+                <View
+                  className="flex-row items-center gap-1"
+                  accessible
+                  accessibilityLabel={credits}
+                >
+                  <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />
+                  <Text className="text-sm font-t3-medium tabular-nums text-foreground">
+                    {count}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          );
+          const rows = windows.map((window) => ({
+            window,
+            details:
+              pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined,
+          }));
+          const inlineHeading = rows.length === 1 && rows[0]?.details?.label === null;
+          return (
+            <View
+              key={pool.driver}
+              className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
+            >
+              {inlineHeading ? null : heading}
+              {rows.map(({ window, details }) => (
+                <PoolWindowRow
+                  key={`${window.kind}:${window.id}`}
+                  pool={window}
+                  color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                  now={now}
+                  environmentIds={
+                    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                  }
+                  heading={inlineHeading ? heading : null}
+                  accountLabel={accountLabel}
+                  label={details?.label}
+                  description={details?.description}
+                  wide={wide}
+                />
+              ))}
+            </View>
+          );
+        })}
       <UsageAccountMatrixSection
-        accounts={matrixAccounts}
+        groups={activeDriver ? groups.filter((group) => group.driver === activeDriver) : groups}
+        accounts={
+          activeDriver
+            ? matrixAccounts.filter((account) => account.driver === activeDriver)
+            : matrixAccounts
+        }
         now={now}
         onRetry={onRetry}
         refreshing={manualRefreshPending}
       />
-      {externalLinks.map((link) => (
-        <View
-          key={`${link.driver}:${link.url}`}
-          className="gap-3 rounded-xl border border-border-subtle p-4"
-        >
-          <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
-          <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
-          {link.message ? (
-            <Text className="text-sm text-foreground-muted">{link.message}</Text>
-          ) : null}
-          <Pressable
-            accessibilityRole="link"
-            className="min-h-11 justify-center"
-            onPress={() => void tryOpenExternalUrl(link.url)}
+      {!activeDriver &&
+        externalLinks.map((link) => (
+          <View
+            key={`${link.driver}:${link.url}`}
+            className="gap-3 rounded-xl border border-border-subtle p-4"
           >
-            <Text className="text-sm font-t3-medium text-primary">
-              <T>Manage usage</T>
-            </Text>
-          </Pressable>
-        </View>
-      ))}
+            <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
+            <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
+            {link.message ? (
+              <Text className="text-sm text-foreground-muted">{link.message}</Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="link"
+              className="min-h-11 justify-center"
+              onPress={() => void tryOpenExternalUrl(link.url)}
+            >
+              <Text className="text-sm font-t3-medium text-primary">
+                <T>Manage usage</T>
+              </Text>
+            </Pressable>
+          </View>
+        ))}
       {notices.length > 0 || failedLabels.length > 0 ? (
         <View
           accessible

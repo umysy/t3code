@@ -153,12 +153,17 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
             Layer.succeed(HostProcess.HomeDirectory, "/fixture/home"),
             Layer.succeed(HostProcess.Environment, {}),
             Layer.mock(ProviderRegistry)({
+              refreshUsageLimits: (id) =>
+                Effect.sync(() => {
+                  input.refreshes?.push(String(id));
+                }),
               getProviders: Effect.succeed(input.providers ?? []),
               streamChanges: Stream.empty,
             }),
             Layer.mock(UsageLimitSources)({
               current: Effect.succeed(input.sources ?? []),
               streamChanges: Stream.empty,
+              refreshFresh: Effect.sync(() => input.refreshes?.push("refresh")),
               refresh: Effect.sync(() => input.refreshes?.push("refresh")),
             }),
           ),
@@ -169,6 +174,125 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
 });
 
 it.layer(NodeServices.layer)("usage limit failover", (it) => {
+  it.effect("coalesces completed runs and only refreshes CMA for its own home", () => {
+    const refreshes: string[] = [];
+    return withPool(
+      {
+        providers: [provider(codex, primary, undefined), provider(claude, backup, undefined)],
+        refreshes,
+      },
+      Effect.gen(function* () {
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        yield* hook.refreshAfterRun(primary);
+        yield* hook.refreshAfterRun(primary);
+        yield* hook.refreshAfterRun(backup);
+        expect(refreshes).toEqual(["primary", "refresh", "backup"]);
+      }),
+    );
+  });
+  it.effect(
+    "does not switch, snooze or resume on stale CMA evidence even when a timer elapsed",
+    () =>
+      withPool(
+        {
+          providers: [provider(codex, primary, undefined)],
+          sources: cmaSources().map((source) => ({
+            ...source,
+            accounts: source.accounts.map((account) => ({
+              ...account,
+              usageLimits: { ...account.usageLimits, checkedAt: iso(-172800000) },
+            })),
+          })),
+        },
+        Effect.gen(function* () {
+          expect((yield* resolve({ ...candidate, usageLimitResetAt: null })).command).toBeNull();
+          expect(
+            (yield* resolve({
+              ...candidate,
+              usageLimitResetAt: iso(-500),
+              limitRecovery: {
+                runId: RunId.make("run:limited"),
+                autoResume: true,
+                resetAt: iso(-500),
+              },
+            })).command,
+          ).toBeNull();
+        }),
+      ),
+  );
+
+  it.effect(
+    "checks pool availability on bounded intervals and stops after a failed continuation",
+    () =>
+      withPool(
+        {
+          providers: [provider(codex, primary, undefined)],
+          sources: cmaSources().map((source) => ({
+            ...source,
+            accounts: source.accounts.map((account) => ({
+              ...account,
+              usageLimits: usage(20, 9000000),
+            })),
+          })),
+        },
+        Effect.gen(function* () {
+          const poolThread = {
+            ...candidate,
+            lastErrorClass: "provider_error" as const,
+            poolUnavailable: true,
+            usageLimitResetAt: null,
+          };
+          expect(yield* resolve(poolThread)).toEqual({ command: null, earliestWakeAt: 59000 });
+          const hook = yield* Failover.UsageLimitFailoverHook;
+          const check = (thread: ProjectionLimitRecoveryCandidate) =>
+            hook.resolveCommand(
+              thread,
+              { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
+              60000,
+              limitRecoveryCommand,
+            );
+          expect((yield* check(poolThread)).command?.type).toBe("message.dispatch");
+          expect(
+            (yield* check({ ...poolThread, continuationOfRunId: RunId.make("prior") })).command,
+          ).toBeNull();
+        }),
+      ),
+  );
+
+  it.effect("backs off on unknown availability without duplicate checks or a blind resume", () => {
+    const refreshes: string[] = [];
+    return withPool(
+      { providers: [provider(codex, primary, undefined)], sources: [], refreshes },
+      Effect.gen(function* () {
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        const check = (minutes: number) =>
+          hook.resolveCommand(
+            {
+              ...candidate,
+              lastErrorClass: "provider_error",
+              poolUnavailable: true,
+              usageLimitResetAt: null,
+            },
+            { autoResumeLimitedThreads: true, snoozeLimitedThreads: true },
+            minutes * 60000 - 1000,
+            limitRecoveryCommand,
+          );
+        for (const [minute, next] of [
+          [0, 1],
+          [1, 6],
+          [6, 21],
+          [21, 51],
+        ] as const) {
+          const expected = { command: null, earliestWakeAt: next * 60000 - 1000 };
+          expect(yield* check(minute)).toEqual(expected);
+          expect(yield* check(minute)).toEqual(expected);
+        }
+        expect(yield* check(51)).toEqual({ command: null });
+        expect(yield* check(90)).toEqual({ command: null });
+        expect(refreshes).toHaveLength(4);
+      }),
+    );
+  });
   it.effect("switches CMA and resumes immediately even without a provider reset timestamp", () => {
     const commands: string[] = [];
     return withPool(
@@ -184,7 +308,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           type: "message.dispatch",
           commandId: "limit-failover:thread:limited:run:limited",
           usageLimitContinuationOfRunId: "run:limited",
-          text: "Continue where you left off. (Switched account to backup@example.com after hitting usage limit.)",
+          text: "Continue where you left off. (Switched account after hitting usage limit.)",
           dispatchMode: { type: "start_immediately" },
         });
         expect(resolution.command).not.toHaveProperty("modelSelection");
@@ -199,7 +323,10 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           latestRunId: RunId.make("run:failed-continuation"),
           continuationOfRunId: RunId.make("run:limited"),
         });
-        expect(failedContinuation.command?.type).toBe("thread.metadata.update");
+        expect(failedContinuation.command).toMatchObject({
+          type: "thread.metadata.update",
+          limitRecovery: { resetAt: iso(30000) },
+        });
         expect(commands).toEqual(["switch 2", "unpin"]);
       }),
     );
@@ -275,7 +402,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       });
       expect(failedAgain.command).toMatchObject({
         type: "message.dispatch",
-        text: "Continue where you left off. (Switched account to backup@example.com after hitting usage limit.)",
+        text: "Continue where you left off. (Switched account after hitting usage limit.)",
       });
       expect(commands).toEqual(["switch 2", "unpin"]);
       expect(refreshes).toEqual(["refresh", "refresh"]);
@@ -366,7 +493,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         expect(resolution.command).toMatchObject({
           type: "message.dispatch",
           modelSelection: { instanceId: backup, model },
-          text: "Continue where you left off. (Switched account to backup after hitting usage limit.)",
+          text: "Continue where you left off. (Switched account after hitting usage limit.)",
         });
       }),
     ),

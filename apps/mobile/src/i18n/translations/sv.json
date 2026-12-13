@@ -14075,5 +14075,11 @@
   "2f69830790bdf497": ["Sortera konton: ", ["mode"]],
   "259a7be5d0298290": ["Mest ledigt: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ade9ec6c4a772202": ["Mest ledigt: ", ["account"], " (7d ", ["remaining"], "%)"],
-  "5b39fdba83f143af": "CMA kan läsa kontodata högst en gång var 5:e minut"
+  "5b39fdba83f143af": "CMA kan läsa kontodata högst en gång var 5:e minut",
+  "87c8ace6409f6161": "Inget Codex-konto är tillgängligt. Kontrollera kontostatus och inloggning.",
+  "ceee3b7152cbf459": "Codex-sessionen har gått ut. Logga in igen innan du försöker på nytt.",
+  "9d07ed44f7aa75ea": "För många förfrågningar. Vänta en stund och försök igen.",
+  "69ca198d523ba0ce": "Anslutningen bröts. Kontrollera det senaste svaret innan du försöker igen.",
+  "b801a211784b5ec2": "Första meddelandet visas",
+  "3bcde1a965e2abdb": "Tråden synkroniserad"
 }

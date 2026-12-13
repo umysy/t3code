@@ -202,6 +202,7 @@ interface ThreadResumeSnapshot {
 }
 
 interface ThreadResumeCache {
+  shellUpdatedAtMs?: number;
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
 }
@@ -1470,7 +1471,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // A subagent can settle on the server without an event a replay would carry, so a cached
   // live subagent opens with a snapshot rather than resuming from the saved cursor.
   const forceSnapshot = yield* Ref.make(
-    Option.exists(cachedThread, (thread) =>
+    Option.exists(initialState.data, (thread) =>
       thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
     ),
   );
@@ -1592,7 +1593,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           Effect.gen(function* () {
             const latest = yield* SubscriptionRef.get(state);
             const sequence = yield* SubscriptionRef.get(lastSequence);
-            const canResume = Option.isSome(latest.data) && !(yield* Ref.get(forceSnapshot));
+            const shellUpdatedAt = resumeCache?.shellUpdatedAtMs;
+            const behindShell =
+              shellUpdatedAt !== undefined &&
+              canLoadHistory &&
+              Option.exists(config, (value) => value.threadSnapshotPagination === true) &&
+              Option.exists(
+                latest.data,
+                (data) => DateTime.toEpochMillis(data.thread.updatedAt) < shellUpdatedAt,
+              );
+            const canResume =
+              Option.isSome(latest.data) && !behindShell && !(yield* Ref.get(forceSnapshot));
             yield* Ref.set(resuming, canResume);
             const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
             const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
@@ -1758,6 +1769,15 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   });
 
   return {
+    noteShellUpdate: (
+      registry: { readonly get: <A>(atom: Atom.Atom<A>) => A },
+      environmentId: EnvironmentIdType,
+      threadId: ThreadIdType,
+      updatedAtMs: number,
+    ) => {
+      const resume = registry.get(resumeFamily(threadKey({ environmentId, threadId })));
+      if (Number.isFinite(updatedAtMs)) resume.shellUpdatedAtMs = updatedAtMs;
+    },
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
   };

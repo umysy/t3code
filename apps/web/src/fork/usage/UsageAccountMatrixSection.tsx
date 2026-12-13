@@ -496,7 +496,7 @@ function AccountAuditCard({
       <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-2xs text-muted-foreground">
         {subscriptionParts.length > 0 ? <span>{subscriptionParts.join(" · ")}</span> : null}
         {source ? <span>{gt`Via ${{ source }}`}</span> : null}
-        {account.limits.checkedAt ? (
+        {account.limits.checkedAt && !account.limits.unavailable ? (
           <span>
             {gt`Updated ${{
               time: formatUpcomingTimestamp(
@@ -589,6 +589,13 @@ function MatrixRow({
   const plan = accountPlan(account);
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
+  const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
+  const stamp = account.limits.unavailable ? null : (
+    <span className="text-2xs text-muted-foreground">
+      {stale ? "⚠ " : ""}
+      {gt`Updated ${{ time: formatUpcomingTimestamp(account.limits.checkedAt, timestampFormat, now, undefined, m) }}`}
+    </span>
+  );
   const isMultiPool = summary.pools.length > 1 || summary.pools.some((pool) => pool.label !== null);
   const singlePool = summary.pools[0];
   const singleNextReset = singlePool ? formatPoolReset(singlePool, timestampFormat, now, m) : null;
@@ -628,6 +635,7 @@ function MatrixRow({
                 </span>
                 <span className="flex flex-wrap gap-1 empty:hidden">
                   <AccountPoolBadges rows={poolRows} current={account.current} />
+                  {stamp}
                 </span>
               </span>
               <ChevronDownIcon
@@ -679,6 +687,7 @@ function MatrixRow({
               </span>
               <span className="flex flex-wrap gap-1 empty:hidden">
                 <AccountPoolBadges rows={poolRows} current={account.current} />
+                {stamp}
               </span>
             </span>
             {errored ? (

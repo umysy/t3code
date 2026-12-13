@@ -445,7 +445,18 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     );
     // The last poll saw room; the account was spent after it.
     expect(yield* lookup).toBe(at(2));
-    current = [cached];
+    current = [
+      {
+        ...roomLeft,
+        accounts: roomLeft.accounts.map((account) => ({
+          ...account,
+          usageLimits: { ...account.usageLimits, checkedAt: at(-48) },
+        })),
+      },
+    ];
+    refresh = Effect.void;
+    expect(yield* lookup).toBeNull();
+    current = [roomLeft];
     refresh = Effect.never;
     const stalled = yield* Effect.forkChild(lookup);
     yield* TestClock.adjust("5 seconds");

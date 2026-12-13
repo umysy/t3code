@@ -740,6 +740,28 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect(
+    "requests a bounded snapshot when the completed shell is newer than the cached thread",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          cached: BASE_PROJECTION,
+          resumeCache: {
+            snapshot: undefined,
+            owner: undefined,
+            shellUpdatedAtMs: DateTime.toEpochMillis(BASE_PROJECTION.thread.updatedAt) + 1,
+          },
+          socketSnapshots: true,
+          completionMarker: true,
+        });
+        yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION, CACHED_SNAPSHOT_SEQUENCE + 1));
+        yield* Queue.offer(harness.inputs, synchronized());
+        yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
+        expect(yield* Ref.get(harness.loaderCalls)).toBe(0);
+      }),
+  );
+
   it.effect("opens a cached live subagent with a snapshot instead of resuming (#44183)", () =>
     Effect.gen(function* () {
       const at = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");

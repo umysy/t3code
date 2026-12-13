@@ -306,6 +306,29 @@ describe("pools", () => {
     expect(formatAccountOrigins(hubOnlyAccounts[0]!)).toBe("Desktop · CMA");
   });
 
+  it("counts a Google sign-in once across an email report and a fingerprint-only report", () => {
+    const google = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+      auth: { status: "authenticated" },
+      usageLimits: { checkedAt, credentialFingerprint: "google-a", windows: [window] },
+    });
+    const second = {
+      ...google,
+      instanceId: ProviderInstanceId.make("antigravity_second"),
+      usageLimits: { ...google.usageLimits!, credentialFingerprint: "google-b" },
+    };
+    const named = { ...google, auth: { ...google.auth, email: "one@example.com" } };
+    const accounts = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [google, second] } }],
+        [EnvironmentId.make("env-b"), { ...laptop, serverConfig: { providers: [named] } }],
+      ]),
+    );
+    expect(accounts).toHaveLength(2);
+    expect(accounts.find((row) => row.email === "one@example.com")?.origins).toHaveLength(2);
+  });
+
   it("merges OpenCode Go limits from machines with the same API key", () => {
     const go = provider({
       driver: ProviderDriverKind.make("opencode"),
@@ -1063,15 +1086,15 @@ describe("pooled account columns", () => {
       [
         {
           key: "antigravity:a@example.com",
-          driver: antigravity,
-          displayName: "Antigravity",
-          email: "a@example.com",
-          plan: undefined,
           enabled: true,
           current: undefined,
           subscription: undefined,
           sourceKind: undefined,
           sourceError: undefined,
+          driver: antigravity,
+          displayName: "Antigravity",
+          email: "a@example.com",
+          plan: undefined,
           accentColor: undefined,
           environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Laptop" }],
           sourceLabel: null,

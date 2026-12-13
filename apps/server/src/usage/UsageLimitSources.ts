@@ -68,6 +68,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    readonly refreshFresh: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -79,6 +80,7 @@ export class UsageLimitSourceExtension extends Context.Service<
   {
     readonly read: (
       previous: ReadonlyArray<UsageLimitSourceSnapshot>,
+      fresh?: boolean,
     ) => Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly consumeResetCredit?: (input: UsageLimitSourceConsumeResetCreditInput) => Effect.Effect<
       Option.Option<{
@@ -289,22 +291,29 @@ export const make = Effect.gen(function* () {
   const refreshLock = yield* Semaphore.make(1);
   // Resolved here, not per refresh: background refreshes run in the layer's context, not a caller's.
   const extension = yield* Effect.serviceOption(UsageLimitSourceExtension);
-  const refresh = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.orElseSucceed((): ServerSettings | null => null),
-    );
-    const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-      ([, config]) => config.enabled,
-    );
-    const snapshots = yield* Effect.forEach(
-      entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
-      { concurrency: "unbounded" },
-    );
-    const previous = yield* Ref.get(stateRef);
-    const extra = extension._tag === "Some" ? yield* extension.value.read(previous) : ([] as const);
-    yield* publish(keepLastGoodReadings(previous, [...snapshots, ...extra]));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  const refreshSources = Effect.fn("UsageLimitSources.refresh")(
+    function* (fresh: boolean) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.orElseSucceed((): ServerSettings | null => null),
+      );
+      const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
+        ([, config]) => config.enabled,
+      );
+      const snapshots = yield* Effect.forEach(
+        entries,
+        ([id, config]) => readSource(id as UsageLimitSourceId, config),
+        { concurrency: "unbounded" },
+      );
+      const previous = yield* Ref.get(stateRef);
+      const extra =
+        extension._tag === "Some" ? yield* extension.value.read(previous, fresh) : ([] as const);
+      yield* publish(keepLastGoodReadings(previous, [...snapshots, ...extra]));
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+
+  const refresh = refreshSources(false);
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -396,6 +405,7 @@ export const make = Effect.gen(function* () {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
+    refreshFresh: refreshSources(true),
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {
@@ -423,9 +433,19 @@ export function hubPoolResetAt(
 ): string | null {
   let earliest: number | null = null;
   const routes = hubRoutes(sources, driver, model);
+  if (sources.some((source) => source.error !== undefined && source.accounts.some(routes)))
+    return null;
   for (const account of sources.flatMap((source) => source.accounts).filter(routes)) {
     // An unread account may be the one still blocked, so its refill is unknown.
-    if (account.usageLimits.unavailable) return null;
+    const age = now - Date.parse(account.usageLimits.checkedAt);
+    if (
+      account.usageLimits.unavailable ||
+      account.enabled === false ||
+      !Number.isFinite(age) ||
+      age < -30_000 ||
+      age > 5 * 60_000
+    )
+      return null;
     const spent = account.usageLimits.windows.filter(
       (window) => window.usedPercent >= 100 && windowLimitsModel(window, model),
     );
@@ -461,7 +481,8 @@ export const layerResetFallback = Layer.effect(
         );
         if ((yield* atEndpoint).length === 0) return null;
         // The pool usually ran out after the last poll, so the cached accounts still show room.
-        yield* sources.refresh.pipe(Effect.timeout("5 seconds"), Effect.ignore);
+        if (!(yield* sources.refresh.pipe(Effect.timeout("5 seconds"), Effect.isSuccess)))
+          return null;
         return hubPoolResetAt(
           yield* atEndpoint,
           driver,

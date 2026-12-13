@@ -1,3 +1,4 @@
+import { currentAppState, onAppStateChange } from "../../platform/deviceSignals.ts";
 import { EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
@@ -35,11 +36,23 @@ export async function refreshEnvironmentLimits(
   registry.set(limitsRefreshFailedAtom(environmentId), result._tag === "Failure");
 }
 
-// Mounting starts an automatic refresh, which refreshUsageLimits throttles to
-// one every few minutes per environment.
+// Only poll while the limits tab is mounted and the app is active.
 const limitsAutoRefreshAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
-    void refreshEnvironmentLimits(get.registry, environmentId, { automatic: true });
+    const registry = get.registry;
+    const refresh = () => {
+      if (currentAppState() === "active")
+        void refreshEnvironmentLimits(registry, environmentId, { automatic: true });
+    };
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    const subscription = onAppStateChange((state) => {
+      if (state === "active") refresh();
+    });
+    get.addFinalizer(() => {
+      clearInterval(timer);
+      subscription();
+    });
   }).pipe(Atom.withLabel(`nitro:limits-auto-refresh:${environmentId}`)),
 );
 

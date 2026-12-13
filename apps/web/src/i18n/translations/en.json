@@ -23219,5 +23219,9 @@
   "a1c81bc9d15ce959": ["(7d ", ["remaining"], "%)"],
   "dcd56cb8b2a3dd75": "5h",
   "07ec97fc0be859ab": "Next reset",
-  "5b39fdba83f143af": "CMA can read account data at most once every 5 minutes"
+  "5b39fdba83f143af": "CMA can read account data at most once every 5 minutes",
+  "87c8ace6409f6161": "No Codex account is available. Check account status and sign-in.",
+  "ceee3b7152cbf459": "Codex sign-in expired. Sign in again before retrying.",
+  "9d07ed44f7aa75ea": "Too many requests. Wait briefly before retrying.",
+  "69ca198d523ba0ce": "Connection interrupted. Check the last response before retrying."
 }

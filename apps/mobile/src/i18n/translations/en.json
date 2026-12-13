@@ -13994,5 +13994,11 @@
   "2f69830790bdf497": ["Sort accounts: ", ["mode"]],
   "259a7be5d0298290": ["Most available: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ade9ec6c4a772202": ["Most available: ", ["account"], " (7d ", ["remaining"], "%)"],
-  "5b39fdba83f143af": "CMA can read account data at most once every 5 minutes"
+  "5b39fdba83f143af": "CMA can read account data at most once every 5 minutes",
+  "87c8ace6409f6161": "No Codex account is available. Check account status and sign-in.",
+  "ceee3b7152cbf459": "Codex sign-in expired. Sign in again before retrying.",
+  "9d07ed44f7aa75ea": "Too many requests. Wait briefly before retrying.",
+  "69ca198d523ba0ce": "Connection interrupted. Check the last response before retrying.",
+  "b801a211784b5ec2": "First message visible",
+  "3bcde1a965e2abdb": "Thread synchronized"
 }

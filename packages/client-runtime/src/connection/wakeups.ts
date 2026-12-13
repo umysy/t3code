@@ -42,10 +42,22 @@ export function reachesConnectionSupervisor(reason: ConnectionWakeup): boolean {
   return reason !== "application-focused";
 }
 
+export type RecoveryObserver = (
+  event:
+    | "application-active-probe"
+    | "application-active-long"
+    | "network-changed"
+    | "online"
+    | "answered"
+    | "connected"
+    | "cancelled",
+) => void;
+
 export class ConnectionWakeups extends Context.Service<
   ConnectionWakeups,
   {
     readonly changes: Stream.Stream<ConnectionWakeup>;
+    readonly observeRecovery?: () => RecoveryObserver;
   }
 >()("@t3tools/client-runtime/connection/wakeups/ConnectionWakeups") {}
 

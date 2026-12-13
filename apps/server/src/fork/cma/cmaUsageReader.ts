@@ -55,7 +55,7 @@ export interface CmaUsageAccount {
   readonly subscription?: CmaUsageSubscription;
   readonly resetCredits?: CmaResetCredits;
   readonly quota: {
-    readonly checkedAt: string;
+    readonly checkedAt?: string;
     readonly windows: ReadonlyArray<CmaUsageWindow>;
   };
 }
@@ -443,7 +443,7 @@ const firstErrorLine = (raw: string): string | undefined =>
 const normalizeAccounts = (
   status: ReadonlyArray<JsonRecord>,
   subscriptions: ReadonlyArray<JsonRecord>,
-  observedAt: string,
+  _observedAt: string,
   limits: ReadonlyArray<JsonRecord> = [],
   resets: ReadonlyArray<ParsedCmaResetAccount> = [],
 ): ReadonlyArray<CmaUsageAccount> => {
@@ -478,15 +478,9 @@ const normalizeAccounts = (
       parsedLimits !== undefined &&
       parsedLimits.windows.length > 0 &&
       (statusUpdatedAt === undefined ||
-        parsedLimits.updatedAt === undefined ||
-        parsedLimits.updatedAt >= statusUpdatedAt);
+        (parsedLimits.updatedAt !== undefined && parsedLimits.updatedAt >= statusUpdatedAt));
     const windows = useLimitsQuota ? parsedLimits.windows : statusWindows;
-    const checkedAt =
-      isoFromMillis(useLimitsQuota ? parsedLimits.updatedAt : undefined) ??
-      isoFromMillis(statusUpdatedAt) ??
-      isoFromMillis(parsedLimits?.updatedAt) ??
-      isoFromMillis(optionalNumber(record, "observedAt")) ??
-      observedAt;
+    const checkedAt = isoFromMillis(useLimitsQuota ? parsedLimits.updatedAt : statusUpdatedAt);
     const plan =
       subscriptionData?.planDisplayName ??
       subscriptionData?.planType ??
@@ -522,7 +516,18 @@ const normalizeAccounts = (
           }
         : undefined;
     const current = optionalBoolean(record, "current");
+    const markers = Array.isArray(record.markers)
+      ? record.markers.filter((marker): marker is string => typeof marker === "string")
+      : [];
+    const blocked = markers.some(
+      (marker) => marker.startsWith("token-invalid") || marker.startsWith("cooldown:auth-failure"),
+    )
+      ? "Codex sign-in required."
+      : markers.some((marker) => marker === "rate-limited" || marker.startsWith("cooldown:"))
+        ? "Codex account temporarily unavailable."
+        : undefined;
     const error =
+      blocked ??
       optionalString(limitsRecord ?? {}, "error") ??
       optionalString(subscription ?? {}, "error") ??
       optionalString(record, "error");
@@ -537,7 +542,7 @@ const normalizeAccounts = (
       ...(subscriptionData ? { subscription: subscriptionData } : {}),
       ...(resetCredits ? { resetCredits } : {}),
       quota: {
-        checkedAt,
+        ...(checkedAt ? { checkedAt } : {}),
         windows,
       },
     };

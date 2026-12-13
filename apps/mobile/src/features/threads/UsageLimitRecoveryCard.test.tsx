@@ -55,6 +55,32 @@ function failedThread(
 }
 
 describe("UsageLimitRecoveryCard", () => {
+  it.each([
+    ["codex_runtime_rotation_pool_exhausted", "provider_error"],
+    ["codex_auth_required", "permission_error"],
+    ["rateLimitExceeded", "provider_error"],
+    ["responseStreamDisconnected", "transport_error"],
+  ] as const)("does not offer scheduled retries for %s even with a stale reset", (code, kind) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const show = vi.fn();
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={failedThread("2099-01-01T18:54:00.000Z", code, kind)}
+          environmentId={"env-1" as EnvironmentId}
+          onShowLimits={show}
+        />,
+      ),
+    );
+    const buttons = container.querySelectorAll("button");
+    expect(buttons.length).toBe(kind === "transport_error" ? 0 : 1);
+    if (kind !== "transport_error") {
+      act(() => buttons[0]!.click());
+      expect(show).toHaveBeenCalledOnce();
+    }
+  });
   // Older servers report ChatGPT sharing limits as provider errors and may store a reset.
   it.each([
     [CHATGPT_USAGE_LIMIT_CODE, "usage_limit", null, ["Manage usage"]],

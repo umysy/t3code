@@ -252,16 +252,31 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
 });
 
 // Include every enabled login, even unreadable workspaces.
-function accountKeyResolver(reports: Iterable<AccountReport>) {
+function accountKeyResolver(reports: readonly AccountReport[]) {
+  const googleEmails = new Map<string, string | null>();
+  for (const report of reports) {
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const email = report.email?.trim().toLowerCase();
+    if (report.driver !== "antigravity" || !fingerprint || !email) continue;
+    const previous = googleEmails.get(fingerprint);
+    googleEmails.set(fingerprint, previous === undefined || previous === email ? email : null);
+  }
+  const identity = (report: AccountReport) => {
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const email =
+      report.email?.trim() ||
+      (report.driver === "antigravity" && fingerprint ? googleEmails.get(fingerprint) : undefined);
+    return accountKey(report.driver, email ?? undefined, report.usageLimits);
+  };
   const workspaces = new Map<string, Set<string>>();
   for (const report of reports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = identity(report);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   return (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = identity(report);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
@@ -521,6 +536,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     accounts.set(key, {
       ...previous,
       ...mergeCmaAccountMetadata(previous, next, winner),
+      email: previous.email ?? next.email,
       displayName:
         hubEmail &&
         displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()

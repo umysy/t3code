@@ -1,3 +1,4 @@
+import { previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -2106,6 +2107,14 @@ function RunFoldButton({
   );
 }
 
+function ReplyCommitMark(props: { threadKey: string; runId: string }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the terminal reply row commit in preview diagnostics
+  useLayoutEffect(() => {
+    previewTimings?.record(props.threadKey, "replyCommit", props.runId);
+  }, [props.threadKey, props.runId]);
+  return null;
+}
+
 function renderFeedEntry(
   info: { item: ThreadFeedRow; index: number },
   props: Pick<
@@ -2849,6 +2858,12 @@ function renderFeedEntry(
         )}
         {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
       >
+        {previewTimings && showAssistantMeta && message.runId ? (
+          <ReplyCommitMark
+            threadKey={scopedThreadKey(props.environmentId, props.threadId)}
+            runId={message.runId}
+          />
+        ) : null}
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
@@ -4151,6 +4166,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
+  const showingContent = !settling && props.feed.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the first visible timeline commit in preview diagnostics
+  useLayoutEffect(() => {
+    if (showingContent) recordThreadTiming(feedThreadKey, "visible");
+  }, [feedThreadKey, showingContent]);
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
@@ -4158,7 +4178,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (
       settling &&
       ready &&
-      (state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
+      (state.distanceFromEnd <= 24 || !state.isFollowingEnd || props.jumpToMessageId)
     ) {
       setLandedListKey(feedThreadKey);
     }
@@ -5122,7 +5142,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               if (resumeScroll) setLandedListKey(feedThreadKey);
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
-              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
+              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 120);
             }}
             onLayout={handleMetricsChange}
             onMetricsChange={({ headerSize }) => {

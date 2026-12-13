@@ -44,6 +44,25 @@ const readerWith = (
   );
 
 describe("CMA usage reader", () => {
+  it("keeps sign-in and cooldown markers even if cached percentages show room", () => {
+    const accounts = CmaUsageReader.normalizeCmaUsage(
+      {
+        accounts: [
+          "token-invalid — re-login needed",
+          "cooldown:auth-failure",
+          "rate-limited",
+          "current",
+        ].map((marker, index) => ({
+          id: String(index),
+          markers: [marker],
+          quota: { updatedAt: 1700000000000, primary: { usedPercent: 5, windowMinutes: 300 } },
+        })),
+      },
+      { accounts: [] },
+      "2023-11-14T22:13:20.000Z",
+    );
+    expect(accounts.map((account) => Boolean(account.error))).toEqual([true, true, true, false]);
+  });
   it("normalizes every account and both quota windows", () => {
     const status = {
       accounts: [
@@ -249,6 +268,7 @@ describe("CMA usage reader", () => {
     );
 
     expect(accounts[0]?.quota.windows[0]?.label).toBe("5-hour");
+    expect(accounts[0]?.quota.checkedAt).not.toBe("2026-11-21T00:00:00.000Z");
   });
 
   it("accepts CMA status rows with an empty quota window and derives identity from labels", () => {

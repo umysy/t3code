@@ -959,7 +959,7 @@ it.effect.each([
     mode: "unknown",
     version: "1.14.19",
     installation: { installedVersion: null },
-    status: "unchanged",
+    status: "failed",
   },
   { mode: "legacy", version: "1.14.20", installation: {}, status: "succeeded" },
 ] as const)(

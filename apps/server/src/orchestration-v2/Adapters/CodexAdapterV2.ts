@@ -1457,11 +1457,6 @@ function codexErrorInfoCode(value: unknown): string | null {
 
 type CodexErrorInfo = CodexSchema.ServerNotification__CodexErrorInfo;
 
-/**
- * Retry exhaustion only says why it failed through the last attempt's HTTP
- * status. Exhaustion on 429 is a usage or rate limit, so it keeps the Limited
- * state and resume controls; other statuses stay provider or transport errors.
- */
 function codexExhaustionHttpStatus(errorInfo: CodexErrorInfo | null | undefined): number | null {
   return typeof errorInfo === "object" &&
     errorInfo !== null &&
@@ -1481,22 +1476,38 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
     : null;
 }
 
-function codexUsageLimitError(
-  code: string | null,
-  errorInfo: CodexErrorInfo | null | undefined,
-): boolean {
-  return (
-    code === "usageLimitExceeded" ||
-    code === "rateLimitExceeded" ||
-    codexExhaustionHttpStatus(errorInfo) === 429
-  );
+function classifyCodexResponse(
+  failure: OrchestrationV2ProviderFailure,
+  info: CodexErrorInfo | null | undefined,
+): OrchestrationV2ProviderFailure {
+  if (classifyCodexManagedError(failure.code)?.usageLimit) return failure;
+  if (
+    /\bcodex_runtime_rotation_pool_exhausted\b|All managed Codex accounts are temporarily unavailable for this runtime request/i.test(
+      failure.message,
+    )
+  ) {
+    return {
+      ...failure,
+      class: "provider_error",
+      code: "codex_runtime_rotation_pool_exhausted",
+      message:
+        "All managed Codex accounts are temporarily unavailable. Check account status and sign-in before retrying.",
+      resetAt: null,
+    };
+  }
+  const status = codexErrorHttpStatus(info);
+  if (status === 401 || failure.code === "unauthorized")
+    return { ...failure, class: "permission_error", code: "codex_auth_required", resetAt: null };
+  if (failure.class !== "usage_limit" && (status === 429 || failure.code === "rateLimitExceeded"))
+    return { ...failure, class: "provider_error", code: "rateLimitExceeded", resetAt: null };
+  return failure;
 }
 
 function codexTerminalFailureClass(
   errorInfo: CodexErrorInfo | null | undefined,
   code: string | null,
 ) {
-  if (codexUsageLimitError(code, errorInfo)) return "usage_limit";
+  if (code === "usageLimitExceeded") return "usage_limit";
   if (typeof errorInfo === "object" && errorInfo !== null) {
     const transport =
       "responseStreamDisconnected" in errorInfo
@@ -2627,7 +2638,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           model: input.modelSelection.model,
           now,
         });
-        const rateLimitSnapshot = yield* Ref.make<CodexRateLimitSnapshot | undefined>(undefined);
+        const rateLimitSnapshot = yield* Ref.make<
+          { snapshot: CodexRateLimitSnapshot; observed: number } | undefined
+        >(undefined);
+        const recentLimits = Effect.gen(function* () {
+          const cached = yield* Ref.get(rateLimitSnapshot);
+          const age = DateTime.toEpochMillis(yield* DateTime.now) - (cached?.observed ?? -Infinity);
+          return age >= 0 && age <= 300000 ? cached?.snapshot : undefined;
+        });
         const limitedTurnItems = yield* Ref.make(
           new Map<ProviderThreadId, Extract<OrchestrationV2TurnItem, { type: "error" }>>(),
         );
@@ -5888,10 +5906,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
         yield* client.handleServerNotification("account/rateLimits/updated", (payload) =>
           Effect.gen(function* () {
-            const previous = yield* Ref.getAndUpdate(rateLimitSnapshot, (previous) =>
-              mergeCodexRateLimits(previous, payload.rateLimits),
-            );
-            const snapshot = yield* Ref.get(rateLimitSnapshot);
+            const previous = yield* recentLimits;
+            const observed = DateTime.toEpochMillis(yield* DateTime.now);
+            const snapshot = mergeCodexRateLimits(undefined, payload.rateLimits);
+            if (snapshot) yield* Ref.set(rateLimitSnapshot, { snapshot, observed });
             for (const item of (yield* Ref.get(limitedTurnItems)).values()) {
               const resetAt = failureResetAt(item.failure, snapshot);
               if (resetAt === null || item.failure.resetAt != null) continue;
@@ -5925,8 +5943,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             .pipe(Effect.timeout("10 seconds"));
           const read = response.rateLimitsByLimitId?.codex ?? response.rateLimits;
           // A notification that landed during the read is newer than it.
+          const observed = DateTime.toEpochMillis(yield* DateTime.now);
+          const snapshot = mergeCodexRateLimits(undefined, read);
           yield* Ref.update(rateLimitSnapshot, (current) =>
-            current === sent ? mergeCodexRateLimits(current, read) : current,
+            current === sent && snapshot ? { snapshot, observed } : current,
           );
         }).pipe(
           // The terminal waits on this read, so no failure may skip it; interruption ends both.
@@ -6271,11 +6291,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     ? payload.error.message
                     : additionalDetails,
                 code,
-                class: codexUsageLimitError(code, payload.error.codexErrorInfo)
-                  ? "usage_limit"
-                  : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
-                    ? "transport_error"
-                    : "provider_error",
+                class:
+                  code === "usageLimitExceeded"
+                    ? "usage_limit"
+                    : code?.startsWith("http") === true ||
+                        code?.startsWith("responseStream") === true
+                      ? "transport_error"
+                      : "provider_error",
                 retryable: true,
               }),
               payload.error,
@@ -7512,7 +7534,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 (input.failureMessage === undefined ||
                   input.failureMessage === previousFailure.nativeMessage) &&
                 (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
-                (!completionHasClass || previousFailure.failure.class === failureClass)
+                (!completionHasClass ||
+                  (previousFailure.failure.class === failureClass &&
+                    codexErrorHttpStatus(previousFailure.errorInfo) ===
+                      codexErrorHttpStatus(input.failureErrorInfo)))
                   ? previousFailure.failure
                   : withCodexManagedFailure(
                       makeProviderFailure({
@@ -7544,6 +7569,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
+              const evidence =
+                codexErrorHttpStatus(input.failureErrorInfo) !== null
+                  ? input.failureErrorInfo
+                  : failure === previousFailure?.failure
+                    ? previousFailure.errorInfo
+                    : input.failureErrorInfo;
+              failure = classifyCodexResponse(failure, evidence);
               const failureItemId = codexFailureItemId(input.context);
               return {
                 type: "turn.terminal",
@@ -7561,7 +7593,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   failure.class === "usage_limit"
                     ? {
                         ...failure,
-                        resetAt: failureResetAt(failure, yield* Ref.get(rateLimitSnapshot), {
+                        resetAt: failureResetAt(failure, yield* recentLimits, {
                           failedAt: input.completedAt,
                           zone: codexZone,
                         }),
@@ -7604,8 +7636,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   failure: {
                     ...event.failure,
                     resetAt:
-                      event.failure.resetAt ??
-                      failureResetAt(event.failure, yield* Ref.get(rateLimitSnapshot)),
+                      event.failure.resetAt ?? failureResetAt(event.failure, yield* recentLimits),
                   },
                 }
               : event;
@@ -7639,7 +7670,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             event.failure.resetAt == null &&
             // The account read only reports the ordinary allowance, never a sharing cap's reset.
             !classifyCodexManagedError(event.failure.code)?.usageLimit &&
-            codexUsageLimitResetAt(yield* Ref.get(rateLimitSnapshot)) === null;
+            codexUsageLimitResetAt(yield* recentLimits) === null;
           if (!awaitsReset) yield* publishRootTerminal(context, event);
           const continued = continuedRuns.get(context.providerTurnId) ?? [context];
           if (event.status !== "completed") {
@@ -8324,12 +8355,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 failure: {
                   nativeMessage: state.nativeMessage,
                   nativeCode: state.nativeCode,
+                  errorInfo: state.errorInfo ?? null,
                   failure: {
                     ...state.failure,
                     retryable: false,
-                    ...(codexErrorHttpStatus(state.errorInfo) === 429
-                      ? { class: "usage_limit" }
-                      : {}),
                   },
                 },
               },

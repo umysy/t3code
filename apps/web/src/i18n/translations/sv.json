@@ -23360,5 +23360,9 @@
   "a1c81bc9d15ce959": ["(7d ", ["remaining"], "%)"],
   "dcd56cb8b2a3dd75": "5h",
   "07ec97fc0be859ab": "Nästa återställning",
-  "5b39fdba83f143af": "CMA kan läsa kontodata högst en gång var 5:e minut"
+  "5b39fdba83f143af": "CMA kan läsa kontodata högst en gång var 5:e minut",
+  "87c8ace6409f6161": "Inget Codex-konto är tillgängligt. Kontrollera kontostatus och inloggning.",
+  "ceee3b7152cbf459": "Codex-sessionen har gått ut. Logga in igen innan du försöker på nytt.",
+  "9d07ed44f7aa75ea": "För många förfrågningar. Vänta en stund och försök igen.",
+  "69ca198d523ba0ce": "Anslutningen bröts. Kontrollera det senaste svaret innan du försöker igen."
 }

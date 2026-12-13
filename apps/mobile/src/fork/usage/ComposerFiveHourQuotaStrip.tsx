@@ -79,7 +79,7 @@ export function ComposerFiveHourQuotaStrip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`5-hour quota: ${{ remaining: quota.remainingPercent }}% left. Open usage limits`}
+      accessibilityLabel={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
       onPress={() => {
         Keyboard.dismiss();
         openSettings(navigation, "SettingsUsage");

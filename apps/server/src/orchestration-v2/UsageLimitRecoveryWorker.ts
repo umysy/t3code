@@ -41,6 +41,15 @@ const makeSweep = Effect.gen(function* () {
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
   if (failoverHook) {
+    yield* forkParked(
+      Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+        event.type === "run.updated" && event.payload.status === "completed"
+          ? failoverHook
+              .refreshAfterRun(event.payload.providerInstanceId)
+              .pipe(Effect.ignoreCause({ log: true }))
+          : Effect.void,
+      ),
+    );
     yield* forkParked(Stream.runForEach(failoverHook.streamInvalidations, () => due.invalidate));
   }
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
