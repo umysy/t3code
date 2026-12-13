@@ -45,6 +45,24 @@ const readerWith = (
   );
 
 describe("CMA usage reader", () => {
+  it("maps the optional T3 CMA directory to the child process without overriding an explicit CMA directory", () => {
+    expect(
+      CmaUsageReader.cmaProcessEnvironment({
+        T3CODE_CMA_DIR: "C:/t3/server-cma",
+        PATH: "test",
+      }),
+    ).toMatchObject({
+      T3CODE_CMA_DIR: "C:/t3/server-cma",
+      CODEX_MULTI_AUTH_DIR: "C:/t3/server-cma",
+    });
+    expect(
+      CmaUsageReader.cmaProcessEnvironment({
+        T3CODE_CMA_DIR: "C:/t3/server-cma",
+        CODEX_MULTI_AUTH_DIR: "C:/explicit",
+      }),
+    ).toMatchObject({ CODEX_MULTI_AUTH_DIR: "C:/explicit" });
+  });
+
   it("keeps sign-in and cooldown markers even if cached percentages show room", () => {
     const accounts = CmaUsageReader.normalizeCmaUsage(
       {

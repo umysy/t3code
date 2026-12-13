@@ -639,8 +639,18 @@ export const cliInvocation = Effect.gen(function* () {
     : { command: "codex-multi-auth", prefix: [] as ReadonlyArray<string> };
 });
 
+// Keep the account pool and refresh state local to one T3 host when an
+// installation opts into a dedicated CMA directory. The override is inherited
+// by the child process and never contains credentials itself.
+export const cmaProcessEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const directory = environment.T3CODE_CMA_DIR?.trim();
+  if (!directory || environment.CODEX_MULTI_AUTH_DIR?.trim()) return environment;
+  return { ...environment, CODEX_MULTI_AUTH_DIR: directory };
+};
+
 const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const environment = yield* HostProcess.Environment;
   const cmaInvocation = yield* cliInvocation;
   const runJson = Effect.fn("CmaUsageReader.runJson")(function* (
     command: CmaCommand,
@@ -651,6 +661,7 @@ const make = Effect.gen(function* () {
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, command, "--json", ...extraArgs],
+        env: cmaProcessEnvironment(environment),
         timeout,
       })
       .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
@@ -671,6 +682,7 @@ const make = Effect.gen(function* () {
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, command, ...args],
+        env: cmaProcessEnvironment(environment),
         timeout,
       })
       .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
@@ -858,6 +870,7 @@ const make = Effect.gen(function* () {
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, "resets", "redeem", accountRef],
+        env: cmaProcessEnvironment(environment),
         timeout: "30 seconds",
       })
       .pipe(

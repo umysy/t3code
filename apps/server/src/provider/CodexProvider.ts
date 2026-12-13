@@ -633,9 +633,15 @@ const codexProcessEnvironment = Effect.fn("codexProcessEnvironment")(function* (
   const resolvedHomePath = input.homePath
     ? expandHomePath(input.homePath, yield* HostProcess.HomeDirectory)
     : undefined;
+  const ambient = yield* HostProcess.Environment;
+  const configured = input.environment ?? {};
+  const cmaDirectory = ambient.T3CODE_CMA_DIR?.trim();
   return {
     ...codexAppServerEnvironment(input.environment),
     ...(resolvedHomePath ? { CODEX_HOME: resolvedHomePath } : {}),
+    ...(cmaDirectory && !configured.CODEX_MULTI_AUTH_DIR?.trim()
+      ? { CODEX_MULTI_AUTH_DIR: cmaDirectory }
+      : {}),
   };
 });
 

@@ -6,7 +6,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
-import { CmaUsageReader, cliInvocation } from "../cma/cmaUsageReader.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { cmaProcessEnvironment, CmaUsageReader, cliInvocation } from "../cma/cmaUsageReader.ts";
 
 const Operation = Schema.Literals(["rotation", "switch", "unpin"]);
 type Operation = typeof Operation.Type;
@@ -43,6 +44,7 @@ export class CmaPoolAdapter extends Context.Service<
 
 const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const environment = yield* HostProcess.Environment;
   const reader = yield* Effect.serviceOption(CmaUsageReader);
   const invocation = yield* cliInvocation;
 
@@ -54,6 +56,7 @@ const make = Effect.gen(function* () {
       .run({
         command: invocation.command,
         args: [...invocation.prefix, operation, ...args],
+        env: cmaProcessEnvironment(environment),
         timeout: "15 seconds",
       })
       .pipe(
