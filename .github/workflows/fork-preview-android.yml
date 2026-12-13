@@ -12,8 +12,13 @@ on:
       - "pnpm-workspace.yaml"
       - ".pnpmfile.cjs"
   workflow_dispatch:
+    inputs:
+      emulator:
+        description: Build an x86_64 emulator APK as an artifact only (no release)
+        type: boolean
+        default: false
 concurrency:
-  group: fork-preview-android
+  group: fork-preview-android${{ inputs.emulator && '-emulator' || '' }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
     timeout-minutes: 60
     env:
       APP_VARIANT: preview
+      PREVIEW_ABI: ${{ inputs.emulator && 'x86_64' || 'arm64-v8a' }}
       T3CODE_MOBILE_VERSION: 0.1.15-fork.${{ github.run_number }}
       T3CODE_MOBILE_UPDATES_ENABLED: "0"
       EXPO_NO_GIT_STATUS: "1"
@@ -61,15 +67,17 @@ jobs:
           export FORK_ANDROID_KEY_ALIAS
           unset SIGNING
           export FORK_ANDROID_KEYSTORE_PASSWORD="$password" FORK_ANDROID_KEY_PASSWORD="$password"
-          ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
+          ./gradlew assembleRelease --build-cache -PreactNativeArchitectures="$PREVIEW_ABI"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/t3-fork-preview.apk"
+          unzip -t "$GITHUB_WORKSPACE/t3-fork-preview.apk" "lib/$PREVIEW_ABI/libreactnative.so"
           signer="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$signer" verify --print-certs "$GITHUB_WORKSPACE/t3-fork-preview.apk" | grep 'CN=T3 Fork Preview'
       - uses: actions/upload-artifact@v4
         with:
-          name: preview
+          name: ${{ inputs.emulator && 'preview-emulator-x86_64' || 'preview' }}
           path: t3-fork-preview.apk
   publish:
+    if: ${{ !inputs.emulator }}
     runs-on: ubuntu-latest
     needs: build
     permissions:

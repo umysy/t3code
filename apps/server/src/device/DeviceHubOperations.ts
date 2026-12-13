@@ -479,7 +479,21 @@ export const makeDeviceHubOperations = (options: {
       "/api/devices/boot",
       { platform: device.platform, id: device.id, name: device.name },
       "boot",
-    ).pipe(Effect.flatMap((request) => hubJson(request, HubActionResult, "boot", BOOT_TIMEOUT)));
+    ).pipe(
+      Effect.flatMap((request) => hubJson(request, HubActionResult, "boot", BOOT_TIMEOUT)),
+      Effect.mapError((error) =>
+        device.platform === "android" && Cause.isTimeoutError(error.cause)
+          ? new DeviceBootError({
+              hostId,
+              deviceId: device.id,
+              reason: "timeout",
+              diagnostics:
+                "The Android emulator did not respond within 3 minutes. Check whether it is still starting before retrying. Run emulator -accel-check on the device host to check hardware acceleration.",
+              cause: error,
+            })
+          : error,
+      ),
+    );
     if (!result.ok) {
       // Keep the hub's launch command and nested failure available to agents for recovery.
       const diagnostics = [

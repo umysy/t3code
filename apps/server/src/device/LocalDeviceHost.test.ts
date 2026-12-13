@@ -12,6 +12,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
+import { deviceHubNodeArgs } from "./deviceHubNodeArgs.ts";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -388,7 +390,7 @@ it.effect.each([
             );
           },
         }),
-        Effect.provide(NodeServices.layer),
+        Effect.provide(Layer.merge(NodeServices.layer, NodePath.layerPosix)),
       );
     expect(result.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS).toBe(expected);
   }),
@@ -479,4 +481,35 @@ it.effect(
       yield* host.stop;
       expect(yield* fs.exists(`${baseDir}/tools`)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("guards overlapping Windows hub launches until the emulator child exits", () =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const preload = deviceHubNodeArgs("hub", "win32")[1];
+    const output = yield* spawner.string(
+      ChildProcess.make(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
+     import cp from "node:child_process";
+     import { EventEmitter } from "node:events";
+     import assert from "node:assert/strict";
+     let calls=0;
+     cp.spawn=()=>{calls++;return new EventEmitter()};
+     await import(${JSON.stringify(preload)});
+     const start=name=>cp.spawn("emulator.exe",["-avd",name]);
+     const child=start("Fixture");
+     assert.throws(()=>start("Fixture"),/already running/);
+     start("Other");
+     child.emit("exit",1,null);
+     start("Fixture");
+     child.emit("close",1,null);
+     assert.throws(()=>start("Fixture"),/already running/);
+     console.log(calls);
+   `,
+      ]),
+    );
+    expect(output.trim()).toBe("3");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

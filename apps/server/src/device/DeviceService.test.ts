@@ -734,6 +734,28 @@ it.effect.each([
   }),
 );
 
+it.effect("reports a stalled Android launch separately from a lost hub connection", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const { service } = yield* fixture(
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    yield* service.configure({ enabled: true });
+    const boot = yield* service
+      .open({
+        threadId: ThreadId.make("boot-timeout"),
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      })
+      .pipe(Effect.flip, Effect.forkScoped);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("3 minutes");
+    const error = yield* Fiber.join(boot);
+    expect(error).toMatchObject({ _tag: "DeviceBootError", reason: "timeout" });
+    expect(error.message).toContain("-accel-check");
+    expect((yield* service.state).bootingDevices).toEqual([]);
+  }),
+);
 it.effect.each(["shutdown", "close"] as const)(
   "%s releases iOS capture and the session's launcher so reopening uses a fresh session",
   (operation) =>
