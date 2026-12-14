@@ -94,15 +94,17 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   const gt = useGT();
   if (!error) return null;
   const notice =
-    errorCode === "codex_runtime_rotation_pool_exhausted"
-      ? gt`No Codex account is available. Check account status and sign-in.`
-      : errorCode === "codex_auth_required"
-        ? gt`Codex sign-in expired. Sign in again before retrying.`
-        : errorCode === "rateLimitExceeded"
-          ? gt`Too many requests. Wait briefly before retrying.`
-          : errorClass === "transport_error"
-            ? gt`Connection interrupted. Check the last response before retrying.`
-            : null;
+    errorCode === "codex_model_capacity"
+      ? gt`OpenAI is at capacity for this model right now. Try again shortly or pick another model.`
+      : errorCode === "codex_runtime_rotation_pool_exhausted"
+        ? gt`No Codex account is available. Check account status and sign-in.`
+        : errorCode === "codex_auth_required"
+          ? gt`Codex sign-in expired. Sign in again before retrying.`
+          : errorCode === "rateLimitExceeded"
+            ? gt`Too many requests. Wait briefly before retrying.`
+            : errorClass === "transport_error"
+              ? gt`Connection interrupted. Check the last response before retrying.`
+              : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
@@ -132,9 +134,9 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
           )}
         </AlertDescription>
-        {(notice || chatGptLimit || onDismiss) && (
+        {((notice && errorCode !== "codex_model_capacity") || chatGptLimit || onDismiss) && (
           <AlertAction>
-            {notice && errorClass !== "transport_error" ? (
+            {notice && errorCode !== "codex_model_capacity" && errorClass !== "transport_error" ? (
               <Link to="/usage" className="text-xs underline">{gt`Usage limits`}</Link>
             ) : workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>

@@ -15320,5 +15320,6 @@
   "69ca198d523ba0ce": "Połączenie przerwane. Przed ponowieniem sprawdź ostatnią odpowiedź.",
   "b801a211784b5ec2": "Wyświetlenie pierwszej wiadomości",
   "3bcde1a965e2abdb": "Zsynchronizowano wątek",
-  "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę"
+  "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę",
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
 }

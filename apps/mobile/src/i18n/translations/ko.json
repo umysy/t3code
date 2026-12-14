@@ -13376,5 +13376,6 @@
   "69ca198d523ba0ce": "연결이 끊겼습니다. 다시 시도하기 전에 마지막 응답을 확인하세요.",
   "b801a211784b5ec2": "첫 메시지 표시",
   "3bcde1a965e2abdb": "스레드 동기화 완료",
-  "6497e74d636bbfa6": "CMA는 계정 데이터를 1분에 최대 한 번만 읽을 수 있습니다"
+  "6497e74d636bbfa6": "CMA는 계정 데이터를 1분에 최대 한 번만 읽을 수 있습니다",
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
 }

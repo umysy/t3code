@@ -23594,5 +23594,6 @@
   "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",
   "9d07ed44f7aa75ea": "Zu viele Anfragen. Warte kurz und versuche es erneut.",
   "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort.",
-  "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen"
+  "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen",
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
 }

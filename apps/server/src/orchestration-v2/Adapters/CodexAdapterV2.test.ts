@@ -8727,6 +8727,40 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       expectedMessage: "All managed Codex accounts",
     },
     {
+      name: "pool-model-capacity",
+      message: JSON.stringify({
+        error: {
+          message:
+            "All managed Codex accounts are temporarily unavailable for this runtime request.",
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "model-capacity",
+        },
+      }),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: false,
+      expectedClass: "provider_error",
+      expectedCode: "codex_model_capacity",
+      expectedMessage: "OpenAI is at capacity for this model",
+    },
+    {
+      name: "pool-genuine-account-unavailable",
+      message: JSON.stringify({
+        error: {
+          message:
+            "All managed Codex accounts are temporarily unavailable for this runtime request.",
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "no-account",
+        },
+      }),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: false,
+      expectedClass: "provider_error",
+      expectedCode: "codex_runtime_rotation_pool_exhausted",
+      expectedMessage: "All managed Codex accounts",
+    },
+    {
       name: "auth-expired",
       code: "responseTooManyFailedAttempts",
       errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },

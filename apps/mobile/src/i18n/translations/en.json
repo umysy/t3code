@@ -14000,5 +14000,6 @@
   "69ca198d523ba0ce": "Connection interrupted. Check the last response before retrying.",
   "b801a211784b5ec2": "First message visible",
   "3bcde1a965e2abdb": "Thread synchronized",
-  "6497e74d636bbfa6": "CMA can read account data at most once a minute"
+  "6497e74d636bbfa6": "CMA can read account data at most once a minute",
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
 }

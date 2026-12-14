@@ -8892,6 +8892,44 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       assert.isTrue(poolRows.some((row) => row.id === threadId && row.poolUnavailable));
       yield* store.apply({
+        id: EventId.make("event:model-capacity"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...limitItem,
+          failure: {
+            ...limitItem.failure,
+            class: "provider_error",
+            code: "codex_model_capacity",
+            message: "OpenAI is at capacity for this model right now.",
+            resetAt: null,
+          },
+        },
+      });
+      const capacityRows = yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+        includePoolFailover: true,
+      });
+      assert.isFalse(capacityRows.some((row) => row.id === threadId && row.poolUnavailable));
+      yield* store.apply({
+        id: EventId.make("event:pool-unavailable-restored"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...limitItem,
+          failure: {
+            ...limitItem.failure,
+            class: "provider_error",
+            code: "codex_runtime_rotation_pool_exhausted",
+            resetAt: null,
+          },
+        },
+      });
+      yield* store.apply({
         id: EventId.make("event:quota-exhausted"),
         type: "turn-item.updated",
         threadId,

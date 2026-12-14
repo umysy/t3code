@@ -1476,14 +1476,55 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
     : null;
 }
 
+function codexRotationReason(message: string): string | null {
+  let value: unknown = message;
+  try {
+    value = JSON.parse(message);
+  } catch {
+    const reason = /["']reason["']\s*:\s*["']([^"']+)["']/iu.exec(message)?.[1];
+    return reason?.toLowerCase().replaceAll("_", "-") ?? null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const error = "error" in value ? value.error : value;
+  if (typeof error !== "object" || error === null || !("reason" in error)) return null;
+  return typeof error.reason === "string" ? error.reason.toLowerCase().replaceAll("_", "-") : null;
+}
+
+function isCodexModelCapacity(message: string): boolean {
+  const reason = codexRotationReason(message);
+  return (
+    reason === "model-capacity" ||
+    reason === "model-overloaded" ||
+    reason === "capacity" ||
+    reason === "overloaded" ||
+    /\bmodel(?:[-_ ]capacity|[-_ ]overloaded)\b/iu.test(message)
+  );
+}
+
 function classifyCodexResponse(
   failure: OrchestrationV2ProviderFailure,
   info: CodexErrorInfo | null | undefined,
+  additionalMessage?: string,
 ): OrchestrationV2ProviderFailure {
   if (classifyCodexManagedError(failure.code)?.usageLimit) return failure;
+  const rotationMessages = [failure.message, additionalMessage].filter(
+    (message): message is string => message !== undefined,
+  );
+  if (rotationMessages.some(isCodexModelCapacity)) {
+    return {
+      ...failure,
+      class: "provider_error",
+      code: "codex_model_capacity",
+      message:
+        "OpenAI is at capacity for this model right now. Try again shortly or pick another model.",
+      resetAt: null,
+    };
+  }
   if (
-    /\bcodex_runtime_rotation_pool_exhausted\b|All managed Codex accounts are temporarily unavailable for this runtime request/i.test(
-      failure.message,
+    rotationMessages.some((message) =>
+      /\bcodex_runtime_rotation_pool_exhausted\b|All managed Codex accounts are temporarily unavailable for this runtime request/i.test(
+        message,
+      ),
     )
   ) {
     return {
@@ -7575,7 +7616,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   : failure === previousFailure?.failure
                     ? previousFailure.errorInfo
                     : input.failureErrorInfo;
-              failure = classifyCodexResponse(failure, evidence);
+              failure = classifyCodexResponse(
+                failure,
+                evidence,
+                input.providerRetry?.nativeDetails ??
+                  input.context.latestProviderFailure?.failure.message,
+              );
               const failureItemId = codexFailureItemId(input.context);
               return {
                 type: "turn.terminal",
