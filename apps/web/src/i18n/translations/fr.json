@@ -23635,5 +23635,5 @@
   "9d07ed44f7aa75ea": "Trop de requêtes. Patientez un peu avant de réessayer.",
   "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer.",
   "6497e74d636bbfa6": "CMA peut lire les données du compte au maximum une fois par minute",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI est actuellement à pleine capacité pour ce modèle. Réessayez dans un instant ou choisissez un autre modèle."
 }

@@ -13071,5 +13071,5 @@
   "b801a211784b5ec2": "首条消息可见",
   "3bcde1a965e2abdb": "对话同步完成",
   "6497e74d636bbfa6": "CMA 每分钟最多只能读取一次账号数据",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI 该模型当前已达容量上限。请稍后重试或选择其他模型。"
 }

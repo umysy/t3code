@@ -14082,5 +14082,5 @@
   "b801a211784b5ec2": "Första meddelandet visas",
   "3bcde1a965e2abdb": "Tråden synkroniserad",
   "6497e74d636bbfa6": "CMA kan läsa kontodata högst en gång i minuten",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell."
 }

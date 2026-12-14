@@ -21943,5 +21943,5 @@
   "9d07ed44f7aa75ea": "请求过于频繁，请稍后再试。",
   "69ca198d523ba0ce": "连接中断。重试前请检查最后一条回复。",
   "6497e74d636bbfa6": "CMA 每分钟最多只能读取一次账号数据",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI 该模型当前已达容量上限。请稍后重试或选择其他模型。"
 }

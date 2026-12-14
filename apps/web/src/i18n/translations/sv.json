@@ -23365,5 +23365,5 @@
   "9d07ed44f7aa75ea": "För många förfrågningar. Vänta en stund och försök igen.",
   "69ca198d523ba0ce": "Anslutningen bröts. Kontrollera det senaste svaret innan du försöker igen.",
   "6497e74d636bbfa6": "CMA kan läsa kontodata högst en gång i minuten",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell."
 }

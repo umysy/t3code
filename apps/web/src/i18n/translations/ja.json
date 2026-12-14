@@ -22485,5 +22485,5 @@
   "9d07ed44f7aa75ea": "リクエストが多すぎます。少し待ってからお試しください。",
   "69ca198d523ba0ce": "接続が切れました。再試行する前に最後の応答を確認してください。",
   "6497e74d636bbfa6": "CMA がアカウントデータを読み取れるのは 1 分ごとに 1 回までです",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "現在、OpenAI でこのモデルの利用が集中しています。しばらくしてからもう一度お試しいただくか、別のモデルを選択してください。"
 }

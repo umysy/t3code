@@ -22318,5 +22318,5 @@
   "9d07ed44f7aa75ea": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
   "69ca198d523ba0ce": "연결이 끊겼습니다. 다시 시도하기 전에 마지막 응답을 확인하세요.",
   "6497e74d636bbfa6": "CMA는 계정 데이터를 1분에 최대 한 번만 읽을 수 있습니다",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "현재 OpenAI에서 이 모델의 사용량이 한도에 도달했습니다. 잠시 후 다시 시도하거나 다른 모델을 선택하세요."
 }

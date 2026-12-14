@@ -13459,5 +13459,5 @@
   "b801a211784b5ec2": "最初のメッセージを表示",
   "3bcde1a965e2abdb": "スレッドの同期完了",
   "6497e74d636bbfa6": "CMA がアカウントデータを読み取れるのは 1 分ごとに 1 回までです",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "現在、OpenAI でこのモデルの利用が集中しています。しばらくしてからもう一度お試しいただくか、別のモデルを選択してください。"
 }
