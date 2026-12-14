@@ -23,7 +23,7 @@ import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
 import { previewTimings } from "../fork/threadOpenTiming";
-import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
+import { createForegroundReturnTracker, mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
 import * as ConnectionStorage from "./storage";
@@ -33,6 +33,9 @@ const mobileNetworkState = createMobileNetworkState({
   addNetworkStateListener: (listener) => Network.addNetworkStateListener(listener),
   addAppStateListener: (listener) => AppState.addEventListener("change", listener),
 });
+
+const processStartedAtMs = Date.now();
+const MOBILE_LAUNCH_ACTIVATION_WITHIN_MS = 5_000;
 
 const layerConnectivity = mobileNetworkState.layerConnectivity;
 const networkPathChanges = mobileNetworkState.networkPathChanges;
@@ -45,16 +48,30 @@ const layerWakeups = Wakeups.layer({
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
-            let backgroundedAtMs = AppState.currentState === "active" ? null : nowMs;
+            let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
+            let launchedAtMs = AppState.currentState === "active" ? null : processStartedAtMs;
+            const returnedFromBackground = createForegroundReturnTracker(
+              AppState.currentState ?? "active",
+            );
             return AppState.addEventListener("change", (state) => {
-              if (state !== "active") {
+              const returned = returnedFromBackground(state);
+              if (state === "background") {
                 backgroundedAtMs = Date.now();
                 return;
               }
               if (state === "active") {
-                const wakeup = mobileApplicationActiveWakeup(backgroundedAtMs, Date.now());
+                const activeAtMs = Date.now();
+                const wakeup =
+                  returned &&
+                  launchedAtMs !== null &&
+                  activeAtMs - launchedAtMs < MOBILE_LAUNCH_ACTIVATION_WITHIN_MS
+                    ? null
+                    : returned
+                      ? mobileApplicationActiveWakeup(backgroundedAtMs, activeAtMs)
+                      : null;
                 if (wakeup !== null) Queue.offerUnsafe(queue, wakeup);
                 backgroundedAtMs = null;
+                launchedAtMs = null;
               }
             });
           }),

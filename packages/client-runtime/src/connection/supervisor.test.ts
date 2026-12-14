@@ -681,26 +681,70 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("retries an in-flight connection when mobile returns to the foreground", () =>
+  it.effect(
+    "coalesces mobile foreground wakeups without interrupting an in-flight connection",
+    () =>
+      Effect.gen(function* () {
+        const firstAttemptStarted = yield* Deferred.make<void>();
+        const allowFirstAttempt = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          prepare: () =>
+            Deferred.succeed(firstAttemptStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(allowFirstAttempt)),
+              Effect.as(PREPARED_CONNECTION),
+            ),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* Deferred.await(firstAttemptStarted);
+        yield* Effect.all(
+          [
+            harness.wake("application-active-probe"),
+            harness.wake("application-active-probe"),
+            harness.wake("application-active-long"),
+          ],
+          { concurrency: "unbounded" },
+        );
+        yield* Effect.yieldNow;
+
+        expect(yield* Ref.get(harness.prepareCount)).toBe(1);
+        yield* Deferred.succeed(allowFirstAttempt, undefined);
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        expect(yield* Ref.get(harness.prepareCount)).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("keeps a backoff floor after the one immediate foreground retry", () =>
     Effect.gen(function* () {
-      const firstAttemptStarted = yield* Deferred.make<void>();
-      const secondAttemptStarted = yield* Deferred.make<void>();
       const harness = yield* makeHarness({
         prepare: (attempt) =>
-          attempt === 1
-            ? Deferred.succeed(firstAttemptStarted, undefined).pipe(Effect.andThen(Effect.never))
-            : Deferred.succeed(secondAttemptStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          attempt === 1 ? Effect.succeed(PREPARED_CONNECTION) : Effect.fail(transient()),
       });
       const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
-      yield* Deferred.await(firstAttemptStarted);
-      yield* harness.wake("application-active-probe");
-      yield* Deferred.await(secondAttemptStarted);
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.closeLatestSession();
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "backoff" && state.attempt === 1,
+      );
+      yield* Effect.all(
+        [harness.wake("application-active-probe"), harness.wake("application-active-probe")],
+        { concurrency: "unbounded" },
+      );
+      const retrying = yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "backoff" && state.attempt === 2,
+      );
 
+      expect((retrying.retryAt ?? 0) - (yield* Clock.currentTimeMillis)).toBeGreaterThanOrEqual(
+        1_000,
+      );
       expect(yield* Ref.get(harness.prepareCount)).toBe(2);
-      expect((yield* SubscriptionRef.get(supervisor.state)).attempt).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
@@ -1148,7 +1192,7 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("leaves a web or desktop foreground probe to its own deadline", () =>
+  it.effect("does not replace a healthy socket after an inactive-only foreground return", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness({
         probe: (attempt) => (attempt === 1 ? Effect.sleep("4 seconds") : Effect.void),
