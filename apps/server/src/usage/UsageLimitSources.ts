@@ -355,18 +355,21 @@ export const make = Effect.gen(function* () {
         }),
       ),
     );
-  const requestRefresh = Effect.fn("UsageLimitSources.requestRefresh")(function* (
-    request: RefreshRequest,
-  ) {
-    const start = yield* Ref.modify(refreshState, (state): readonly [boolean, RefreshState] => {
-      if (state === null) return [true, { running: request }];
-      if (request.fresh && !state.running.fresh && state.pending === undefined) {
-        return [false, { ...state, pending: request }];
-      }
-      return [false, state];
-    });
-    if (start) yield* runRequestedRefresh(request).pipe(Effect.forkIn(serviceScope));
-  });
+  const requestRefresh = Effect.fn("UsageLimitSources.requestRefresh")((request: RefreshRequest) =>
+    // Claim and fork together: an interrupt between them would leave `running` set forever.
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const start = yield* Ref.modify(refreshState, (state): readonly [boolean, RefreshState] => {
+          if (state === null) return [true, { running: request }];
+          if (request.fresh && !state.running.fresh && state.pending === undefined) {
+            return [false, { ...state, pending: request }];
+          }
+          return [false, state];
+        });
+        if (start) yield* runRequestedRefresh(request).pipe(Effect.forkIn(serviceScope));
+      }),
+    ),
+  );
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (

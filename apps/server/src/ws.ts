@@ -3366,18 +3366,21 @@ export const layerWsRpc = (
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };
             }
+            if (input.limitsOnly === true && input.instanceId !== undefined) {
+              yield* providerRegistry.refreshUsageLimits(input.instanceId, {
+                fresh: input.fresh === true,
+              });
+              return { providers: [] };
+            }
             if (input.limitsOnly === true) {
               // The config stream carries the refreshed limits. The RPC only acknowledges the
               // request so a slow provider probe cannot hold the Usage page's Retry button.
               yield* usageLimitSources.requestRefresh({
                 fresh: input.fresh === true,
-                refreshSources:
-                  input.instanceId === undefined
-                    ? input.fresh
-                      ? usageLimitSources.refreshFresh
-                      : usageLimitSources.refresh
-                    : Effect.void,
-                refreshProviders: providerRegistry.refreshUsageLimits(input.instanceId, {
+                refreshSources: input.fresh
+                  ? usageLimitSources.refreshFresh
+                  : usageLimitSources.refresh,
+                refreshProviders: providerRegistry.refreshUsageLimits(undefined, {
                   fresh: input.fresh === true,
                 }),
               });
