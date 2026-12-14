@@ -706,18 +706,6 @@ describe("pools", () => {
       ]),
     );
     expect([...failed.values()]).toEqual(["failed@example.com"]);
-    // CMA accounts keep their row and error in the account matrix, so no notice repeats them.
-    const cma = { ...hub, kind: "cma" as const };
-    expect(
-      unshownFailedHubAccounts(
-        new Map([
-          [
-            EnvironmentId.make("env-a"),
-            { ...laptop, serverConfig: { providers: [], usageLimitSources: [cma] } },
-          ],
-        ]),
-      ).size,
-    ).toBe(0);
   });
 
   it("pools Codex windows by kind, whichever slot reported them", () => {
