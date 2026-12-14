@@ -3056,7 +3056,7 @@ it.effect(
           refreshFresh: Deferred.await(refreshFinished).pipe(
             Effect.andThen(
               PubSub.publish(sourceChanges, [
-                { ...initialSource, checkedAt: "2026-10-25T00:05:00.000Z" },
+                { ...initialSource, checkedAt: "2026-10-25T00:02:00.000Z" },
               ]),
             ),
             Effect.asVoid,
@@ -3167,11 +3167,11 @@ it.effect(
       });
       assert.deepEqual(yield* Queue.take(refreshResponses), { providers: [] });
       yield* Deferred.succeed(refreshFinished, undefined);
-      const refreshedSources = yield* Queue.take(responses);
-      if (refreshedSources.type !== "usageLimitSourcesUpdated") {
-        return yield* Effect.die("Expected refreshed usage limit sources");
-      }
-      assert.equal(refreshedSources.payload.sources[0]?.checkedAt, "2026-10-25T00:05:00.000Z");
+      assert.deepEqual(yield* Queue.take(responses), {
+        version: 1,
+        type: "checkStampsUpdated",
+        payload: { usageLimitSources: [{ id: hubId, checkedAt: "2026-10-25T00:02:00.000Z" }] },
+      });
 
       // 1. Provider health tick with only checkedAt changes sends a tiny checkStampsUpdated delta.
       yield* Queue.offer(providerChanges, [
