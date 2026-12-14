@@ -445,7 +445,8 @@ describe("CMA usage reader", () => {
       const failedLive = yield* reader.readProgress(true, () => Effect.void).pipe(Effect.flip);
       expect(failedLive.command).toBe("forecast");
       expect(failedLive.message).not.toContain("private detail");
-      yield* reader.readProgress(true, () => Effect.void);
+      const throttledLive = yield* reader.readProgress(true, () => Effect.void).pipe(Effect.flip);
+      expect(throttledLive.kind).toBe("throttled");
       expect(
         invokedArgs.filter((args) => args.includes("forecast") && args.includes("--live")),
       ).toHaveLength(1);

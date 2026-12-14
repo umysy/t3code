@@ -779,6 +779,31 @@ it.effect("reports a stalled Android launch separately from a lost hub connectio
   }),
 );
 
+it.effect("does not suggest emulator acceleration for a timed-out physical Android device", () =>
+  Effect.gen(function* () {
+    const operations = makeDeviceHubOperations({
+      hostId: LOCAL_DEVICE_HOST_ID,
+      origin: "http://device.test",
+      http: HttpClient.make(() => Effect.never),
+      run: () => Effect.succeed({ code: 0, stdout: "", stderr: "" }),
+      platformAvailable: () => Effect.succeed(true),
+    });
+    const boot = yield* Effect.forkChild(
+      operations.boot({
+        id: "physical-android",
+        name: "Physical Android",
+        platform: "android",
+        version: "Android",
+        booted: false,
+        physical: true,
+      }),
+    );
+    yield* TestClock.adjust("3 minutes");
+    const error = yield* Effect.flip(Fiber.join(boot));
+    expect(error.message).not.toContain("-accel-check");
+  }),
+);
+
 it.effect("stops the emulator its failed boot left running", () =>
   Effect.gen(function* () {
     // The hub reports this when its wait for adb fails while the emulator it spawned keeps running.

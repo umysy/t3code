@@ -63,13 +63,18 @@ export interface CmaUsageAccount {
   };
 }
 
-export type CmaProbeFailureKind = "notInstalled" | "commandFailed" | "timedOut" | "invalidJson";
+export type CmaProbeFailureKind =
+  | "notInstalled"
+  | "commandFailed"
+  | "timedOut"
+  | "invalidJson"
+  | "throttled";
 
 export type CmaCommand = "status" | "forecast" | "limits" | "resets" | "subscription";
 
 export class CmaProbeFailure extends Schema.TaggedError<CmaProbeFailure>()("CmaProbeFailure", {
   command: Schema.Literals(["status", "forecast", "limits", "resets", "subscription"]),
-  kind: Schema.Literals(["notInstalled", "commandFailed", "timedOut", "invalidJson"]),
+  kind: Schema.Literals(["notInstalled", "commandFailed", "timedOut", "invalidJson", "throttled"]),
 }) {
   override get message(): string {
     switch (this.kind) {
@@ -81,6 +86,8 @@ export class CmaProbeFailure extends Schema.TaggedError<CmaProbeFailure>()("CmaP
         return `codex-multi-auth ${this.command} returned invalid JSON.`;
       case "commandFailed":
         return `codex-multi-auth ${this.command} failed.`;
+      case "throttled":
+        return "The CMA live usage check was throttled.";
     }
   }
 }
@@ -755,6 +762,9 @@ const make = Effect.gen(function* () {
           ? ([false, last] as const)
           : ([true, nowMs] as const),
       ));
+    if (live && !probe) {
+      return yield* new CmaProbeFailure({ command: "forecast", kind: "throttled" });
+    }
     if (probe || refresh || !existing) {
       yield* publish(
         normalizeAccounts(initial, existing?.subscriptions ?? [], observedAt, [], existing?.resets),

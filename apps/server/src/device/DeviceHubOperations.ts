@@ -502,7 +502,7 @@ export const makeDeviceHubOperations = (options: {
     ).pipe(
       Effect.flatMap((request) => hubJson(request, HubActionResult, "boot", BOOT_TIMEOUT)),
       Effect.mapError((error) =>
-        device.platform === "android" && Cause.isTimeoutError(error.cause)
+        device.platform === "android" && !device.physical && Cause.isTimeoutError(error.cause)
           ? new DeviceBootError({
               hostId,
               deviceId: device.id,

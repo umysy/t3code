@@ -204,6 +204,7 @@ const make = Effect.fn("CmaUsageSource.make")(function* (
               if (storage) yield* storage.save(snapshot);
               return snapshot;
             }
+            if (result.failure.kind === "throttled" && cached !== undefined) return cached;
             return {
               ...cmaSnapshot(checkedAt, []),
               accounts: latest?.accounts ?? [],

@@ -3377,6 +3377,7 @@ export const layerWsRpc = (
               // request so a slow provider probe cannot hold the Usage page's Retry button.
               yield* usageLimitSources.requestRefresh({
                 fresh: input.fresh === true,
+                live: input.fresh === true,
                 refreshSources: input.fresh
                   ? usageLimitSources.refreshFreshLive
                   : usageLimitSources.refresh,

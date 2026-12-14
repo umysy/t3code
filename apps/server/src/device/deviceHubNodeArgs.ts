@@ -7,7 +7,8 @@ import { basename } from "node:path";
 const spawn = childProcess.spawn;
 const launches = new Map();
 childProcess.spawn = function(command, ...args) {
-  if (typeof command === "string" && basename(command).toLowerCase() === "emulator.exe") {
+  const executable = typeof command === "string" ? basename(command).toLowerCase() : undefined;
+  if (executable === "emulator" || executable === "emulator.exe" || executable === "emulator.cmd" || executable === "emulator.bat") {
     const index = Array.isArray(args[0]) ? 1 : 0;
     args[index] = { ...args[index], detached: false, windowsHide: true };
     const flags = index === 1 ? args[0] : [];

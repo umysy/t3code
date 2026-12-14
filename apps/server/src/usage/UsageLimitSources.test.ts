@@ -176,6 +176,53 @@ it.effect("coalesces limits refreshes to one running request and one fresh follo
   ),
 );
 
+it.effect("queues a live upgrade after a plain fresh refresh is already running", () =>
+  Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    const firstStarted = yield* Deferred.make<void>();
+    const secondStarted = yield* Deferred.make<void>();
+    const releaseFirst = yield* Deferred.make<void>();
+    const releaseSecond = yield* Deferred.make<void>();
+    yield* sources.requestRefresh({
+      fresh: true,
+      live: false,
+      refreshSources: Deferred.succeed(firstStarted, undefined).pipe(
+        Effect.andThen(Deferred.await(releaseFirst)),
+      ),
+      refreshProviders: Effect.void,
+    });
+    yield* Deferred.await(firstStarted);
+    yield* sources.requestRefresh({
+      fresh: true,
+      live: true,
+      refreshSources: Deferred.succeed(secondStarted, undefined).pipe(
+        Effect.andThen(Deferred.await(releaseSecond)),
+      ),
+      refreshProviders: Effect.void,
+    });
+    yield* Deferred.succeed(releaseFirst, undefined);
+    yield* Deferred.await(secondStarted);
+    yield* Deferred.succeed(releaseSecond, undefined);
+  }).pipe(
+    Effect.provide([
+      ServerSettings.layerTest({ usageLimitSources: {} }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
+      NodeCrypto.layer,
+    ]),
+  ),
+);
+
 it.effect("publishes validated HTTP quotas as display-only accounts", () => {
   const window = { id: "monthly", kind: "monthly", label: "Monthly", usedPercent: 35 };
   const accounts = [

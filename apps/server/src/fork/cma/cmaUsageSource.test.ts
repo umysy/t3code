@@ -97,6 +97,44 @@ it.effect("shares a CMA CLI read across concurrent extension calls", () => {
   );
 });
 
+it.effect("keeps the cached CMA snapshot when a live refresh is throttled", () =>
+  Effect.gen(function* () {
+    const extension = yield* UsageLimitSources.UsageLimitSourceExtension;
+    const previous = {
+      id: UsageLimitSourceId.make("cma"),
+      kind: "cma" as const,
+      label: "CMA",
+      checkedAt: "2026-11-21T00:00:00.000Z",
+      accounts: [
+        {
+          id: "account-a",
+          driver: ProviderDriverKind.make("codex"),
+          usageLimits: {
+            checkedAt: account.quota.checkedAt,
+            windows: [],
+            unavailable: { reason: "probeFailed" as const, message: "Previous failure" },
+          },
+        },
+      ],
+      error: "Previous failure",
+    };
+    const [snapshot] = yield* extension.read([previous], true, undefined, true);
+    expect(snapshot).toBe(previous);
+  }).pipe(
+    Effect.provide(
+      CmaUsageSource.layer.pipe(
+        Layer.provide(
+          readerLayer(
+            Effect.fail(
+              new CmaUsageReader.CmaProbeFailure({ command: "forecast", kind: "throttled" }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("preserves newer CMA windows while applying current availability and credits", () => {
   let reads = 0;
   return Effect.gen(function* () {

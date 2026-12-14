@@ -548,7 +548,7 @@ it.live("guards overlapping Windows hub launches until the emulator child exits"
      let calls=0;
      cp.spawn=()=>{calls++;return new EventEmitter()};
      await import(${JSON.stringify(preload)});
-     const start=name=>cp.spawn("emulator.exe",["-avd",name]);
+     const start=name=>cp.spawn("emulator",["-avd",name]);
      const child=start("Fixture");
      assert.throws(()=>start("Fixture"),/already running/);
      start("Other");
