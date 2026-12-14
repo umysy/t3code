@@ -14227,5 +14227,6 @@
   "69ca198d523ba0ce": "Conexión interrumpida. Revisa la última respuesta antes de reintentar.",
   "b801a211784b5ec2": "Primer mensaje visible",
   "3bcde1a965e2abdb": "Conversación sincronizada",
-  "6497e74d636bbfa6": "CMA puede leer los datos de la cuenta como máximo una vez por minuto"
+  "6497e74d636bbfa6": "CMA puede leer los datos de la cuenta como máximo una vez por minuto",
+  "f7b1f0b5dd969469": "OpenAI está al máximo de capacidad para este modelo en este momento. Vuelve a intentarlo en breve o elige otro modelo."
 }
