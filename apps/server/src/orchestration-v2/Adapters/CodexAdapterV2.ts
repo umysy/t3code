@@ -1477,27 +1477,53 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
 }
 
 function codexRotationReason(message: string): string | null {
-  let value: unknown = message;
+  const parse = (value: unknown): string | null => {
+    if (typeof value === "string") {
+      try {
+        return parse(JSON.parse(value));
+      } catch {
+        return null;
+      }
+    }
+    if (typeof value !== "object" || value === null) return null;
+    const error = "error" in value ? value.error : value;
+    if (typeof error !== "object" || error === null) return null;
+    if ("reason" in error && typeof error.reason === "string") {
+      return error.reason.toLowerCase().replaceAll("_", "-");
+    }
+    return "message" in error && typeof error.message === "string" ? parse(error.message) : null;
+  };
+
   try {
-    value = JSON.parse(message);
+    const reason = parse(JSON.parse(message));
+    if (reason !== null) return reason;
   } catch {
-    const reason = /["']reason["']\s*:\s*["']([^"']+)["']/iu.exec(message)?.[1];
-    return reason?.toLowerCase().replaceAll("_", "-") ?? null;
+    // Fall through to the loose form used by proxy error text.
   }
-  if (typeof value !== "object" || value === null) return null;
-  const error = "error" in value ? value.error : value;
-  if (typeof error !== "object" || error === null || !("reason" in error)) return null;
-  return typeof error.reason === "string" ? error.reason.toLowerCase().replaceAll("_", "-") : null;
+  const reason = /\\?["']reason\\?["']\s*:\s*\\?["']([^"'\\]+?)\\?["']/iu.exec(message)?.[1];
+  return reason?.toLowerCase().replaceAll("_", "-") ?? null;
 }
 
 function isCodexModelCapacity(message: string): boolean {
   const reason = codexRotationReason(message);
+  if (reason !== null) {
+    return (
+      reason === "model-capacity" ||
+      reason === "model-overloaded" ||
+      reason === "capacity" ||
+      reason === "overloaded"
+    );
+  }
+  return /\bmodel(?:[-_ ]capacity|[-_ ]overloaded)\b/iu.test(message);
+}
+
+function codexHasRotationBody(message: string): boolean {
   return (
-    reason === "model-capacity" ||
-    reason === "model-overloaded" ||
-    reason === "capacity" ||
-    reason === "overloaded" ||
-    /\bmodel(?:[-_ ]capacity|[-_ ]overloaded)\b/iu.test(message)
+    codexRotationReason(message) !== null ||
+    isCodexModelCapacity(message) ||
+    /\bcodex_runtime_rotation_pool_exhausted\b|All managed Codex accounts are temporarily unavailable for this runtime request/i.test(
+      message,
+    )
   );
 }
 
@@ -7616,11 +7642,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   : failure === previousFailure?.failure
                     ? previousFailure.errorInfo
                     : input.failureErrorInfo;
+              const terminalHasRotationBody =
+                input.failureMessage !== undefined && codexHasRotationBody(input.failureMessage);
+              // Some Codex versions put the CMA body only on the retry notification.
               failure = classifyCodexResponse(
                 failure,
                 evidence,
-                input.providerRetry?.nativeDetails ??
-                  input.context.latestProviderFailure?.failure.message,
+                terminalHasRotationBody
+                  ? undefined
+                  : (input.providerRetry?.nativeDetails ??
+                      input.context.latestProviderFailure?.failure.message),
               );
               const failureItemId = codexFailureItemId(input.context);
               return {

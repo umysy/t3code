@@ -8744,6 +8744,61 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       expectedMessage: "OpenAI is at capacity for this model",
     },
     {
+      name: "pool-model-capacity-additional-details",
+      message: "Provider stopped this request.",
+      details: JSON.stringify({
+        error: {
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "model-capacity",
+        },
+      }),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: true,
+      willRetry: true,
+      expectedClass: "provider_error",
+      expectedCode: "codex_model_capacity",
+      expectedMessage: "OpenAI is at capacity for this model",
+    },
+    {
+      name: "pool-model-capacity-escaped-message",
+      message: JSON.stringify(
+        JSON.stringify({
+          error: {
+            code: "codex_runtime_rotation_pool_exhausted",
+            reason: "model-capacity",
+          },
+        }),
+      ),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: false,
+      expectedClass: "provider_error",
+      expectedCode: "codex_model_capacity",
+      expectedMessage: "OpenAI is at capacity for this model",
+    },
+    {
+      name: "pool-retry-capacity-terminal-account-unavailable",
+      message: JSON.stringify({
+        error: {
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "model-capacity",
+        },
+      }),
+      terminalMessage: JSON.stringify({
+        error: {
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "no-account",
+        },
+      }),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: true,
+      expectedClass: "provider_error",
+      expectedCode: "codex_runtime_rotation_pool_exhausted",
+      expectedMessage: "All managed Codex accounts",
+    },
+    {
       name: "pool-genuine-account-unavailable",
       message: JSON.stringify({
         error: {
@@ -8751,6 +8806,22 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "All managed Codex accounts are temporarily unavailable for this runtime request.",
           code: "codex_runtime_rotation_pool_exhausted",
           reason: "no-account",
+        },
+      }),
+      code: "responseTooManyFailedAttempts",
+      errorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } },
+      notification: false,
+      expectedClass: "provider_error",
+      expectedCode: "codex_runtime_rotation_pool_exhausted",
+      expectedMessage: "All managed Codex accounts",
+    },
+    {
+      name: "pool-account-unavailable-with-capacity-skip",
+      message: JSON.stringify({
+        error: {
+          code: "codex_runtime_rotation_pool_exhausted",
+          reason: "no-account",
+          account_skip_reasons: { account: "model-capacity" },
         },
       }),
       code: "responseTooManyFailedAttempts",
