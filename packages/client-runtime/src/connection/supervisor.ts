@@ -393,6 +393,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const pendingWakeupReason = yield* Ref.make<Option.Option<ConnectionWakeups.ConnectionWakeup>>(
     Option.none(),
   );
+  const clearPendingWakeupReason = Ref.set(pendingWakeupReason, Option.none());
   const probeUnanswered = yield* Ref.make(false);
   const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
     !initialIntent.desired
@@ -783,15 +784,27 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     return SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }));
   });
 
+  const isRepeatableForegroundWakeup = (reason: ConnectionWakeups.ConnectionWakeup) =>
+    reason === "application-active" ||
+    reason === "application-active-probe" ||
+    reason === "application-active-long";
+
   const signal = (next: SupervisorSignal) => {
     if (next._tag !== "Wakeup") return Queue.offer(signals, next).pipe(Effect.asVoid);
+    if (!isRepeatableForegroundWakeup(next.reason)) {
+      return Queue.offer(signals, next).pipe(Effect.asVoid);
+    }
     return Ref.modify(wakeupQueued, (queued) => [!queued, true] as const).pipe(
       Effect.flatMap((offer) => (offer ? Queue.offer(signals, next) : Effect.void)),
       Effect.asVoid,
     );
   };
   const takeSupervisorSignal = Queue.take(signals).pipe(
-    Effect.tap((next) => (next._tag === "Wakeup" ? Ref.set(wakeupQueued, false) : Effect.void)),
+    Effect.tap((next) =>
+      next._tag === "Wakeup" && isRepeatableForegroundWakeup(next.reason)
+        ? Ref.set(wakeupQueued, false)
+        : Effect.void,
+    ),
   );
 
   const logManagedRelayAccountChange = Effect.logInfo(
@@ -1059,7 +1072,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   }).pipe(Effect.uninterruptible);
 
-  const waitForEstablishmentInterrupt = Effect.fnUntraced(function* (ignoreOffline: boolean) {
+  const waitForEstablishmentInterrupt = Effect.fnUntraced(function* (
+    ignoreOffline: boolean,
+    interruptPreparing: boolean,
+  ) {
     // A primary attempt keeps running through an offline report, so the
     // network returning restarts it in case it stalled meanwhile.
     let deviceOffline = (yield* connectivity.status) === "offline";
@@ -1090,6 +1106,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         case "BetterRouteAvailable":
           break;
         case "Wakeup":
+          if (
+            interruptPreparing &&
+            isRepeatableForegroundWakeup(next.reason) &&
+            (yield* SubscriptionRef.get(state)).stage === "preparing"
+          ) {
+            return false;
+          }
           if (next.reason === "credentials-changed" && usesRelay) {
             yield* logManagedRelayAccountChange;
             return false;
@@ -1472,6 +1495,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const synchronizedRoutes =
       adopting !== undefined ? replacementSynchronizedRoutes : yield* Ref.make(0);
     const wakeupReason = yield* Ref.getAndSet(pendingWakeupReason, Option.none());
+    const establishmentRoutes = connectionRoutes(yield* Ref.get(currentEntry));
+    const pausesWhilePreparing = establishmentRoutes.every(
+      (route) => connectionRouteKind(route) === "ssh",
+    );
     const establishment = yield* Effect.raceAllFirst([
       Effect.exit(
         adopting !== undefined
@@ -1490,7 +1517,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           exit,
         })),
       ),
-      waitForEstablishmentInterrupt(ignoreOffline).pipe(
+      waitForEstablishmentInterrupt(ignoreOffline, pausesWhilePreparing).pipe(
         Effect.map((resetRetry): EstablishmentEvent => ({
           _tag: "Interrupted",
           resetRetry,
@@ -1500,11 +1527,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // each route that reaches synchronizing adds its own snapshot budget, so
       // a route that fails late does not eat the next route's time.
       Effect.gen(function* () {
-        const routes = connectionRoutes(yield* Ref.get(currentEntry));
-        const setup = Duration.toNanosUnsafe(Duration.times(establishmentTimeout, routes.length));
+        const setup = Duration.toNanosUnsafe(
+          Duration.times(establishmentTimeout, establishmentRoutes.length),
+        );
         // The desktop bounds SSH preparation, which may download a server
         // release, so for SSH-only entries the clock stops while preparing.
-        const pausesWhilePreparing = routes.every((route) => connectionRouteKind(route) === "ssh");
         const preparing = (expected: boolean) =>
           SubscriptionRef.changes(state).pipe(
             Stream.filter((current) => (current.stage === "preparing") === expected),
@@ -1736,6 +1763,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         resetRetryLadder();
         wakeupRetryFloor = false;
         latestFailure = null;
+        yield* clearPendingWakeupReason;
         yield* clearLease;
         yield* setState(availableState(currentIntent, generation));
         yield* waitForSignal;
@@ -1745,6 +1773,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // so an explicit retry still tries instead of waiting for it to change.
       const ignoreOffline = replacing || retryRequested;
       if (currentIntent.network === "offline" && !ignoreOffline) {
+        yield* clearPendingWakeupReason;
         yield* clearLease;
         yield* setState(offlineState(currentIntent, generation, failureCount + 1, latestFailure));
         yield* waitForSignal;
@@ -1909,6 +1938,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.flatMap((changed) =>
         changed
           ? (network === "offline" ? Effect.void : forgetSilentRoutes).pipe(
+              Effect.andThen(clearPendingWakeupReason),
               Effect.andThen(signal({ _tag: "NetworkChanged", network })),
             )
           : Effect.void,
@@ -1981,18 +2011,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.forkScoped,
   );
 
-  const connect = Ref.update(intent, (current) => ({
-    ...current,
-    desired: true,
-  })).pipe(
+  const connect = clearPendingWakeupReason.pipe(
+    Effect.andThen(
+      Ref.update(intent, (current) => ({
+        ...current,
+        desired: true,
+      })),
+    ),
     Effect.andThen(signal({ _tag: "ConnectRequested" })),
     Effect.withSpan("EnvironmentSupervisor.connect"),
   );
 
-  const disconnect = Ref.update(intent, (current) => ({
-    ...current,
-    desired: false,
-  })).pipe(
+  const disconnect = clearPendingWakeupReason.pipe(
+    Effect.andThen(
+      Ref.update(intent, (current) => ({
+        ...current,
+        desired: false,
+      })),
+    ),
     Effect.andThen(signal({ _tag: "DisconnectRequested" })),
     Effect.withSpan("EnvironmentSupervisor.disconnect"),
   );
