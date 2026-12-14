@@ -69,6 +69,11 @@ export class UsageLimitSources extends Context.Service<
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
     readonly refreshFresh: Effect.Effect<void>;
+    readonly requestRefresh: (input: {
+      readonly fresh: boolean;
+      readonly refreshSources: Effect.Effect<void>;
+      readonly refreshProviders: Effect.Effect<void>;
+    }) => Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -315,6 +320,54 @@ export const make = Effect.gen(function* () {
 
   const refresh = refreshSources(false);
 
+  type RefreshRequest = {
+    readonly fresh: boolean;
+    readonly refreshSources: Effect.Effect<void>;
+    readonly refreshProviders: Effect.Effect<void>;
+  };
+  type RefreshState = {
+    readonly running: RefreshRequest;
+    readonly pending?: RefreshRequest;
+  } | null;
+  const refreshState = yield* Ref.make<RefreshState>(null);
+  const serviceScope = yield* Effect.scope;
+  const runRequestedRefresh = (request: RefreshRequest): Effect.Effect<void> =>
+    Effect.all([request.refreshSources, request.refreshProviders], {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.andThen(
+        Ref.modify(
+          refreshState,
+          (state): readonly [Option.Option<RefreshRequest>, RefreshState] => {
+            if (state?.pending !== undefined) {
+              return [Option.some(state.pending), { running: state.pending }];
+            }
+            return [Option.none(), null];
+          },
+        ),
+      ),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: runRequestedRefresh,
+        }),
+      ),
+    );
+  const requestRefresh = Effect.fn("UsageLimitSources.requestRefresh")(function* (
+    request: RefreshRequest,
+  ) {
+    const start = yield* Ref.modify(refreshState, (state): readonly [boolean, RefreshState] => {
+      if (state === null) return [true, { running: request }];
+      if (request.fresh && !state.running.fresh && state.pending === undefined) {
+        return [false, { ...state, pending: request }];
+      }
+      return [false, state];
+    });
+    if (start) yield* runRequestedRefresh(request).pipe(Effect.forkIn(serviceScope));
+  });
+
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
@@ -406,6 +459,7 @@ export const make = Effect.gen(function* () {
     consumeResetCredit,
     refresh,
     refreshFresh: refreshSources(true),
+    requestRefresh,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {

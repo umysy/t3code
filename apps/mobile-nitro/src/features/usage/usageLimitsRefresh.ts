@@ -7,8 +7,9 @@ import { Atom, type AtomRegistry } from "effect/reactivity";
 import { serverEnvironment } from "../../state/server.ts";
 
 /**
- * Whether the last finished limits refresh for an environment failed. Not kept
- * alive: the limits view mounts it, and leaving the view forgets old failures.
+ * Whether the most recent limits refresh request failed at the RPC boundary. Provider and
+ * usage-source failures are published through the config stream instead. Not kept alive: the
+ * limits view mounts it, and leaving the view forgets old request failures.
  */
 const limitsRefreshFailedAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(false).pipe(Atom.withLabel(`nitro:limits-refresh-failed:${environmentId}`)),

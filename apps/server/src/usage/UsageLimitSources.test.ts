@@ -121,6 +121,61 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
   ),
 );
 
+it.effect("coalesces limits refreshes to one running request and one fresh follow-up", () =>
+  Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    const started = yield* Queue.unbounded<boolean>();
+    const releaseFirst = yield* Deferred.make<void>();
+    const releaseSecond = yield* Deferred.make<void>();
+    const refresh = (fresh: boolean, release: Deferred.Deferred<void>) =>
+      Queue.offer(started, fresh).pipe(Effect.andThen(Deferred.await(release)));
+
+    yield* sources.requestRefresh({
+      fresh: false,
+      refreshSources: Effect.void,
+      refreshProviders: refresh(false, releaseFirst),
+    });
+    expect(yield* Queue.take(started)).toBe(false);
+
+    yield* sources.requestRefresh({
+      fresh: false,
+      refreshSources: Effect.void,
+      refreshProviders: Effect.die("dropped stale refresh"),
+    });
+    yield* sources.requestRefresh({
+      fresh: true,
+      refreshSources: Effect.void,
+      refreshProviders: refresh(true, releaseSecond),
+    });
+    yield* sources.requestRefresh({
+      fresh: true,
+      refreshSources: Effect.void,
+      refreshProviders: Effect.die("dropped duplicate fresh refresh"),
+    });
+
+    yield* Deferred.succeed(releaseFirst, undefined);
+    expect(yield* Queue.take(started)).toBe(true);
+    yield* Deferred.succeed(releaseSecond, undefined);
+  }).pipe(
+    Effect.provide([
+      ServerSettings.layerTest({ usageLimitSources: {} }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
+      NodeCrypto.layer,
+    ]),
+  ),
+);
+
 it.effect("publishes validated HTTP quotas as display-only accounts", () => {
   const window = { id: "monthly", kind: "monthly", label: "Monthly", usedPercent: 35 };
   const accounts = [

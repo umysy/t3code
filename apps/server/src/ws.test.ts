@@ -3026,6 +3026,7 @@ it.effect(
       const providerPulled = yield* Queue.unbounded<void>();
       const sourceChanges = yield* PubSub.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
       const refreshFinished = yield* Deferred.make<void>();
+      const sourcePublished = yield* Deferred.make<void>();
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const refreshResponses = yield* Queue.unbounded<unknown>();
       const configRpcServices = Layer.mergeAll(
@@ -3041,7 +3042,22 @@ it.effect(
           streamChanges: Stream.fromQueue(providerChanges).pipe(
             Stream.tap(() => Queue.offer(providerPulled, undefined)),
           ),
-          refreshUsageLimits: () => Deferred.await(refreshFinished),
+          refreshUsageLimits: () =>
+            Deferred.await(refreshFinished).pipe(
+              Effect.andThen(Deferred.await(sourcePublished)),
+              Effect.andThen(
+                Queue.offer(providerChanges, [
+                  {
+                    ...initialProvider,
+                    checkedAt: "2026-10-25T00:03:00.000Z",
+                    usageLimits: {
+                      ...initialProvider.usageLimits!,
+                      checkedAt: "2026-10-25T00:03:00.000Z",
+                    },
+                  },
+                ]),
+              ),
+            ),
         }),
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
           listInstances: Effect.succeed([
@@ -3059,8 +3075,14 @@ it.effect(
                 { ...initialSource, checkedAt: "2026-10-25T00:02:00.000Z" },
               ]),
             ),
+            Effect.andThen(Deferred.succeed(sourcePublished, undefined)),
             Effect.asVoid,
           ),
+          requestRefresh: (input) =>
+            Effect.all([input.refreshSources, input.refreshProviders], {
+              concurrency: "unbounded",
+              discard: true,
+            }).pipe(Effect.forkDetach, Effect.asVoid),
           get streamChanges() {
             return Stream.unwrap(
               Effect.map(PubSub.subscribe(sourceChanges), (subscription) =>
@@ -3171,6 +3193,21 @@ it.effect(
         version: 1,
         type: "checkStampsUpdated",
         payload: { usageLimitSources: [{ id: hubId, checkedAt: "2026-10-25T00:02:00.000Z" }] },
+      });
+      yield* Queue.take(providerPulled);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* Queue.take(responses), {
+        version: 1,
+        type: "checkStampsUpdated",
+        payload: {
+          providers: [
+            {
+              instanceId,
+              checkedAt: "2026-10-25T00:03:00.000Z",
+              usageLimitsCheckedAt: "2026-10-25T00:03:00.000Z",
+            },
+          ],
+        },
       });
 
       // 1. Provider health tick with only checkedAt changes sends a tiny checkStampsUpdated delta.
