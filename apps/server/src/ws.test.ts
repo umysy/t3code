@@ -3177,6 +3177,7 @@ it.effect(
         type: "checkStampsUpdated",
         payload: { usageLimitSources: [{ id: hubId, checkedAt: "2026-10-25T00:02:00.000Z" }] },
       });
+      yield* ack;
 
       // 1. Provider health tick with only checkedAt changes sends a tiny checkStampsUpdated delta.
       yield* Queue.offer(providerChanges, [
