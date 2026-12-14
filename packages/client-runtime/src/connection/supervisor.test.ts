@@ -681,6 +681,29 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("retries an in-flight connection when mobile returns to the foreground", () =>
+    Effect.gen(function* () {
+      const firstAttemptStarted = yield* Deferred.make<void>();
+      const secondAttemptStarted = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        prepare: (attempt) =>
+          attempt === 1
+            ? Deferred.succeed(firstAttemptStarted, undefined).pipe(Effect.andThen(Effect.never))
+            : Deferred.succeed(secondAttemptStarted, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* Deferred.await(firstAttemptStarted);
+      yield* harness.wake("application-active-probe");
+      yield* Deferred.await(secondAttemptStarted);
+
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      expect((yield* SubscriptionRef.get(supervisor.state)).attempt).toBe(1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("reports a slow SSH preparation failure instead of the setup timeout", () =>
     Effect.gen(function* () {
       const preparationFailure = new ConnectionTransientError({

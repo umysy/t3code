@@ -904,8 +904,18 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       omitOlderSettled: identity?.omitOlderSettled === true,
       ...(resumeFrom === undefined ? {} : { resumeFrom }),
     });
-    if (Option.isNone(answer)) return { kind: "failed" } satisfies HttpShellOutcome;
-    if ("resumable" in answer.value) return { kind: "resumable" } satisfies HttpShellOutcome;
+    if (Option.isNone(answer)) {
+      yield* Effect.annotateCurrentSpan("connection.shell.resume.kind", "failed");
+      return { kind: "failed" } satisfies HttpShellOutcome;
+    }
+    if ("resumable" in answer.value) {
+      yield* Effect.annotateCurrentSpan("connection.shell.resume.kind", "resumable");
+      return { kind: "resumable" } satisfies HttpShellOutcome;
+    }
+    yield* Effect.annotateCurrentSpan(
+      "connection.shell.resume.kind",
+      resumeFrom === undefined ? "snapshot" : "snapshot-after-resume",
+    );
     yield* applyHttpSnapshot(answer.value, identity, yield* session);
     return {
       kind: "snapshot",

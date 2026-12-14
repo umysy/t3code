@@ -21,6 +21,7 @@ import { isHostCredentialRefusal, mapRemoteEnvironmentError } from "./errors.ts"
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
+  connectionRouteKind,
   connectionRoutes,
   routeEntry,
   routeHttpBaseUrl,
@@ -254,8 +255,12 @@ export const make = Effect.gen(function* () {
     const httpBaseUrl = routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
     return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(
+      Effect.tap((result) => Effect.annotateCurrentSpan("connection.route.check", result)),
       Effect.withSpan("ConnectionDriver.checkRoute", {
-        attributes: { "connection.target.kind": route.target._tag },
+        attributes: {
+          "connection.target.kind": route.target._tag,
+          "connection.route.kind": connectionRouteKind(route),
+        },
       }),
     );
   };
@@ -266,6 +271,7 @@ export const make = Effect.gen(function* () {
       prepared.environmentId,
       prepared.httpBaseUrl.startsWith("https:"),
     ).pipe(
+      Effect.tap((result) => Effect.annotateCurrentSpan("connection.route.check", result)),
       Effect.withSpan("ConnectionDriver.checkHost", {
         attributes: { "connection.target.kind": prepared.target._tag },
       }),
@@ -312,9 +318,10 @@ export const make = Effect.gen(function* () {
       "connection.environment.id": target.environmentId,
       "connection.target.kind": target._tag,
       "connection.route.count": connectionRoutes(entry).length,
+      "connection.route.order": routeOrder,
     });
     yield* reportProgress({ stage: "preparing" });
-    return yield* connectOverRoutes(
+    const lease = yield* connectOverRoutes(
       entry,
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
@@ -361,6 +368,16 @@ export const make = Effect.gen(function* () {
       }),
       routeOrder,
     );
+    const selectedRoute = connectionRoutes(entry).find(
+      (route) => connectionRouteId(route.target) === connectionRouteId(lease.prepared.target),
+    );
+    yield* Effect.annotateCurrentSpan(
+      "connection.route",
+      connectionRouteKind(
+        selectedRoute ?? { target: lease.prepared.target, profile: Option.none() },
+      ),
+    );
+    return lease;
   });
 
   const preflight = (entry: ConnectionCatalogEntry, route: ConnectionRoute) =>

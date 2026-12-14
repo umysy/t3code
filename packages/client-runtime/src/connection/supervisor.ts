@@ -389,6 +389,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const intent = yield* Ref.make(initialIntent);
   const signals = yield* Queue.unbounded<SupervisorSignal>();
   const resetRetryState = yield* Ref.make(false);
+  const pendingWakeupReason = yield* Ref.make<Option.Option<ConnectionWakeups.ConnectionWakeup>>(
+    Option.none(),
+  );
   const probeUnanswered = yield* Ref.make(false);
   const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
     !initialIntent.desired
@@ -814,6 +817,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lastFailure: ConnectionAttemptError | null,
     progress: ConnectionDriver.ConnectionDriverProgress,
   ) {
+    yield* Effect.annotateCurrentSpan("connection.stage", progress.stage);
     if ("prepared" in progress) {
       yield* setLease(prepared, Option.some(progress.prepared));
       yield* setLease(
@@ -881,6 +885,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     attempt: number,
     nextGeneration: number,
     pendingRetry: Option.Option<PendingRetryTrace>,
+    wakeupReason: Option.Option<ConnectionWakeups.ConnectionWakeup>,
   ) => {
     // The span must end with the ConnectionAttemptError itself: the exporter
     // can only describe an Error-like failure, and a TracedAttemptFailure
@@ -896,6 +901,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         "connection.retry.failure_count": Option.match(pendingRetry, {
           onNone: () => 0,
           onSome: (retry) => retry.failureCount,
+        }),
+        ...Option.match(wakeupReason, {
+          onNone: () => ({}),
+          onSome: (reason) => ({ "connection.wakeup.reason": reason }),
         }),
       });
       return yield* effect.pipe(Effect.onExit(annotateAttemptOutcome));
@@ -926,9 +935,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     attempt: number,
     nextGeneration: number,
     pendingRetry: Option.Option<PendingRetryTrace>,
+    wakeupReason: Option.Option<ConnectionWakeups.ConnectionWakeup>,
   ): Effect.Effect<EstablishedLease, TracedAttemptFailure, Scope.Scope> => {
     if (usesRelay) {
-      return traceRelayEstablishment(effect, attempt, nextGeneration, pendingRetry);
+      return traceRelayEstablishment(effect, attempt, nextGeneration, pendingRetry, wakeupReason);
     }
     return effect.pipe(
       Effect.map((lease) => ({
@@ -948,18 +958,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lastFailure: ConnectionAttemptError | null,
     pendingRetry: Option.Option<PendingRetryTrace>,
     synchronizedRoutes: Ref.Ref<number>,
+    wakeupReason: Option.Option<ConnectionWakeups.ConnectionWakeup>,
   ) =>
     traceEstablishment(
       establishConnection(attempt, nextGeneration, lastFailure, synchronizedRoutes),
       attempt,
       nextGeneration,
       pendingRetry,
+      wakeupReason,
     );
 
   const supervisorScope = yield* Scope.Scope;
   // Set while a resume probe is unanswered. The next attempt adopts it unless
   // the live socket answers first or the loop parks.
   let replacement: Replacement | undefined;
+  let replacementWakeupReason: ConnectionWakeups.ConnectionWakeup | undefined;
   // The replacement connected before the live socket answered, so the session
   // on screen stays until the next attempt publishes its successor.
   let replacementReady = false;
@@ -982,7 +995,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
         : Effect.void,
     );
-    return yield* traceEstablishment(dial, 1, lease.generation + 1, Option.none()).pipe(
+    const wakeupReason = Option.fromUndefinedOr(replacementWakeupReason);
+    replacementWakeupReason = undefined;
+    return yield* traceEstablishment(
+      dial,
+      1,
+      lease.generation + 1,
+      Option.none(),
+      wakeupReason,
+    ).pipe(
       Scope.provide(scope),
       Effect.map((established) => ({ ...established, scope })),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
@@ -1041,8 +1062,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         case "BetterRouteAvailable":
           break;
         case "Wakeup":
-          // An attempt that ran into a long suspension is likely stuck.
-          if (next.reason === "application-active-long") {
+          // A mobile foreground means the app can try again now. This also
+          // interrupts a stale route check that started before the app resumed.
+          if (
+            next.reason === "application-active-probe" ||
+            next.reason === "application-active-long"
+          ) {
             return true;
           }
           if (next.reason === "credentials-changed" && usesRelay) {
@@ -1267,6 +1292,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const armReplacement = Effect.fnUntraced(function* (signal: ConnectedLeaseSignal) {
         if (replacement !== undefined || replacementDue !== undefined) return;
         if (!isMobileResume(signal)) return;
+        if (signal._tag === "Wakeup") replacementWakeupReason = signal.reason;
         replacementDue = yield* Effect.forkChild(Effect.sleep(RESUME_REPLACEMENT_AFTER));
       });
       yield* armReplacement(next);
@@ -1360,6 +1386,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
+            yield* Ref.set(pendingWakeupReason, Option.none());
             yield* dropReplacement;
             recovery?.("answered");
             if (mobileResume) yield* confirmResume;
@@ -1424,6 +1451,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
     const synchronizedRoutes =
       adopting !== undefined ? replacementSynchronizedRoutes : yield* Ref.make(0);
+    const wakeupReason = yield* Ref.getAndSet(pendingWakeupReason, Option.none());
     const establishment = yield* Effect.raceAllFirst([
       Effect.exit(
         adopting !== undefined
@@ -1434,6 +1462,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               lastFailure,
               pendingRetry,
               synchronizedRoutes,
+              wakeupReason,
             ),
       ).pipe(
         Effect.map((exit): EstablishmentEvent => ({
@@ -1873,17 +1902,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     "wakeup-listener",
     wakeups.changes.pipe(
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
-      Stream.runForEach((reason) => {
-        // A mobile app switch can hide a network change even after a brief suspension.
-        const checkRoutes =
-          reason === "network-changed" ||
-          reason === "application-active-probe" ||
-          reason === "application-active-long";
-        if (recovery && checkRoutes && Ref.getUnsafe(intent).desired) recovery(reason);
-        return (checkRoutes ? forgetSilentRoutes : Effect.void).pipe(
-          Effect.andThen(signal({ _tag: "Wakeup", reason })),
-        );
-      }),
+      Stream.runForEach((reason) =>
+        Effect.gen(function* () {
+          // A mobile app switch can hide a network change even after a brief suspension.
+          const checkRoutes =
+            reason === "network-changed" ||
+            reason === "application-active-probe" ||
+            reason === "application-active-long";
+          if (checkRoutes) yield* Ref.set(pendingWakeupReason, Option.some(reason));
+          if (recovery && checkRoutes && Ref.getUnsafe(intent).desired) recovery(reason);
+          yield* (checkRoutes ? forgetSilentRoutes : Effect.void).pipe(
+            Effect.andThen(signal({ _tag: "Wakeup", reason })),
+          );
+        }),
+      ),
     ),
   );
   yield* keepRunning(

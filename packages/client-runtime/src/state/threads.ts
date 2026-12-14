@@ -1604,6 +1604,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               );
             const canResume =
               Option.isSome(latest.data) && !behindShell && !(yield* Ref.get(forceSnapshot));
+            yield* Effect.annotateCurrentSpan(
+              "connection.thread.resume.kind",
+              canResume ? "cursor" : "snapshot",
+            );
             yield* Ref.set(resuming, canResume);
             const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
             const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;

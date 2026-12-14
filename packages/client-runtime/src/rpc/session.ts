@@ -902,6 +902,12 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           }
         }),
       ),
+      Effect.onExit((exit) =>
+        Effect.annotateCurrentSpan(
+          "connection.probe.result",
+          Exit.isSuccess(exit) ? "answered" : "failed",
+        ),
+      ),
       Effect.withSpan("clientRuntime.connection.rpcSession.probe"),
     );
 

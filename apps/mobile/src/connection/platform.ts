@@ -45,9 +45,9 @@ const layerWakeups = Wakeups.layer({
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
-            let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
+            let backgroundedAtMs = AppState.currentState === "active" ? null : nowMs;
             return AppState.addEventListener("change", (state) => {
-              if (state === "background") {
+              if (state !== "active") {
                 backgroundedAtMs = Date.now();
                 return;
               }
