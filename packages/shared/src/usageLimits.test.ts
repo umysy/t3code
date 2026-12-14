@@ -1,3 +1,4 @@
+import { collectLimitNotices } from "./usageLimitsCopy.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -690,6 +691,21 @@ describe("pools", () => {
         },
       ],
     };
+    const notices = collectLimitNotices(
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [],
+              usageLimitSources: [hub, { ...hub, error: "Retry failed@example.com" }],
+            },
+          },
+        ],
+      ]),
+    );
+    expect(notices.join(" ")).not.toContain("failed@example.com");
     const failed = unshownFailedHubAccounts(
       new Map([
         [

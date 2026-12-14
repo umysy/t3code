@@ -11,6 +11,7 @@ import {
   type AccountPoolRow,
   type AccountSortMode,
   accountErrorMessage,
+  measuredWindows,
   getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
@@ -338,6 +339,7 @@ function AccountCard({
   const locale = useLocale();
   const color = useAccountColor(account);
   const plan = accountPlan(account);
+  const windows = measuredWindows(account, now);
   const errored = isAccountInErrorState(account);
   const subscription = account.subscription;
   const source = formatAccountOrigins(account);
@@ -355,7 +357,7 @@ function AccountCard({
       : null,
     billingPeriod || null,
     source ? gt`Via ${{ source }}` : null,
-    checkedAt && !account.limits.unavailable ? gt`Updated ${{ time: checkedAt }}` : null,
+    checkedAt && (!errored || windows.length > 0) ? gt`Updated ${{ time: checkedAt }}` : null,
   ].filter((part): part is string => Boolean(part));
   return (
     <View
@@ -381,13 +383,13 @@ function AccountCard({
         <ErrorNotice account={account} onRetry={onRetry} refreshing={refreshing} />
       ) : account.sourceError ? (
         <Text className="text-xs text-warning-foreground">
-          {gt`Showing the last known quota data: ${{ error: account.sourceError }}`}
+          {gt`Showing the last known quota data: ${{ error: accountErrorMessage(account) ?? "" }}`}
         </Text>
       ) : null}
 
-      {account.limits.windows.length > 0 ? (
+      {windows.length > 0 ? (
         <View className="gap-3">
-          {account.limits.windows.map((window) => (
+          {windows.map((window) => (
             <WindowDetail
               key={`${window.kind}:${window.id}`}
               window={window}
@@ -471,11 +473,14 @@ function MatrixRow({
   const color = useAccountColor(account);
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
+  const showWarningWithQuota =
+    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay);
+  const errorOnly = errored && !showWarningWithQuota;
   const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
   const locale = useLocale();
   const checked = formatCmaTimestamp(account.limits.checkedAt, locale);
   const stamp =
-    checked && !account.limits.unavailable ? (
+    checked && !errorOnly ? (
       <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
         {stale ? "⚠ " : ""}
         {gt`Updated ${{ time: checked }}`}
@@ -501,12 +506,12 @@ function MatrixRow({
           accessibilityHint={gt`Show account details`}
           onPress={onToggle}
           className={
-            isMultiPool && !errored
+            isMultiPool && !errorOnly
               ? "min-h-[52px] min-w-0 flex-1 gap-2 px-2 py-2 active:opacity-60"
               : "min-h-[52px] min-w-0 flex-1 flex-row items-center gap-3 px-2 py-2 active:opacity-60"
           }
         >
-          {isMultiPool && !errored ? (
+          {isMultiPool && !errorOnly ? (
             <>
               <View className="flex-row items-center gap-2">
                 <View className="min-w-0 flex-1 gap-1">
@@ -514,6 +519,11 @@ function MatrixRow({
                     {accountLabel(account, revealed)}
                   </Text>
                   {stamp}
+                  {showWarningWithQuota ? (
+                    <Text className="text-xs text-warning-foreground">
+                      {accountErrorMessage(account)}
+                    </Text>
+                  ) : null}
                   <View className="flex-row flex-wrap items-center gap-1.5">
                     <ExpiryPill account={account} now={now} />
                     <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
@@ -564,6 +574,11 @@ function MatrixRow({
                   {accountLabel(account, revealed)}
                 </Text>
                 {stamp}
+                {showWarningWithQuota ? (
+                  <Text className="text-xs text-warning-foreground">
+                    {accountErrorMessage(account)}
+                  </Text>
+                ) : null}
                 <View className="flex-row flex-wrap items-center gap-1.5">
                   <ExpiryPill account={account} now={now} />
                   <ResetCreditsPill credits={account.limits.resetCredits} now={now} />
@@ -575,7 +590,7 @@ function MatrixRow({
                   ) : null}
                 </View>
               </View>
-              {errored ? (
+              {errorOnly ? (
                 <Text className="max-w-[45%] text-xs text-warning-foreground" numberOfLines={2}>
                   {accountErrorMessage(account) ?? gt`Quota data is unavailable.`}
                 </Text>

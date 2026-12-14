@@ -3378,7 +3378,7 @@ export const layerWsRpc = (
               yield* usageLimitSources.requestRefresh({
                 fresh: input.fresh === true,
                 refreshSources: input.fresh
-                  ? usageLimitSources.refreshFresh
+                  ? usageLimitSources.refreshFreshLive
                   : usageLimitSources.refresh,
                 refreshProviders: providerRegistry.refreshUsageLimits(undefined, {
                   fresh: input.fresh === true,

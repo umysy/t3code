@@ -87,6 +87,30 @@ describe("UsageAccountMatrixSection", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("keeps measured quota and warning visible together without exposing email", async () => {
+    const accounts = cmaAccounts().map((a) =>
+      a.limits.unavailable
+        ? {
+            ...a,
+            limits: {
+              ...a.limits,
+              unavailable: { ...a.limits.unavailable, message: "Cooling down broken@example.com" },
+              windows: [
+                { id: "weekly", kind: "weekly" as const, label: "Weekly", usedPercent: 17 },
+              ],
+            },
+          }
+        : a,
+    );
+    await using screen = await render(
+      <UsageAccountMatrixSection accounts={accounts} now={Date.parse(checkedAt)} />,
+    );
+    const row = screen.getByRole("button", { name: /Cooling down/ });
+    await expect.element(row.getByText("83%")).toBeVisible();
+    await expect.element(row.getByText(/Updated/)).toBeVisible();
+    await expect.element(row.getByText("Cooling down •••", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/broken@example\.com/)).not.toBeInTheDocument();
+  });
   it("marks old measurements without requiring the user to expand the account", async () => {
     const accounts = cmaAccounts();
     await using screen = await render(

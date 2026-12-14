@@ -3061,6 +3061,14 @@ it.effect(
             ),
             Effect.asVoid,
           ),
+          refreshFreshLive: Deferred.await(refreshFinished).pipe(
+            Effect.andThen(
+              PubSub.publish(sourceChanges, [
+                { ...initialSource, checkedAt: "2026-10-25T00:02:00.000Z" },
+              ]),
+            ),
+            Effect.asVoid,
+          ),
           requestRefresh: (input) =>
             Effect.all([input.refreshSources, input.refreshProviders], {
               concurrency: "unbounded",

@@ -4,9 +4,12 @@ import {
   type ProviderConsumeResetCreditResult,
   type ServerProviderResetCreditOption,
 } from "@t3tools/contracts";
+import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 // oxlint-disable effecttsgo/deterministic-keys, effecttsgo/global-date -- Parses codex-multi-auth output and its wall-clock timestamps.
@@ -62,10 +65,10 @@ export interface CmaUsageAccount {
 
 export type CmaProbeFailureKind = "notInstalled" | "commandFailed" | "timedOut" | "invalidJson";
 
-export type CmaCommand = "status" | "limits" | "resets" | "subscription";
+export type CmaCommand = "status" | "forecast" | "limits" | "resets" | "subscription";
 
 export class CmaProbeFailure extends Schema.TaggedError<CmaProbeFailure>()("CmaProbeFailure", {
-  command: Schema.Literals(["status", "limits", "resets", "subscription"]),
+  command: Schema.Literals(["status", "forecast", "limits", "resets", "subscription"]),
   kind: Schema.Literals(["notInstalled", "commandFailed", "timedOut", "invalidJson"]),
 }) {
   override get message(): string {
@@ -87,6 +90,10 @@ const isCmaProbeFailure = Schema.is(CmaProbeFailure);
 export class CmaUsageReader extends Context.Service<
   CmaUsageReader,
   {
+    readonly readProgress: (
+      live: boolean,
+      publish: (accounts: readonly CmaUsageAccount[]) => Effect.Effect<void>,
+    ) => Effect.Effect<readonly CmaUsageAccount[], CmaProbeFailure>;
     readonly read: Effect.Effect<ReadonlyArray<CmaUsageAccount>, CmaProbeFailure>;
     readonly resolveAccountRef: (accountId: string) => Effect.Effect<string, UsageLimitSourceError>;
     readonly redeemResetCredit: (
@@ -221,7 +228,7 @@ const quotaWindow = (
   }
   const windowMinutes = optionalNumber(value, "windowMinutes");
   if (
-    ("windowMinutes" in value && windowMinutes === undefined) ||
+    (value.windowMinutes != null && windowMinutes === undefined) ||
     (windowMinutes !== undefined && windowMinutes < 0)
   ) {
     throw new CmaProbeFailure({ command, kind: "invalidJson" });
@@ -229,7 +236,7 @@ const quotaWindow = (
   if (windowMinutes === 0) return undefined;
   const resetAtMs = optionalNumber(value, "resetAtMs");
   if (
-    ("resetAtMs" in value && resetAtMs === undefined) ||
+    (value.resetAtMs != null && resetAtMs === undefined) ||
     (resetAtMs !== undefined && resetAtMs < 0)
   ) {
     throw new CmaProbeFailure({ command, kind: "invalidJson" });
@@ -674,19 +681,94 @@ const make = Effect.gen(function* () {
     return result.stdout.trim().length > 0 ? result.stdout : result.stderr;
   });
 
-  const read = Effect.gen(function* () {
-    const observedAt = DateTime.formatIso(yield* DateTime.now);
+  const metadata = yield* Cache.make({
+    capacity: 1,
+    timeToLive: "5 minutes",
+    lookup: Effect.fn("CmaUsageReader.readMetadata")(function* (_identity: string) {
+      const resetsResult = yield* runText("resets", ["list", "--refresh"], "30 seconds").pipe(
+        Effect.result,
+      );
+      const resets =
+        resetsResult._tag === "Success" ? parseCmaResetsList(resetsResult.success) : [];
+      const subscriptionResult = yield* runJson("subscription").pipe(Effect.result);
+      const subscriptions =
+        subscriptionResult._tag === "Success"
+          ? yield* Effect.try({
+              try: () => accountList(subscriptionResult.success, "subscription"),
+              catch: (error) =>
+                isCmaProbeFailure(error)
+                  ? error
+                  : new CmaProbeFailure({ command: "subscription", kind: "invalidJson" }),
+            }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
+          : [];
+      return { subscriptions, resets };
+    }),
+  });
+
+  const readStatus = Effect.gen(function* () {
     const statusValue = yield* runJson("status");
-    const status = yield* Effect.try({
+    return yield* Effect.try({
       try: () => accountList(statusValue, "status"),
       catch: (error) =>
         isCmaProbeFailure(error)
           ? error
           : new CmaProbeFailure({ command: "status", kind: "invalidJson" }),
     });
-    const limitsResult = yield* runJson("limits", ["--refresh"], "30 seconds").pipe(Effect.result);
+  });
+
+  const lastLiveAt = yield* Ref.make<number | undefined>(undefined);
+  const readProgress = Effect.fn("CmaUsageReader.readProgress")(function* (
+    live: boolean,
+    publish: (accounts: readonly CmaUsageAccount[]) => Effect.Effect<void>,
+  ) {
+    const now = yield* DateTime.now;
+    const observedAt = DateTime.formatIso(now);
+    const nowMs = DateTime.toEpochMillis(now);
+    const initial = yield* readStatus;
+    // CMA skips quota probes for five minutes but still fetches unrelated reserve usage.
+    const refresh = initial.some((record) => {
+      if (record.enabled === false) return false;
+      const quota = isRecord(record.quota) ? record.quota : {};
+      const updated = optionalNumber(quota, "updatedAt");
+      if (updated === undefined || updated > nowMs || nowMs - updated >= 300_000) return true;
+      const windows = tryParseLimitsQuota(quota)?.windows;
+      return (
+        !windows?.length ||
+        windows.some((window) => window.resetsAt && Date.parse(window.resetsAt) <= nowMs)
+      );
+    });
+    const identityOf = (records: readonly JsonRecord[]) =>
+      JSON.stringify(
+        records.map((record, index) => [
+          accountIdentity(record, index),
+          record.email ?? labelEmail(record),
+          record.workspaceId,
+          record.resetCreditsAvailable,
+        ]),
+      );
+    const existing = Option.getOrUndefined(yield* Cache.getOption(metadata, identityOf(initial)));
+    const probe =
+      live &&
+      initial.some((record) => record.enabled !== false) &&
+      (yield* Ref.modify(lastLiveAt, (last) =>
+        last !== undefined && nowMs - last < 60000
+          ? ([false, last] as const)
+          : ([true, nowMs] as const),
+      ));
+    if (probe || refresh || !existing) {
+      yield* publish(
+        normalizeAccounts(initial, existing?.subscriptions ?? [], observedAt, [], existing?.resets),
+      );
+    }
+    const liveResult = probe
+      ? yield* runJson("forecast", ["--live"], "30 seconds").pipe(Effect.result)
+      : undefined;
+    const limitsResult =
+      refresh && !probe
+        ? yield* runJson("limits", ["--refresh"], "30 seconds").pipe(Effect.result)
+        : undefined;
     const limits =
-      limitsResult._tag === "Success"
+      limitsResult?._tag === "Success"
         ? yield* Effect.try({
             try: () => accountList(limitsResult.success, "limits"),
             catch: (error) =>
@@ -695,23 +777,40 @@ const make = Effect.gen(function* () {
                 : new CmaProbeFailure({ command: "limits", kind: "invalidJson" }),
           }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
         : [];
-    const resetsResult = yield* runText("resets", ["list", "--refresh"], "30 seconds").pipe(
-      Effect.result,
-    );
-    const resets = resetsResult._tag === "Success" ? parseCmaResetsList(resetsResult.success) : [];
-    const subscriptionResult = yield* runJson("subscription").pipe(Effect.result);
-    const subscriptions =
-      subscriptionResult._tag === "Success"
-        ? yield* Effect.try({
-            try: () => accountList(subscriptionResult.success, "subscription"),
-            catch: (error) =>
-              isCmaProbeFailure(error)
-                ? error
-                : new CmaProbeFailure({ command: "subscription", kind: "invalidJson" }),
-          }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<JsonRecord>))
-        : [];
+    const status =
+      limitsResult?._tag === "Success" || liveResult?._tag === "Success"
+        ? yield* readStatus.pipe(Effect.orElseSucceed(() => initial))
+        : initial;
+    const identity = identityOf(status);
+    if (status !== initial) {
+      const previous = identity === identityOf(initial) ? existing : undefined;
+      yield* publish(
+        normalizeAccounts(
+          status,
+          previous?.subscriptions ?? [],
+          observedAt,
+          limits,
+          previous?.resets,
+        ),
+      );
+    }
+    if (liveResult?._tag === "Failure") return yield* liveResult.failure;
+    if (liveResult?._tag === "Success") {
+      const report = liveResult.success;
+      if (
+        !isRecord(report) ||
+        report.liveProbe !== true ||
+        (Array.isArray(report.probeErrors) && report.probeErrors.length > 0) ||
+        status === initial
+      ) {
+        return yield* new CmaProbeFailure({ command: "forecast", kind: "commandFailed" });
+      }
+    }
+    const { subscriptions, resets } = yield* Cache.get(metadata, identity);
     return normalizeAccounts(status, subscriptions, observedAt, limits, resets);
   });
+
+  const read = readProgress(false, () => Effect.void);
 
   const resolveAccountRef = Effect.fn("CmaUsageReader.resolveAccountRef")(function* (
     accountId: string,
@@ -790,10 +889,16 @@ const make = Effect.gen(function* () {
         detail: "codex-multi-auth resets redeem returned an unexpected response.",
       });
     }
+    yield* Cache.invalidateAll(metadata);
     return { outcome } satisfies ProviderConsumeResetCreditResult;
   });
 
-  return { read, resolveAccountRef, redeemResetCredit } satisfies CmaUsageReader["Service"];
+  return {
+    read,
+    readProgress,
+    resolveAccountRef,
+    redeemResetCredit,
+  } satisfies CmaUsageReader["Service"];
 });
 
 export const layer = Layer.effect(CmaUsageReader, make);
