@@ -46,6 +46,20 @@ const limitsRefreshes = new Map<
   { readonly done: Promise<unknown>; readonly automatic: boolean }
 >();
 
+// Longer than the server's slowest limits read; an answer lost on reconnect would otherwise block every later refresh.
+const LIMITS_REFRESH_TIMEOUT_MS = 90_000;
+
+function withRefreshTimeout<A>(refresh: Promise<A>): Promise<A | undefined> {
+  let timer: Parameters<typeof clearTimeout>[0];
+  return Promise.race([
+    refresh,
+    new Promise<undefined>((resolve) => {
+      // oxlint-disable-next-line effecttsgo/global-timers -- plain async function outside an Effect runtime
+      timer = setTimeout(resolve, LIMITS_REFRESH_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 export async function refreshUsageLimits<A>(
   environmentId: EnvironmentId,
   refresh: () => Promise<A>,
@@ -60,7 +74,9 @@ export async function refreshUsageLimits<A>(
   if (automatic && Date.now() < refreshAfter) return;
   // A manual refresh asks providers to read again, so it runs after an automatic one, not with it.
   const entry = {
-    done: (pending?.done.catch(() => undefined) ?? Promise.resolve()).then(refresh),
+    done: (pending?.done.catch(() => undefined) ?? Promise.resolve()).then(() =>
+      withRefreshTimeout(refresh()),
+    ),
     automatic,
   };
   limitsRefreshAfter.delete(environmentId);

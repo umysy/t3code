@@ -63,6 +63,24 @@ describe("CMA usage reader", () => {
     );
     expect(accounts.map((account) => Boolean(account.error))).toEqual([true, true, true, false]);
   });
+  it("treats a rate-limited account whose window is spent as limited, not unavailable", () => {
+    const [spent, unexplained] = CmaUsageReader.normalizeCmaUsage(
+      {
+        accounts: [100, 40].map((usedPercent, index) => ({
+          id: String(index),
+          markers: ["rate-limited"],
+          quota: {
+            updatedAt: 1700000000000,
+            primary: { usedPercent, windowMinutes: 300, resetAtMs: 1700001000000 },
+          },
+        })),
+      },
+      { accounts: [] },
+      "2023-11-14T22:13:20.000Z",
+    );
+    expect(spent?.error).toBeUndefined();
+    expect(unexplained?.error).toBe("Codex account temporarily unavailable.");
+  });
   it("normalizes every account and both quota windows", () => {
     const status = {
       accounts: [

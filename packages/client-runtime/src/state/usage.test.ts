@@ -155,4 +155,20 @@ describe("limits refresh cooldown", () => {
     expect(newCheck).toHaveBeenCalledTimes(1);
     expect(otherManual).not.toHaveBeenCalled();
   });
+
+  it("stops waiting on a refresh that never answers so later refreshes run", async () => {
+    vi.useFakeTimers();
+    try {
+      const id = EnvironmentId.make("limits-hung");
+      const hung = refreshUsageLimits(id, () => new Promise<string>(() => {}));
+      const retry = vi.fn(async () => "fresh limits");
+      const queued = refreshUsageLimits(id, retry);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(await hung).toBeUndefined();
+      expect(await queued).toBeUndefined();
+      expect(await refreshUsageLimits(id, retry)).toBe("fresh limits");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -697,6 +697,8 @@ export function unshownFailedHubAccounts(
   const failed = new Map<UsageLimitSourceAccount, string>();
   for (const [environmentId, presentation] of presentations) {
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      // CMA accounts always keep a matrix row that shows their error.
+      if (isCmaSource(source)) continue;
       for (const account of source.accounts) {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
         const row = hubRowKey(resolveKey, environmentId, source, account);

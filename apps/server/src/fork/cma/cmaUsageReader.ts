@@ -523,7 +523,9 @@ const normalizeAccounts = (
       (marker) => marker.startsWith("token-invalid") || marker.startsWith("cooldown:auth-failure"),
     )
       ? "Codex sign-in required."
-      : markers.some((marker) => marker === "rate-limited" || marker.startsWith("cooldown:"))
+      : markers.some((marker) => marker === "rate-limited" || marker.startsWith("cooldown:")) &&
+          // A spent window with a reset time already explains the limit; the row shows it.
+          !windows.some((window) => window.usedPercent >= 100 && window.resetsAt !== undefined)
         ? "Codex account temporarily unavailable."
         : undefined;
     const error =
