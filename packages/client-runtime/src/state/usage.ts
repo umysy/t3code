@@ -43,47 +43,62 @@ export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): stri
 const limitsRefreshAfter = new Map<EnvironmentId, number>();
 const limitsRefreshes = new Map<
   EnvironmentId,
-  { readonly done: Promise<unknown>; readonly automatic: boolean }
+  {
+    readonly done: Promise<unknown>;
+    readonly automatic: boolean;
+    readonly controller: AbortController;
+  }
 >();
 
-// Longer than the server's slowest limits read; an answer lost on reconnect would otherwise block every later refresh.
-const LIMITS_REFRESH_TIMEOUT_MS = 90_000;
+const LIMITS_REFRESH_TIMEOUT_MS = 5_000;
 
-function withRefreshTimeout<A>(refresh: Promise<A>): Promise<A | undefined> {
+function withRefreshTimeout<A>(
+  refresh: Promise<A>,
+  controller: AbortController,
+): Promise<A | undefined> {
   let timer: Parameters<typeof clearTimeout>[0];
   return Promise.race([
     refresh,
     new Promise<undefined>((resolve) => {
-      // oxlint-disable-next-line effecttsgo/global-timers -- plain async function outside an Effect runtime
-      timer = setTimeout(resolve, LIMITS_REFRESH_TIMEOUT_MS);
+      // oxlint-disable-next-line effecttsgo/global-timers -- this client boundary owns the request timeout
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(undefined);
+      }, LIMITS_REFRESH_TIMEOUT_MS);
     }),
   ]).finally(() => clearTimeout(timer));
 }
 
 export async function refreshUsageLimits<A>(
   environmentId: EnvironmentId,
-  refresh: () => Promise<A>,
+  refresh: (signal?: AbortSignal) => Promise<A>,
   automatic = false,
 ): Promise<A | undefined> {
   const pending = limitsRefreshes.get(environmentId);
-  if (pending !== undefined && (automatic || !pending.automatic)) {
-    return automatic ? undefined : ((await pending.done) as A);
+  if (pending !== undefined) {
+    if (automatic) return;
+    if (!pending.automatic) return (await pending.done) as A;
+    pending.controller.abort();
   }
   const refreshAfter = limitsRefreshAfter.get(environmentId) ?? 0;
   // oxlint-disable-next-line effecttsgo/global-date -- plain async function that throttles automatic refreshes against a wall-clock cooldown
   if (automatic && Date.now() < refreshAfter) return;
   // A manual refresh asks providers to read again, so it runs after an automatic one, not with it.
+  const controller = new AbortController();
   const entry = {
-    done: (pending?.done.catch(() => undefined) ?? Promise.resolve()).then(() =>
-      withRefreshTimeout(refresh()),
+    done: withRefreshTimeout(
+      Promise.resolve().then(() => refresh(controller.signal)),
+      controller,
     ),
     automatic,
+    controller,
   };
   limitsRefreshAfter.delete(environmentId);
   limitsRefreshes.set(environmentId, entry);
   try {
     const result = await entry.done;
     if (
+      result !== undefined &&
       limitsRefreshes.get(environmentId) === entry &&
       !(
         typeof result === "object" &&

@@ -3025,7 +3025,9 @@ it.effect(
       const providerChanges = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
       const providerPulled = yield* Queue.unbounded<void>();
       const sourceChanges = yield* PubSub.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
+      const refreshFinished = yield* Deferred.make<void>();
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+      const refreshResponses = yield* Queue.unbounded<unknown>();
       const configRpcServices = Layer.mergeAll(
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({
@@ -3039,6 +3041,7 @@ it.effect(
           streamChanges: Stream.fromQueue(providerChanges).pipe(
             Stream.tap(() => Queue.offer(providerPulled, undefined)),
           ),
+          refreshUsageLimits: () => Deferred.await(refreshFinished),
         }),
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
           listInstances: Effect.succeed([
@@ -3050,6 +3053,14 @@ it.effect(
         }),
         Layer.mock(UsageLimitSources.UsageLimitSources)({
           current: Effect.succeed([initialSource]),
+          refreshFresh: Deferred.await(refreshFinished).pipe(
+            Effect.andThen(
+              PubSub.publish(sourceChanges, [
+                { ...initialSource, checkedAt: "2026-10-25T00:05:00.000Z" },
+              ]),
+            ),
+            Effect.asVoid,
+          ),
           get streamChanges() {
             return Stream.unwrap(
               Effect.map(PubSub.subscribe(sourceChanges), (subscription) =>
@@ -3092,7 +3103,7 @@ it.effect(
       );
 
       const server = yield* RpcServer.makeNoSerialization(
-        RpcGroup.make(WsSubscribeServerConfigRpc),
+        RpcGroup.make(WsSubscribeServerConfigRpc, WsServerRefreshProvidersRpc),
         {
           ...WS_RPC_SERVER_OPTIONS,
           onFromServer: (response) =>
@@ -3100,7 +3111,9 @@ it.effect(
               ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
                   discard: true,
                 })
-              : Effect.void,
+              : response._tag === "Exit" && response.exit._tag === "Success"
+                ? Queue.offer(refreshResponses, response.exit.value)
+                : Effect.void,
         },
       ).pipe(
         Effect.provide(
@@ -3144,6 +3157,21 @@ it.effect(
       assert.equal(initialSourcesEvent.type, "usageLimitSourcesUpdated");
       const fullSourceEventBytes = JSON.stringify(initialSourcesEvent).length;
       yield* ack;
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("refresh-limits"),
+        tag: WS_METHODS.serverRefreshProviders,
+        payload: { limitsOnly: true, fresh: true },
+        headers: Headers.empty,
+      });
+      assert.deepEqual(yield* Queue.take(refreshResponses), { providers: [] });
+      yield* Deferred.succeed(refreshFinished, undefined);
+      const refreshedSources = yield* Queue.take(responses);
+      if (refreshedSources.type !== "usageLimitSourcesUpdated") {
+        return yield* Effect.die("Expected refreshed usage limit sources");
+      }
+      assert.equal(refreshedSources.payload.sources[0]?.checkedAt, "2026-10-25T00:05:00.000Z");
 
       // 1. Provider health tick with only checkedAt changes sends a tiny checkStampsUpdated delta.
       yield* Queue.offer(providerChanges, [

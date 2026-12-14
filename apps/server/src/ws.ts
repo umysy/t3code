@@ -3367,6 +3367,8 @@ export const layerWsRpc = (
               return { providers: [] };
             }
             if (input.limitsOnly === true) {
+              // The config stream carries the refreshed limits. The RPC only acknowledges the
+              // request so a slow provider probe cannot hold the Usage page's Retry button.
               yield* Effect.all(
                 [
                   input.instanceId === undefined
@@ -3379,7 +3381,7 @@ export const layerWsRpc = (
                   }),
                 ],
                 { concurrency: "unbounded", discard: true },
-              );
+              ).pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach);
               return { providers: [] };
             }
             if (input.refreshModels) {

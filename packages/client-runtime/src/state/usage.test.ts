@@ -141,32 +141,45 @@ describe("limits refresh cooldown", () => {
   it("runs a manual refresh after an automatic one and shares it with later refreshes", async () => {
     const id = EnvironmentId.make("limits-in-flight");
     const oldCheck = Promise.withResolvers<string>();
-    const first = refreshUsageLimits(id, () => oldCheck.promise, true);
+    let oldSignal: AbortSignal | undefined;
+    const first = refreshUsageLimits(
+      id,
+      (signal) => {
+        oldSignal = signal;
+        return oldCheck.promise;
+      },
+      true,
+    );
     const newCheck = vi.fn(async () => "new limits");
     const manual = refreshUsageLimits(id, newCheck);
     const otherManual = vi.fn(async () => "other limits");
     const joined = refreshUsageLimits(id, otherManual);
     expect(await refreshUsageLimits(id, newCheck, true)).toBeUndefined();
-    expect(newCheck).not.toHaveBeenCalled();
-    oldCheck.resolve("old limits");
-    expect(await first).toBe("old limits");
+    await Promise.resolve();
+    expect(newCheck).toHaveBeenCalledTimes(1);
     expect(await manual).toBe("new limits");
     expect(await joined).toBe("new limits");
-    expect(newCheck).toHaveBeenCalledTimes(1);
+    expect(oldSignal?.aborted).toBe(true);
+    oldCheck.resolve("old limits");
+    expect(await first).toBe("old limits");
     expect(otherManual).not.toHaveBeenCalled();
   });
 
-  it("stops waiting on a refresh that never answers so later refreshes run", async () => {
+  it("aborts and clears a refresh that never answers", async () => {
     vi.useFakeTimers();
     try {
       const id = EnvironmentId.make("limits-hung");
-      const hung = refreshUsageLimits(id, () => new Promise<string>(() => {}));
-      const retry = vi.fn(async () => "fresh limits");
-      const queued = refreshUsageLimits(id, retry);
-      await vi.advanceTimersByTimeAsync(90_000);
+      let signal: AbortSignal | undefined;
+      const hung = refreshUsageLimits(id, (requestSignal) => {
+        signal = requestSignal;
+        return new Promise<string>(() => {});
+      });
+      const joined = refreshUsageLimits(id, async () => "joined limits");
+      await vi.advanceTimersByTimeAsync(5_000);
       expect(await hung).toBeUndefined();
-      expect(await queued).toBeUndefined();
-      expect(await refreshUsageLimits(id, retry)).toBe("fresh limits");
+      expect(await joined).toBeUndefined();
+      expect(signal?.aborted).toBe(true);
+      expect(await refreshUsageLimits(id, async () => "fresh limits")).toBe("fresh limits");
     } finally {
       vi.useRealTimers();
     }

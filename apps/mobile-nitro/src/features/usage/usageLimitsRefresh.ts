@@ -23,12 +23,12 @@ export async function refreshEnvironmentLimits(
   // they were started and the newest outcome always wins.
   const result = await refreshUsageLimits(
     environmentId,
-    () =>
+    (signal) =>
       runAtomCommand(
         registry,
         serverEnvironment.refreshProviders,
         { environmentId, input: { limitsOnly: true, fresh: options.automatic !== true } },
-        { reportFailure: false },
+        { reportFailure: false, signal },
       ),
     options.automatic,
   );
