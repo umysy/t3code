@@ -20,6 +20,14 @@ Run the scenario stack with a separate home. Scenario startup sets `T3CODE_ENVIR
 vp run scenarios:prove
 ```
 
+For a repeatable Usage screen, prepend `scripts/fixtures/cma-usage` to the test server's `PATH`. The fixture command refuses every role other than `test` and returns three accounts, including one disabled account, both quota windows, subscription expiry, and renewal metadata. Set `T3_CMA_FIXTURE_FAIL=1` before a forced refresh, or configure `T3_CMA_FIXTURE_FAIL_FILE` and create its marker file, to verify that the last good snapshot remains visible. Remove the variable or marker file and refresh again.
+
+```powershell
+$env:T3CODE_ENVIRONMENT_ROLE = "test"
+$env:PATH = "$(Resolve-Path scripts/fixtures/cma-usage);$env:PATH"
+vp run dev --home-dir .t3/cma-test --no-seed --memory-limit-gb 6
+```
+
 The CMA Usage test data must cover three accounts, a disabled account, both quota windows, subscription expiry, and retention after a failed refresh. Verify the Usage page in every available client before promotion.
 
 ## Promotion
