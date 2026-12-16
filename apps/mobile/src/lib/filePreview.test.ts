@@ -149,6 +149,7 @@ vi.mock("./videoAudioSession", () => ({
   useFullscreenVideoOpen: () => false,
 }));
 vi.mock("../state/assets", () => ({
+  peekAssetUrl: () => null,
   useRefreshAssetUrl: () => audio.refresh,
   useAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
   assetEnvironment: {},

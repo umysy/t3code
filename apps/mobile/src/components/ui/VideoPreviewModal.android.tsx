@@ -16,7 +16,7 @@ import {
   type MediaVideoPreviewSource,
   type VideoPreviewSource,
 } from "../../lib/videoPreviewSource";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { peekAssetUrl, useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { usePreparedConnection } from "../../state/session";
 import { AppText } from "./AppText";
 import { MediaPreviewHeader } from "../MediaPreviewHeader";
@@ -44,7 +44,14 @@ function useMediaPlayback(source: MediaVideoPreviewSource): PlaybackState {
   return {
     uri,
     ...(resource !== null
-      ? { resolvePlaybackUri: async () => mediaVideoPreviewUri(source, await refreshAssetUrl()) }
+      ? {
+          resolvePlaybackUri: async () =>
+            mediaVideoPreviewUri(
+              source,
+              (environmentId === null ? null : peekAssetUrl(environmentId, resource)) ??
+                (await refreshAssetUrl()),
+            ),
+        }
       : {}),
     unavailable:
       uri === null &&

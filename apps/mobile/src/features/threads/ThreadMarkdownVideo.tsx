@@ -1,7 +1,7 @@
 import { useGT } from "gt-react-native";
 import { createContext, useContext } from "react";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { peekAssetUrl, useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import {
   mediaVideoPreviewUri,
   mediaVideoThumbnailKey,
@@ -40,7 +40,11 @@ export function ThreadMarkdownVideo(props: {
       uri={uri}
       resolvePlaybackUri={
         "resource" in source
-          ? async () => mediaVideoPreviewUri(source, await refreshAssetUrl())
+          ? async () =>
+              mediaVideoPreviewUri(
+                source,
+                peekAssetUrl(source.environmentId, source.resource) ?? (await refreshAssetUrl()),
+              )
           : undefined
       }
       name={source.name}

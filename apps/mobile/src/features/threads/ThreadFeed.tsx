@@ -276,6 +276,7 @@ import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import {
   assetEnvironment,
+  peekAssetUrl,
   useAssetUrl,
   useAssetUrlState,
   useRefreshAssetUrl,
@@ -790,18 +791,23 @@ function MessageAttachmentFile(props: {
       }
     };
     void (async () => {
-      const result = await createAssetUrl({
-        environmentId: props.environmentId,
-        input: {
-          resource,
-        },
-      });
-      if (controller.signal.aborted) return finish(null);
-      if (result._tag === "Failure") {
-        const error = squashAtomCommandFailure(result);
-        return finish(errorDisplayMessage(error, m) ?? gt("The attachment is unavailable."));
+      const cached = peekAssetUrl(props.environmentId, resource, httpBaseUrl);
+      let url = cached;
+      if (url === null) {
+        const result = await createAssetUrl({
+          environmentId: props.environmentId,
+          input: {
+            resource,
+          },
+        });
+        if (controller.signal.aborted) return finish(null);
+        if (result._tag === "Failure") {
+          const error = squashAtomCommandFailure(result);
+          return finish(errorDisplayMessage(error, m) ?? gt("The attachment is unavailable."));
+        }
+        url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
       }
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      if (controller.signal.aborted) return finish(null);
       if (url === null) return finish(gt("The attachment could not be opened."));
       const shared = await settlePromise(() =>
         downloadAndShareAttachment({
