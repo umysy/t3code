@@ -274,7 +274,12 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
+import {
+  assetEnvironment,
+  useAssetUrl,
+  useAssetUrlState,
+  useRefreshAssetUrl,
+} from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
@@ -542,6 +547,7 @@ function AssistantForkButton(props: {
 
 function MessageImage(props: {
   readonly source: ComponentPropsWithRef<typeof ExpoImage>["source"];
+  readonly recyclingKey?: string;
   readonly className: string;
   readonly maxWidth?: number;
   readonly height?: number;
@@ -587,6 +593,8 @@ function MessageImage(props: {
       <ExpoImage
         source={props.source}
         cachePolicy="memory-disk"
+        priority="high"
+        recyclingKey={props.recyclingKey}
         style={{ width: "100%", height: "100%" }}
         contentFit={contentFit}
         placeholder={props.handoff ? { uri: props.handoff.uri } : undefined}
@@ -659,6 +667,7 @@ function MessageAttachmentImage(props: {
       <MessageImage
         key={props.attachmentId}
         source={source}
+        recyclingKey={`attachment:${props.environmentId}:${props.attachmentId}`}
         className={props.className}
         maxWidth={props.maxWidth}
         height={props.height}
@@ -724,12 +733,24 @@ function MessageAttachmentFile(props: {
   const sourceIdentifier = useId();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
+  const { attachment } = props;
+  const resource = useMemo(
+    () => ({
+      _tag: "attachment" as const,
+      attachmentId: attachment.id,
+      fileName: attachment.name,
+      mimeType: attachment.mimeType,
+    }),
+    [attachment.id, attachment.mimeType, attachment.name],
+  );
+  // Visible file rows authorize their URL while the user is reading the thread.
+  // Opening a document can then use the same URL without a second round trip.
+  useAssetUrlState(props.available === false ? null : props.environmentId, resource);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     refresh: true,
     reportFailure: false,
   });
   const preparedConnection = usePreparedConnection(props.environmentId);
-  const { attachment } = props;
   const videoType = videoMimeType(attachment);
   const isPdf = isPdfFile(attachment);
   const fileTypeLabel = isPdf
@@ -772,12 +793,7 @@ function MessageAttachmentFile(props: {
       const result = await createAssetUrl({
         environmentId: props.environmentId,
         input: {
-          resource: {
-            _tag: "attachment",
-            attachmentId: attachment.id,
-            fileName: attachment.name,
-            mimeType: attachment.mimeType,
-          },
+          resource,
         },
       });
       if (controller.signal.aborted) return finish(null);
@@ -809,12 +825,7 @@ function MessageAttachmentFile(props: {
           kind: "pdf",
           name: attachment.name,
           environmentId: props.environmentId,
-          resource: {
-            _tag: "attachment",
-            attachmentId: attachment.id,
-            fileName: attachment.name,
-            mimeType: "application/pdf",
-          },
+          resource: { ...resource, mimeType: "application/pdf" },
           sourceIdentifier,
         })
       : navigation.navigate("ThreadAttachment", {

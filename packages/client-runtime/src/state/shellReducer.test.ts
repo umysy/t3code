@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  advanceShellSnapshotSequence,
   applyShellStreamEvent,
   applyShellStreamEvents,
   type ShellStreamEvent,
@@ -428,5 +429,16 @@ describe("applyShellStreamEvents", () => {
     expect(applyShellStreamEvents(v2ShellSnapshot, events)).toEqual(
       events.reduce(applyShellStreamEvent, v2ShellSnapshot),
     );
+  });
+
+  it("advances cursor monotonically without copying collections", () => {
+    const seed = { ...v2ShellSnapshot, threads: [a, b], snapshotSequence: 7 };
+    expect(advanceShellSnapshotSequence(seed, 5)).toBe(seed);
+    expect(advanceShellSnapshotSequence(seed, 7)).toBe(seed);
+    const advanced = advanceShellSnapshotSequence(seed, 12);
+    expect(advanced.snapshotSequence).toBe(12);
+    expect(advanced.projects).toBe(seed.projects);
+    expect(advanced.threads).toBe(seed.threads);
+    expect(advanced.archivedThreads).toBe(seed.archivedThreads);
   });
 });

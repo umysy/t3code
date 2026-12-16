@@ -32,6 +32,7 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { elapsedMillis, logSyncMilestone } from "../state/syncDiagnostics.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
   connectionRouteId,
@@ -514,12 +515,25 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lastFailure: ConnectionAttemptError | null,
     synchronizedRoutes: Ref.Ref<number>,
   ) {
-    return yield* driver.connect(yield* attemptEntry, (progress) =>
+    const startedAt = yield* Clock.monotonicTimeNanos;
+    const lease = yield* driver.connect(yield* attemptEntry, (progress) =>
       (progress.stage === "synchronizing"
         ? Ref.update(synchronizedRoutes, (count) => count + 1)
         : Effect.void
       ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
     );
+    const establishedAt = yield* Clock.monotonicTimeNanos;
+    const routeKind = yield* leaseRouteKind(lease);
+    yield* logSyncMilestone("connection.established", () => ({
+      environmentId: target.environmentId,
+      label: target.label,
+      attempt,
+      generation: nextGeneration,
+      routeKind: routeKind ?? null,
+      targetKind: lease.prepared.target._tag,
+      durationMs: elapsedMillis(startedAt, establishedAt),
+    }));
+    return lease;
   });
 
   // Low-cardinality dimensions for time-to-connected dashboards; the error
@@ -825,6 +839,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         yield* requestBetterRouteCheck(lease);
       }
       const probeTimeout = probeTimeoutFor(next, routeKind);
+      if (next._tag === "Wakeup") {
+        yield* logSyncMilestone("connection.wakeup", () => ({
+          environmentId: target.environmentId,
+          label: target.label,
+          reason: next.reason,
+          routeKind: routeKind ?? null,
+          willProbe: probeTimeout !== undefined,
+        }));
+      }
       if (probeTimeout === undefined) {
         continue;
       }

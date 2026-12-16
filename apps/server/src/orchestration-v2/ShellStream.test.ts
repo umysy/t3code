@@ -21,6 +21,7 @@ import {
   bufferShellLiveStream,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
+  evaluateShellResume,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
@@ -693,5 +694,89 @@ describe("skipUnchangedThreadShells", () => {
       ]);
       expect(sent).toEqual([1, 2, 3]);
     }),
+  );
+});
+
+describe("evaluateShellResume", () => {
+  const makeEvents = (input: {
+    readonly prunedThrough?: number | undefined;
+    readonly eventCount?: number | undefined;
+    readonly rawPayloadBytes?: number | undefined;
+  }) => ({
+    prunedThroughSequence: Effect.succeed(input.prunedThrough ?? 0),
+    getReplayStats: () =>
+      Effect.succeed({
+        eventCount: input.eventCount ?? 1,
+        rawPayloadBytes: input.rawPayloadBytes ?? 128,
+      }),
+  });
+
+  it.effect.each([
+    {
+      label: "cursor at head even below pruned boundary",
+      afterSequence: 10,
+      headSequence: 10,
+      prunedThrough: 50,
+      expected: { resumable: true, reason: "at-head", replayGap: 0 },
+    },
+    {
+      label: "within gap and byte budget",
+      afterSequence: 10,
+      headSequence: 25,
+      prunedThrough: 5,
+      eventCount: 15,
+      rawPayloadBytes: 4_096,
+      expected: {
+        resumable: true,
+        reason: "within-budget",
+        replayGap: 15,
+        eventCount: 15,
+        rawPayloadBytes: 4_096,
+      },
+    },
+    {
+      label: "cursor ahead of head",
+      afterSequence: 20,
+      headSequence: 10,
+      expected: { resumable: false, reason: "ahead-of-head", replayGap: -10 },
+    },
+    {
+      label: "gap past max replay window",
+      afterSequence: 10,
+      headSequence: 1_011,
+      expected: { resumable: false, reason: "gap-too-large", replayGap: 1_001 },
+    },
+    {
+      label: "cursor below pruned boundary",
+      afterSequence: 10,
+      headSequence: 20,
+      prunedThrough: 15,
+      expected: { resumable: false, reason: "pruned", replayGap: 10, prunedThrough: 15 },
+    },
+    {
+      label: "replay payload exceeds byte budget",
+      afterSequence: 10,
+      headSequence: 20,
+      eventCount: 10,
+      rawPayloadBytes: 9 * 1024 * 1024,
+      expected: {
+        resumable: false,
+        reason: "payload-budget-exceeded",
+        replayGap: 10,
+        eventCount: 10,
+        rawPayloadBytes: 9 * 1024 * 1024,
+      },
+    },
+  ])(
+    "reports $label",
+    ({ afterSequence, headSequence, prunedThrough, eventCount, rawPayloadBytes, expected }) =>
+      Effect.gen(function* () {
+        const check = yield* evaluateShellResume(
+          makeEvents({ prunedThrough, eventCount, rawPayloadBytes }),
+          afterSequence,
+          headSequence,
+        );
+        expect(check).toMatchObject(expected);
+      }),
   );
 });

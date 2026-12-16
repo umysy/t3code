@@ -29,6 +29,80 @@ import { useEnvironmentPresentation } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { useAtomQueryRunner } from "./use-atom-query-runner";
 
+const PREVIEW_URL_CACHE_TTL_MS = 5 * 60_000;
+const PREVIEW_URL_CACHE_MAX_ENTRIES = 256;
+
+type PreviewUrlCacheEntry = {
+  readonly url: string;
+  readonly expiresAt: number;
+};
+
+const previewUrlCache = new Map<string, PreviewUrlCacheEntry>();
+type InFlightPreviewUrlRefresh = {
+  readonly controller: AbortController;
+  readonly promise: Promise<string | null>;
+  readers: number;
+  settled: boolean;
+};
+
+const inFlightPreviewUrlRefreshes = new Map<string, InFlightPreviewUrlRefresh>();
+
+function previewUrlKey(environmentId: EnvironmentId, resource: AssetResource): string {
+  // Attachment metadata can differ between an inline image and a document viewer
+  // (for example, the latter adds `disposition`). The attachment ID is the stable
+  // identity used by the asset route, so keep one URL for both readers.
+  const identity =
+    resource._tag === "attachment"
+      ? { _tag: resource._tag, attachmentId: resource.attachmentId }
+      : resource;
+  return JSON.stringify([environmentId, identity]);
+}
+
+function rememberPreviewUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  state: Extract<AssetUrlState, { readonly _tag: "Success" }>,
+): void {
+  const key = previewUrlKey(environmentId, resource);
+  previewUrlCache.delete(key);
+  previewUrlCache.set(key, { url: state.url, expiresAt: state.expiresAt });
+  while (previewUrlCache.size > PREVIEW_URL_CACHE_MAX_ENTRIES) {
+    const oldest = previewUrlCache.keys().next().value;
+    if (oldest === undefined) break;
+    previewUrlCache.delete(oldest);
+  }
+}
+
+/** Returns a still-authorized URL already used by an inline media reader. */
+export function peekAssetUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  httpBaseUrl?: string | null,
+): string | null {
+  const key = previewUrlKey(environmentId, resource);
+  const cached = previewUrlCache.get(key);
+  if (cached === undefined) return null;
+  if (cached.expiresAt - Date.now() <= PREVIEW_URL_CACHE_TTL_MS) {
+    previewUrlCache.delete(key);
+    return null;
+  }
+  if (httpBaseUrl !== undefined) {
+    if (httpBaseUrl === null) return null;
+    try {
+      if (new URL(cached.url).origin !== new URL(httpBaseUrl).origin) {
+        previewUrlCache.delete(key);
+        return null;
+      }
+    } catch {
+      previewUrlCache.delete(key);
+      return null;
+    }
+  }
+  previewUrlCache.delete(key);
+  previewUrlCache.set(key, cached);
+  return cached.url;
+}
+
 export type { AssetUrlFailureReason, AssetUrlState } from "./asset-url-state";
 
 export const assetEnvironment = createAssetEnvironmentAtoms(connectionAtomRuntime);
@@ -81,6 +155,9 @@ export function useAssetUrlState(
       result,
       preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null,
     );
+  if (environmentId !== null && resource !== null && shared._tag === "Success") {
+    rememberPreviewUrl(environmentId, resource, shared);
+  }
   return deriveAssetUrlState({
     connectionPhase,
     shared: shared._tag === "Failure" && result.waiting ? { _tag: "Loading" } : shared,
@@ -112,6 +189,7 @@ export function useRefreshAssetUrl(
       await createUrl({ environmentId, input: { resource } }),
       httpBaseUrl,
     );
+    if (state._tag === "Success") rememberPreviewUrl(environmentId, resource, state);
     return state._tag === "Success" ? state.url : null;
   };
 }
@@ -121,6 +199,73 @@ export function useRefreshAssetUrl(
  * null without a connection and rejects with the server's error when it refuses the URL.
  */
 export async function refreshAssetUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
+  if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
+  const key = previewUrlKey(environmentId, resource);
+  let refresh = inFlightPreviewUrlRefreshes.get(key);
+  if (refresh?.controller.signal.aborted) {
+    inFlightPreviewUrlRefreshes.delete(key);
+    refresh = undefined;
+  }
+  if (refresh === undefined) {
+    const controller = new AbortController();
+    const promise = refreshAssetUrlImpl(environmentId, resource, controller.signal);
+    refresh = { controller, promise, readers: 0, settled: false };
+    inFlightPreviewUrlRefreshes.set(key, refresh);
+    void promise.then(
+      () => {
+        refresh!.settled = true;
+        if (inFlightPreviewUrlRefreshes.get(key) === refresh)
+          inFlightPreviewUrlRefreshes.delete(key);
+      },
+      () => {
+        refresh!.settled = true;
+        if (inFlightPreviewUrlRefreshes.get(key) === refresh)
+          inFlightPreviewUrlRefreshes.delete(key);
+      },
+    );
+  }
+  return await awaitSharedPreviewRefresh(refresh, signal);
+}
+
+async function awaitSharedPreviewRefresh(
+  refresh: InFlightPreviewUrlRefresh,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  refresh.readers += 1;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    refresh.readers -= 1;
+    if (refresh.readers === 0 && !refresh.settled) refresh.controller.abort();
+  };
+  if (signal?.aborted) {
+    release();
+    throw new Error("Asset URL refresh was aborted");
+  }
+  const result = refresh.promise.finally(release);
+  if (!signal) return result;
+  let abort: (() => void) | undefined;
+  const canceled = new Promise<never>((_, reject) => {
+    abort = () => {
+      release();
+      reject(new Error("Asset URL refresh was aborted"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([result, canceled]);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
+async function refreshAssetUrlImpl(
   environmentId: EnvironmentId,
   resource: AssetResource,
   signal?: AbortSignal,
@@ -139,6 +284,7 @@ export async function refreshAssetUrl(
   const connection = appAtomRegistry.get(connectionAtom);
   if (connection._tag === "None") return null;
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
+  if (state._tag === "Success") rememberPreviewUrl(environmentId, resource, state);
   return state._tag === "Success" ? state.url : null;
 }
 
@@ -171,7 +317,10 @@ const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
       try: async (signal) =>
         key.environmentId === null
           ? null
-          : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null),
+          : key.revision === 0
+            ? (peekAssetUrl(key.environmentId, key.resource, key.httpBaseUrl) ??
+              (await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null)))
+            : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null),
       catch: (cause) =>
         new AssetUrlUnavailableError({
           message: errorDisplayMessage(cause, m) ?? m(msg("The attachment is unavailable.")),

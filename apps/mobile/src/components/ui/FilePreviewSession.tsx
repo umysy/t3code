@@ -12,7 +12,7 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { m } from "../../i18n/messages";
-import { refreshAssetUrl } from "../../state/assets";
+import { peekAssetUrl, refreshAssetUrl } from "../../state/assets";
 import {
   filePreviewGallery,
   filePreviewKey,
@@ -75,17 +75,21 @@ async function resolvePreviewUri(
     });
   }
   // Refresh expired URLs before handing them to Quick Look or ACTION_VIEW, which retain them.
-  const url = await refreshAssetUrl(item.environmentId, item.resource, signal)
-    .then((value) => {
-      if (!value) throw new Error(m(msg("Reconnect to this environment and try again.")));
-      return value;
-    })
-    .catch((error: unknown) => {
-      throw new PreviewResolutionError({
-        cause: error,
-        fallbackMessage: remotePreviewFailureMessage(error),
-      });
+  // Inline media readers remember their still-valid signed URL. Reuse it when the
+  // user opens the preview instead of adding another round trip to the critical path.
+  let url: string;
+  try {
+    const resolvedUrl =
+      peekAssetUrl(item.environmentId, item.resource) ??
+      (await refreshAssetUrl(item.environmentId, item.resource, signal));
+    if (!resolvedUrl) throw new Error(m(msg("Reconnect to this environment and try again.")));
+    url = resolvedUrl;
+  } catch (error: unknown) {
+    throw new PreviewResolutionError({
+      cause: error,
+      fallbackMessage: remotePreviewFailureMessage(error),
     });
+  }
   return { uri: url + (item.srcFragment ?? "") };
 }
 

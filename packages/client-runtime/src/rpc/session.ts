@@ -50,6 +50,7 @@ import {
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { recordServerClock } from "../clock.ts";
+import { elapsedMillis, logSyncMilestone } from "../state/syncDiagnostics.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 
@@ -193,6 +194,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   });
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
+    const connectStartedAt = yield* Clock.monotonicTimeNanos;
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     const networkHint = via === "relay" ? ` ${NETWORK_BLOCKING_HINT}` : "";
     const mapRpcError = (error: Parameters<typeof mapSessionRpcError>[0]) =>
@@ -205,7 +207,16 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const disconnected = yield* Deferred.make<never, ConnectionTransientError>();
     const pingTimedOut = yield* Ref.make(false);
     const hooks = RpcClient.ConnectionHooks.of({
-      onConnect: Deferred.succeed(connected, undefined).pipe(Effect.asVoid),
+      onConnect: Effect.gen(function* () {
+        const openedAt = yield* Clock.monotonicTimeNanos;
+        yield* Deferred.succeed(connected, undefined);
+        yield* logSyncMilestone("socket.open", () => ({
+          environmentId: connection.environmentId,
+          label: connection.label,
+          via,
+          durationMs: elapsedMillis(connectStartedAt, openedAt),
+        }));
+      }),
       onDisconnect: Effect.all([Deferred.isDone(connected), Ref.get(pingTimedOut)]).pipe(
         Effect.flatMap(([wasConnected, timedOut]) =>
           Deferred.fail(
@@ -311,6 +322,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       detail: `${connection.label} config subscription ended.`,
     });
     const configRequestedAtMs = yield* Clock.currentTimeMillis;
+    const configRequestedAtNanos = yield* Clock.monotonicTimeNanos;
     const serverConfigSource = protocolClient[WS_METHODS.subscribeServerConfig](
       onDemandSnapshots(serverConfigInput),
     ).pipe(
@@ -352,11 +364,24 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             // before readiness so the first timers already use its clock.
             if (!(yield* Deferred.isDone(initialConfigDeferred))) {
               const { serverTime } = event.config;
+              const receivedAtMs = yield* Clock.currentTimeMillis;
+              const configReadyAtNanos = yield* Clock.monotonicTimeNanos;
               recordServerClock(connection.environmentId, {
                 serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
                 requestedAtMs: configRequestedAtMs,
-                receivedAtMs: yield* Clock.currentTimeMillis,
+                receivedAtMs,
               });
+              yield* logSyncMilestone("config.ready", () => ({
+                environmentId: connection.environmentId,
+                label: connection.label,
+                via,
+                fromConnectMs: elapsedMillis(connectStartedAt, configReadyAtNanos),
+                fromRequestMs: elapsedMillis(configRequestedAtNanos, configReadyAtNanos),
+                serverVersion: event.config.environment.serverVersion,
+                databaseMigration: event.config.environment.databaseMigration ?? null,
+                shellThreadFamilies: event.config.shellThreadFamilies === true,
+                shellOlderSettled: event.config.shellOlderSettled === true,
+              }));
             }
             yield* Deferred.succeed(initialConfigDeferred, event.config);
           }

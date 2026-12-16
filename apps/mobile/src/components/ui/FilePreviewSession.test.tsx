@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 
 const harness = vi.hoisted(() => ({
+  peekAssetUrl: vi.fn<() => string | null>(),
   refreshAssetUrl:
     vi.fn<(environmentId: string, resource: { url: string }) => Promise<string | null>>(),
   alert: vi.fn(),
@@ -17,7 +18,10 @@ const harness = vi.hoisted(() => ({
   presentationFinished: false,
 }));
 
-vi.mock("../../state/assets", () => ({ refreshAssetUrl: harness.refreshAssetUrl }));
+vi.mock("../../state/assets", () => ({
+  peekAssetUrl: harness.peekAssetUrl,
+  refreshAssetUrl: harness.refreshAssetUrl,
+}));
 vi.mock("../../lib/localAttachmentPreview", () => ({ loadLocalAttachmentPreview: vi.fn() }));
 vi.mock("../../lib/attachmentDownload", () => ({
   downloadAndShareAttachment: vi.fn(),
@@ -73,11 +77,13 @@ async function openGallery(
   selected: FilePreviewItem,
   gallery: readonly FilePreviewItem[],
   progressiveGallery: boolean,
+  cachedUrl: string | null = null,
 ) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.previews.length = 0;
   harness.mounts = 0;
   harness.alert.mockClear();
+  harness.peekAssetUrl.mockReset().mockReturnValue(cachedUrl);
   const root = createRoot(document.createElement("div"));
   const onRequestClose = vi.fn();
   const source = { ...selected, gallery };
@@ -132,6 +138,17 @@ it.each([true, false])(
     expect(harness.mounts).toBe(1);
   },
 );
+
+it("opens a media item from its cached inline URL without refreshing it", async () => {
+  harness.refreshAssetUrl.mockReset();
+  const selected = image("https://github.com/a.png");
+  await using _preview = await openGallery(selected, [selected], true, "https://cached.test/a.png");
+  expect(harness.refreshAssetUrl).not.toHaveBeenCalled();
+  expect(harness.previews.at(-1)).toMatchObject({
+    kind: "image",
+    images: [{ uri: "https://cached.test/a.png" }],
+  });
+});
 
 it.each([
   // The progressive viewer already gave the missing image a page; a viewer that waits opens without it.

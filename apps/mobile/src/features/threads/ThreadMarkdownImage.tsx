@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
-import { createContext, useContext, useId, useState } from "react";
+import { createContext, useContext, useId, useMemo, useState } from "react";
 import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST } from "react-native-svg";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
@@ -232,13 +232,19 @@ function ThreadMarkdownImageRequest(props: {
   readonly onError: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const source = useMemo(
+    () => ({ uri: props.uri, ...(props.cacheKey ? { cacheKey: props.cacheKey } : {}) }),
+    [props.uri, props.cacheKey],
+  );
 
   return (
     <>
       <Image
-        source={{ uri: props.uri, cacheKey: props.cacheKey }}
+        source={source}
         contentFit="contain"
         cachePolicy="memory-disk"
+        priority="high"
+        recyclingKey={props.cacheKey ?? props.uri}
         accessible={false}
         onLoad={(event) => {
           setLoaded(true);

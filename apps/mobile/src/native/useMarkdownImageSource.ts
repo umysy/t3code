@@ -10,7 +10,7 @@ import { useCallback } from "react";
 import * as Option from "effect/Option";
 
 import { m } from "../i18n/messages";
-import { assetEnvironment } from "../state/assets";
+import { assetEnvironment, peekAssetUrl } from "../state/assets";
 import { environmentSession, usePreparedConnection } from "../state/session";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
@@ -56,6 +56,8 @@ export function useMarkdownImageSource(props: {
         connectionPhase === "reconnecting"
       )
         throw new Error("Markdown image is unavailable");
+      const cached = peekAssetUrl(environmentId, media.resource, httpBaseUrl);
+      if (cached !== null) return { uri: cached };
       const result = await createUrl({ environmentId, input: { resource: media.resource } });
       if (result._tag !== "Success") throw new Error("Could not authorize Markdown image");
       const uri = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);

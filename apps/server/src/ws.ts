@@ -11,6 +11,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
@@ -18,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -137,13 +139,14 @@ import {
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
+  estimateJsonUtf8Bytes,
+  evaluateShellResume,
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
   loadSubscriberShellSnapshot,
-  canResumeShellFrom,
   resumeIdentityRoots,
   shellStreamItemsFromResumeSnapshot,
   shouldPublishShellApplicationEvent,
@@ -1319,9 +1322,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     );
 
     // Subscribe before loading for racing enrichments; initial refresh covers pre-subscription completions and cold HTTP snapshots.
-    const completionMarker =
+    const completionMarker = (sequence: number): Stream.Stream<OrchestrationV2ShellStreamItem> =>
       input.requestCompletionMarker === true
-        ? Stream.make({ kind: "synchronized" as const })
+        ? Stream.make({ kind: "synchronized" as const, sequence })
         : Stream.empty;
     const initialSnapshotItems = (loaded: {
       readonly snapshot: OrchestrationV2ShellSnapshot;
@@ -1345,11 +1348,41 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       );
     // Drain initial frames before merging enrichment with live events so marked refreshes cannot precede the initial frame.
     const completionThenLive = (afterSequence: number) =>
-      Stream.concat(completionMarker, liveFrom(afterSequence));
+      Stream.concat(completionMarker(afterSequence), liveFrom(afterSequence));
+
+    const roundMs = (startNanos: bigint, endNanos: bigint) =>
+      Math.round((Number(endNanos - startNanos) / 1e6) * 10) / 10;
 
     const stream = yield* Effect.gen(function* () {
+      const startedAt = yield* Clock.monotonicTimeNanos;
+      const debugEnabled = yield* LogLevel.isEnabled("Debug");
+      const omitIdleSubagents = input.omitIdleSubagents === true;
+      const omitOlderSettled = input.omitOlderSettled === true;
+
       if (input.afterSequence === undefined) {
         const loaded = yield* loadSnapshot();
+        yield* Effect.annotateCurrentSpan({
+          "shell.mode": "snapshot",
+          "shell.resume_reason": "no-cursor",
+          "shell.snapshot_sequence": loaded.snapshot.snapshotSequence,
+          "shell.projects": loaded.snapshot.projects.length,
+          "shell.threads": loaded.snapshot.threads.length,
+        });
+        if (debugEnabled) {
+          const finishedAt = yield* Clock.monotonicTimeNanos;
+          yield* Effect.logDebug("sync.server.shell.ws", {
+            mode: "snapshot",
+            reason: "no-cursor",
+            snapshotSequence: loaded.snapshot.snapshotSequence,
+            projects: loaded.snapshot.projects.length,
+            threads: loaded.snapshot.threads.length,
+            archivedThreads: loaded.snapshot.archivedThreads.length,
+            omitIdleSubagents,
+            omitOlderSettled,
+            buildMs: roundMs(startedAt, finishedAt),
+            payloadBytes: estimateJsonUtf8Bytes(loaded.snapshot),
+          });
+        }
         return composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
           tail: completionThenLive(loaded.snapshot.snapshotSequence),
@@ -1360,20 +1393,71 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const snapshotRequired: Stream.Stream<OrchestrationV2ShellStreamItem> = Stream.make({
         kind: "snapshot-required",
       });
-      const fromSnapshot =
+      const highWater = yield* applicationEvents.latestApplicationSequence;
+      const resumeCheck = yield* evaluateShellResume(
+        applicationEvents,
+        input.afterSequence,
+        highWater,
+      );
+      const fromSnapshot = (reason: string) =>
         input.httpSnapshotFallback === true
-          ? Effect.succeed(snapshotRequired)
+          ? Effect.gen(function* () {
+              yield* Effect.annotateCurrentSpan({
+                "shell.mode": "snapshot-required",
+                "shell.resume_reason": reason,
+              });
+              if (debugEnabled) {
+                const finishedAt = yield* Clock.monotonicTimeNanos;
+                yield* Effect.logDebug("sync.server.shell.ws", {
+                  mode: "snapshot-required",
+                  reason,
+                  afterSequence: input.afterSequence,
+                  highWater,
+                  replayGap: resumeCheck.replayGap,
+                  prunedThrough: !resumeCheck.resumable ? resumeCheck.prunedThrough : undefined,
+                  rawPayloadBytes: resumeCheck.rawPayloadBytes,
+                  prepareMs: roundMs(startedAt, finishedAt),
+                });
+              }
+              return snapshotRequired;
+            })
           : Effect.gen(function* () {
+              const buildStartedAt = yield* Clock.monotonicTimeNanos;
               const loaded = yield* loadSnapshot();
+              yield* Effect.annotateCurrentSpan({
+                "shell.mode": "snapshot",
+                "shell.resume_reason": reason,
+                "shell.snapshot_sequence": loaded.snapshot.snapshotSequence,
+                "shell.projects": loaded.snapshot.projects.length,
+                "shell.threads": loaded.snapshot.threads.length,
+              });
+              if (debugEnabled) {
+                const finishedAt = yield* Clock.monotonicTimeNanos;
+                yield* Effect.logDebug("sync.server.shell.ws", {
+                  mode: "snapshot",
+                  reason,
+                  afterSequence: input.afterSequence,
+                  highWater,
+                  replayGap: resumeCheck.replayGap,
+                  snapshotSequence: loaded.snapshot.snapshotSequence,
+                  projects: loaded.snapshot.projects.length,
+                  threads: loaded.snapshot.threads.length,
+                  archivedThreads: loaded.snapshot.archivedThreads.length,
+                  omitIdleSubagents,
+                  omitOlderSettled,
+                  buildMs: roundMs(buildStartedAt, finishedAt),
+                  totalMs: roundMs(startedAt, finishedAt),
+                  payloadBytes: estimateJsonUtf8Bytes(loaded.snapshot),
+                });
+              }
               return composeShellStreamWithEnrichment({
                 initial: initialSnapshotItems(loaded),
                 tail: completionThenLive(loaded.snapshot.snapshotSequence),
                 enrichment: enrichmentRefreshes,
               });
             });
-      const highWater = yield* applicationEvents.latestApplicationSequence;
-      if (!(yield* canResumeShellFrom(applicationEvents, input.afterSequence, highWater))) {
-        return yield* fromSnapshot;
+      if (!resumeCheck.resumable) {
+        return yield* fromSnapshot(resumeCheck.reason);
       }
 
       subagentThreadIds = new Set(yield* threadManagement.listActiveSubagentThreadIds());
@@ -1395,19 +1479,76 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         input.afterSequence < highWater &&
         input.afterSequence < (yield* applicationEvents.prunedThroughSequence)
       ) {
-        return yield* fromSnapshot;
+        return yield* fromSnapshot("pruned-during-read");
       }
-      const replay = toShellStream(Stream.fromIterable(replayed));
+      const resolvedRoots = resumeIdentityRoots({
+        projects: loaded.snapshot.projects,
+        resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
+        knownProjectIdentities: input.knownProjectIdentities,
+      });
+      yield* Effect.annotateCurrentSpan({
+        "shell.mode": "resume",
+        "shell.resume_reason": resumeCheck.reason,
+        "shell.after_sequence": input.afterSequence,
+        "shell.high_water": highWater,
+        "shell.replay_gap": resumeCheck.replayGap,
+        "shell.replayed_events": replayed.length,
+      });
+      const rawReplay = toShellStream(Stream.fromIterable(replayed));
+      let replay: Stream.Stream<OrchestrationV2ShellStreamItem, unknown> = rawReplay;
+      if (debugEnabled) {
+        const prepareFinishedAt = yield* Clock.monotonicTimeNanos;
+        yield* Effect.logDebug("sync.server.shell.ws", {
+          mode: "resume",
+          reason: resumeCheck.reason,
+          afterSequence: input.afterSequence,
+          highWater,
+          replayGap: resumeCheck.replayGap,
+          eventCount: resumeCheck.eventCount,
+          rawPayloadBytes: resumeCheck.rawPayloadBytes,
+          replayedEvents: replayed.length,
+          enrichmentRootsCount: resolvedRoots.length,
+          omitIdleSubagents,
+          omitOlderSettled,
+          prepareMs: roundMs(startedAt, prepareFinishedAt),
+        });
+        let emittedDeltas = 0;
+        let emittedBytes = 0;
+        replay = rawReplay.pipe(
+          Stream.tap((item) =>
+            Effect.sync(() => {
+              emittedDeltas += 1;
+              emittedBytes += estimateJsonUtf8Bytes(item);
+            }),
+          ),
+          Stream.concat(
+            Stream.fromEffect(
+              Effect.gen(function* () {
+                const replayFinishedAt = yield* Clock.monotonicTimeNanos;
+                yield* Effect.logDebug("sync.server.shell.ws.replay_complete", {
+                  afterSequence: input.afterSequence,
+                  highWater,
+                  emittedDeltas,
+                  emittedBytes,
+                  replayStreamMs: roundMs(prepareFinishedAt, replayFinishedAt),
+                  totalMs: roundMs(startedAt, replayFinishedAt),
+                });
+              }),
+            ).pipe(Stream.drain),
+          ),
+        );
+      }
       return composeShellStreamWithEnrichment({
         initial: initialEnrichmentItems({
           snapshot: loaded.snapshot,
-          resolvedRepositoryIdentityRoots: resumeIdentityRoots({
-            projects: loaded.snapshot.projects,
-            resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
-            knownProjectIdentities: input.knownProjectIdentities,
-          }),
+          resolvedRepositoryIdentityRoots: resolvedRoots,
         }),
-        tail: Stream.concat(Stream.concat(replay, completionMarker), liveFrom(highWater)),
+        // Emit synchronized with the high-water captured before replay, strictly after replay
+        // deltas flush and before the live tail (sequence > highWater) starts.
+        tail: Stream.concat(
+          Stream.concat(replay, completionMarker(highWater)),
+          liveFrom(highWater),
+        ),
         enrichment: enrichmentRefreshes,
       });
     }).pipe(

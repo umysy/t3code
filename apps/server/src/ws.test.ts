@@ -403,7 +403,9 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
     );
     assert.deepEqual(
       items.flatMap((item) => (item.sequence === undefined ? [] : [item.sequence])),
-      [after!.sequence, liveSequence],
+      scope === "thread"
+        ? [after!.sequence, liveSequence]
+        : [after!.sequence, highWater!.sequence, liveSequence],
     );
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer));
 
@@ -414,6 +416,103 @@ it.effect("thread resume skips unknown types, synchronizes, and receives the liv
 // Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
 it.live("shell resume skips unknown types, synchronizes, and receives the live tail", () =>
   resumeSkipsUnknownTypes("shell"),
+);
+
+// Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
+it.live(
+  "shell empty filtered replay emits pre-replay high-water sequence and delivers concurrent commits",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-10-13T00:00:00.000Z";
+      const projectId = ProjectId.make("project:concurrent");
+      const subagentThreadId = ThreadId.make("thread:subagent");
+      const project = {
+        id: projectId,
+        title: "Concurrent",
+        workspaceRoot: "/tmp/concurrent",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: now,
+        updatedAt: now,
+      } satisfies OrchestrationProjectShell;
+      const insertProject = (version: number) => sql<{ sequence: number }>`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`concurrent:project:${version}`}, 'project', ${projectId}, ${version},
+          'project.meta-updated', ${now}, 'server',
+          ${JSON.stringify({ projectId, updatedAt: now })}, '{}', 2
+        ) RETURNING sequence
+      `;
+      const insertSubagentMessage = (version: number) => sql<{ sequence: number }>`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`concurrent:subagent:${version}`}, 'thread', ${subagentThreadId}, ${version},
+          'message.updated', ${now}, 'server',
+          ${JSON.stringify({
+            createdBy: "agent",
+            creationSource: "web",
+            id: `message:${version}`,
+            threadId: subagentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "assistant",
+            text: "subagent progress",
+            streaming: false,
+            attachments: [],
+            createdAt: now,
+            updatedAt: now,
+          })}, '{}', 2
+        ) RETURNING sequence
+      `;
+      const [before] = yield* insertProject(0);
+      yield* insertSubagentMessage(0);
+      const [highWater] = yield* insertSubagentMessage(1);
+      let concurrentSequence = 0;
+      const updates = yield* PubSub.unbounded();
+      const stream = yield* subscribeOrchestrationV2Shell({
+        afterSequence: before!.sequence,
+        requestCompletionMarker: true,
+      }).pipe(
+        Effect.provideService(ThreadManagement.ThreadManagementService, {
+          getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
+          listActiveSubagentThreadIds: () =>
+            Effect.gen(function* () {
+              // Runs after highWater is captured and before replay reads events, simulating a
+              // concurrent commit during replay.
+              const [concurrent] = yield* insertProject(1);
+              concurrentSequence = concurrent!.sequence;
+              return [subagentThreadId];
+            }),
+        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          listShells: () => Effect.succeed([]),
+        } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+        Effect.provideService(ProjectService.ProjectService, {
+          getShell: () => Effect.succeedSome(project),
+        } as unknown as ProjectService.ProjectService["Service"]),
+        Effect.provideService(ProjectEnrichment.ProjectEnrichmentService, {
+          subscribeChanges: PubSub.subscribe(updates),
+        } as ProjectEnrichment.ProjectEnrichmentService["Service"]),
+      );
+      const items = yield* stream.pipe(
+        Stream.takeUntil((item) => "sequence" in item && item.sequence === concurrentSequence),
+        Stream.map((item) => ({
+          kind: item.kind,
+          sequence: "sequence" in item ? item.sequence : undefined,
+        })),
+        Stream.runCollect,
+      );
+      assert.isAbove(concurrentSequence, highWater!.sequence);
+      assert.deepEqual(Array.from(items), [
+        { kind: "synchronized", sequence: highWater!.sequence },
+        { kind: "project.updated", sequence: concurrentSequence },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
 it.effect("coalesces streaming replay before synchronization and the live tail", () =>

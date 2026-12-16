@@ -10,7 +10,7 @@ import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
-import { useRefreshAssetUrl } from "../../state/assets";
+import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "./ThreadMarkdownVideo";
 import {
   acquireAudioSession,
@@ -256,7 +256,16 @@ function VisibleFilePreview(
     "environmentId" in source ? source.environmentId : null,
     "resource" in source ? source.resource : null,
   );
-  const resolveUri = () => ("uri" in source ? Promise.resolve(source.uri) : refresh());
+  const asset = useAssetUrlState(
+    "environmentId" in source ? source.environmentId : null,
+    "resource" in source ? source.resource : null,
+  );
+  const resolveUri = () =>
+    "uri" in source
+      ? Promise.resolve(source.uri)
+      : asset._tag === "Success"
+        ? Promise.resolve(asset.url)
+        : refresh();
   return <InlineAudio {...props} resolveUri={resolveUri} />;
 }
 

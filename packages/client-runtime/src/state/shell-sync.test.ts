@@ -13,9 +13,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -1684,6 +1686,142 @@ describe("environment shell cold start", () => {
       expect(yield* Ref.get(h.httpLoads)).toBe(2);
       yield* Queue.offer(warmReload.events, { kind: "synchronized" });
       yield* h.liveAt(HTTP_SEQUENCE + 1);
+    }),
+  );
+
+  it.effect(
+    "advances and persists the cursor on empty and filtered-suffix synchronized markers, keeps concurrent commits, and supports omitted sequence",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeColdStart(RECENT_ORIGIN);
+
+        // 1. Empty replay advancing cursor from cached sequence (7 -> 20).
+        const first = yield* Queue.take(h.subscriptions);
+        expect(first.input).toMatchObject({ afterSequence: CACHED_SEQUENCE });
+        yield* Queue.offer(first.events, { kind: "synchronized", sequence: 20 });
+        const afterEmpty = yield* h.liveAt(20);
+        expect(afterEmpty.generation).toBeGreaterThan(0);
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Queue.take(h.saved)).toMatchObject({
+          snapshot: { snapshotSequence: 20 },
+          origin: RECENT_ORIGIN,
+        });
+
+        // 2. Reconnect uses advanced cursor (20); filtered-suffix replay flushes delta (21) before advancing to 30.
+        yield* h.reconnect;
+        const second = yield* Queue.take(h.subscriptions);
+        expect(second.input).toMatchObject({ afterSequence: 20 });
+        const updatedRow = { ...v2ThreadShell, title: "Flushed before marker" };
+        yield* Queue.offerAll(second.events, [
+          { kind: "thread.updated", sequence: 21, location: "active", thread: updatedRow },
+          { kind: "synchronized", sequence: 30 },
+        ]);
+        const afterSuffix = yield* h.liveAt(30);
+        expect(Option.getOrThrow(afterSuffix.snapshot).threads).toEqual([updatedRow]);
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Queue.take(h.saved)).toMatchObject({
+          snapshot: { snapshotSequence: 30, threads: [updatedRow] },
+          origin: RECENT_ORIGIN,
+        });
+
+        // 3. Concurrent commit after replay high-water (31 > 30) still applies.
+        const concurrentRow = { ...v2ThreadShell, title: "Concurrent commit" };
+        yield* Queue.offer(second.events, {
+          kind: "thread.updated",
+          sequence: 31,
+          location: "active",
+          thread: concurrentRow,
+        });
+        const afterConcurrent = yield* h.liveAt(31);
+        expect(Option.getOrThrow(afterConcurrent.snapshot).threads).toEqual([concurrentRow]);
+
+        // 4. Warm reconnect with empty replay advances and persists cursor even when row references are unchanged.
+        yield* h.reconnect;
+        const third = yield* Queue.take(h.subscriptions);
+        expect(third.input).toMatchObject({ afterSequence: 31 });
+        yield* Queue.offer(third.events, { kind: "synchronized", sequence: 40 });
+        const afterWarmEmpty = yield* h.liveAt(40);
+        expect(Option.getOrThrow(afterWarmEmpty.snapshot).threads).toEqual([concurrentRow]);
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Queue.take(h.saved)).toMatchObject({
+          snapshot: { snapshotSequence: 40, threads: [concurrentRow] },
+          origin: RECENT_ORIGIN,
+        });
+
+        // Stale lower synchronized sequence from an old session or out-of-order frame never regresses cursor.
+        yield* Queue.offer(first.events, { kind: "synchronized", sequence: 99 });
+        yield* Queue.offer(third.events, { kind: "synchronized", sequence: 15 });
+        yield* TestClock.adjust("1 millis");
+        expect(
+          Option.getOrThrow((yield* SubscriptionRef.get(h.shellState)).snapshot).snapshotSequence,
+        ).toBe(40);
+
+        // 5. Compatibility when optional sequence is omitted by an older server.
+        yield* h.reconnect;
+        const fourth = yield* Queue.take(h.subscriptions);
+        expect(fourth.input).toMatchObject({ afterSequence: 40 });
+        yield* Queue.offer(fourth.events, { kind: "synchronized" });
+        yield* h.liveAt(40);
+        yield* h.reconnect;
+        const fifth = yield* Queue.take(h.subscriptions);
+        expect(fifth.input).toMatchObject({ afterSequence: 40 });
+      }),
+  );
+
+  it.effect("emits per-environment sync diagnostic milestones when debug logging is enabled", () =>
+    Effect.gen(function* () {
+      const records: Array<readonly [string, Record<string, unknown>]> = [];
+      const logger = Logger.make(({ message }) => {
+        if (
+          Array.isArray(message) &&
+          typeof message[0] === "string" &&
+          typeof message[1] === "object" &&
+          message[1] !== null
+        ) {
+          records.push([message[0], message[1] as Record<string, unknown>]);
+        }
+      });
+      yield* Effect.gen(function* () {
+        const h = yield* makeColdStart(RECENT_ORIGIN);
+        const first = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(first.events, { kind: "synchronized", sequence: 20 });
+        yield* h.liveAt(20);
+      }).pipe(
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+      );
+
+      expect(records).toEqual(
+        expect.arrayContaining([
+          [
+            "sync.shell.cache.loaded",
+            expect.objectContaining({
+              environmentId: TARGET.environmentId,
+              hit: true,
+              sequence: CACHED_SEQUENCE,
+            }),
+          ],
+          [
+            "sync.shell.ws.subscribe",
+            expect.objectContaining({
+              environmentId: TARGET.environmentId,
+              mode: "ws-resume-held",
+              afterSequence: CACHED_SEQUENCE,
+              heldResumeReason: "resumable",
+            }),
+          ],
+          [
+            "sync.shell.ws.synchronized",
+            expect.objectContaining({
+              environmentId: TARGET.environmentId,
+              previousSequence: CACHED_SEQUENCE,
+              markerSequence: 20,
+              nextSequence: 20,
+              advancedCursor: true,
+            }),
+          ],
+        ]),
+      );
     }),
   );
 });

@@ -64,7 +64,7 @@ vi.mock("gt-react-native", async (importOriginal) => {
   return { ...gt, useMessages: () => gt.mFallback };
 });
 
-import { refreshAssetUrl, useRefreshAssetUrl, useAssetUrlState } from "./assets";
+import { peekAssetUrl, refreshAssetUrl, useRefreshAssetUrl, useAssetUrlState } from "./assets";
 
 const environmentId = EnvironmentId.make("asset-environment");
 const threadId = ThreadId.make("asset-thread");
@@ -136,4 +136,47 @@ it("rejects with the server's error and resolves null only without a connection"
 
   state.preparedConnectionAtom = Atom.make({ _tag: "None" });
   await expect(refreshAssetUrl(environmentId, resource)).resolves.toBeNull();
+});
+
+it("keeps a fresh signed URL available for an immediate preview", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  state.preparedConnectionAtom = Atom.make({
+    _tag: "Some",
+    value: { httpBaseUrl: "https://host.test" },
+  });
+  state.executeQuery.mockResolvedValue(
+    AsyncResult.success({ relativeUrl: "/api/assets/image.png", expiresAt: 1_000_000 }),
+  );
+
+  await expect(refreshAssetUrl(environmentId, resource)).resolves.toBe(
+    "https://host.test/api/assets/image.png",
+  );
+  expect(peekAssetUrl(environmentId, resource)).toBe("https://host.test/api/assets/image.png");
+  vi.mocked(Date.now).mockRestore();
+});
+
+it("reuses an attachment URL across image and document presentation metadata", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  state.preparedConnectionAtom = Atom.make({
+    _tag: "Some",
+    value: { httpBaseUrl: "https://host.test" },
+  });
+  state.executeQuery.mockResolvedValue(
+    AsyncResult.success({ relativeUrl: "/api/assets/file.pdf", expiresAt: 1_000_000 }),
+  );
+  const imageResource = {
+    _tag: "attachment" as const,
+    attachmentId: "attachment-1",
+    fileName: "file.pdf",
+    mimeType: "application/pdf",
+  };
+  const documentResource = { ...imageResource, disposition: "inline" as const };
+
+  await expect(refreshAssetUrl(environmentId, imageResource)).resolves.toBe(
+    "https://host.test/api/assets/file.pdf",
+  );
+  expect(peekAssetUrl(environmentId, documentResource, "https://host.test")).toBe(
+    "https://host.test/api/assets/file.pdf",
+  );
+  vi.mocked(Date.now).mockRestore();
 });

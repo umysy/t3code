@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,6 +22,7 @@ import { isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
+  connectionRouteKind,
   connectionRoutes,
   routeEntry,
   routeHttpBaseUrl,
@@ -31,6 +33,7 @@ import {
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { elapsedMillis, logSyncMilestone } from "../state/syncDiagnostics.ts";
 
 export type ConnectionDriverProgress =
   | {
@@ -242,12 +245,32 @@ export const make = Effect.gen(function* () {
       entry,
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
+        const routeKind = connectionRouteKind(route);
+        const prepareStartedAt = yield* Clock.monotonicTimeNanos;
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
+        const preparedAt = yield* Clock.monotonicTimeNanos;
+        yield* logSyncMilestone("connection.auth_ready", () => ({
+          environmentId: prepared.environmentId,
+          label: prepared.label,
+          routeKind,
+          targetKind: prepared.target._tag,
+          hasDescriptor: prepared.descriptor !== undefined,
+          durationMs: elapsedMillis(prepareStartedAt, preparedAt),
+        }));
         yield* reportProgress({ stage: "opening", prepared });
         const session = yield* sessions.connect(prepared);
         yield* reportProgress({ stage: "synchronizing", prepared });
         yield* session.ready;
+        const sessionReadyAt = yield* Clock.monotonicTimeNanos;
+        yield* logSyncMilestone("connection.session_ready", () => ({
+          environmentId: prepared.environmentId,
+          label: prepared.label,
+          routeKind,
+          targetKind: prepared.target._tag,
+          sessionReadyMs: elapsedMillis(preparedAt, sessionReadyAt),
+          totalMs: elapsedMillis(prepareStartedAt, sessionReadyAt),
+        }));
         // The server closes a socket when its session expires, unless the same key renewed it.
         if (prepared.httpAuthorization?._tag === "Dpop") {
           yield* remote

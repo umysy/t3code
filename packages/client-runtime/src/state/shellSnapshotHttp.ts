@@ -1,5 +1,6 @@
 import { EnvironmentHttpCommonError, OrchestrationV2ShellResumable } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +20,7 @@ import {
   decodeShellSnapshotDeferringPullRequests,
   type DeferredShellSnapshot,
 } from "./shellPullRequests.ts";
+import { elapsedMillis, logSyncMilestone } from "./syncDiagnostics.ts";
 
 export interface ShellSnapshotOptions {
   readonly omitIdleSubagents?: boolean;
@@ -58,6 +60,7 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
       ...(input.resumeFrom === undefined ? {} : { resumeFrom: String(input.resumeFrom) }),
     },
   };
+  const requestStartedAt = yield* Clock.monotonicTimeNanos;
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
     group: "orchestration",
@@ -71,7 +74,18 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
           ...endpoint,
           responseMode: "response-only",
         })
-        .pipe(Effect.flatMap(decodeShellSnapshotResponse)),
+        .pipe(
+          Effect.flatMap((response) =>
+            decodeShellSnapshotResponse(response, {
+              environmentId: input.prepared.environmentId,
+              label: input.prepared.label,
+              requestStartedAt,
+              resumeFrom: input.resumeFrom,
+              omitIdleSubagents: input.omitIdleSubagents === true,
+              omitOlderSettled: input.omitOlderSettled === true,
+            }),
+          ),
+        ),
   });
 });
 
@@ -81,27 +95,70 @@ const decodeEnvironmentHttpCommonError = Schema.decodeUnknownEffect(
 
 const isShellResumable = Schema.is(OrchestrationV2ShellResumable);
 
+function parseContentLength(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 const decodeShellSnapshotResponse = (
   response: HttpClientResponse.HttpClientResponse,
+  meta: {
+    readonly environmentId: string;
+    readonly label: string;
+    readonly requestStartedAt: bigint;
+    readonly resumeFrom: number | undefined;
+    readonly omitIdleSubagents: boolean;
+    readonly omitOlderSettled: boolean;
+  },
 ): Effect.Effect<
   ShellHttpAnswer,
   HttpClientError.HttpClientError | Schema.SchemaError | EnvironmentHttpCommonError
 > => {
   if (response.status === 200) {
-    return response.json.pipe(
-      Effect.flatMap((json): Effect.Effect<ShellHttpAnswer, Schema.SchemaError> => {
-        if (isShellResumable(json)) return Effect.succeed(json);
-        const projectIdentities =
-          Predicate.isObject(json) && typeof json.projectIdentities === "string"
-            ? json.projectIdentities
-            : undefined;
-        return decodeShellSnapshotDeferringPullRequests(json).pipe(
-          Effect.map((snapshot) =>
-            projectIdentities === undefined ? snapshot : { ...snapshot, projectIdentities },
-          ),
-        );
-      }),
-    );
+    return Effect.gen(function* () {
+      const json = yield* response.json;
+      const jsonReceivedAt = yield* Clock.monotonicTimeNanos;
+      const contentLength = parseContentLength(response.headers["content-length"]);
+      const contentEncoding = response.headers["content-encoding"] ?? null;
+      if (isShellResumable(json)) {
+        yield* logSyncMilestone("shell.http.response", () => ({
+          environmentId: meta.environmentId,
+          label: meta.label,
+          outcome: "resumable",
+          resumeFrom: meta.resumeFrom ?? null,
+          contentLength,
+          contentEncoding,
+          fetchMs: elapsedMillis(meta.requestStartedAt, jsonReceivedAt),
+          decodeMs: 0,
+        }));
+        return json;
+      }
+      const projectIdentities =
+        Predicate.isObject(json) && typeof json.projectIdentities === "string"
+          ? json.projectIdentities
+          : undefined;
+      const snapshot = yield* decodeShellSnapshotDeferringPullRequests(json);
+      const decodedAt = yield* Clock.monotonicTimeNanos;
+      yield* logSyncMilestone("shell.http.response", () => ({
+        environmentId: meta.environmentId,
+        label: meta.label,
+        outcome: "snapshot",
+        resumeFrom: meta.resumeFrom ?? null,
+        omitIdleSubagents: meta.omitIdleSubagents,
+        omitOlderSettled: meta.omitOlderSettled,
+        contentLength,
+        contentEncoding,
+        sequence: snapshot.snapshotSequence,
+        projects: snapshot.projects.length,
+        threads: snapshot.threads.length,
+        archivedThreads: snapshot.archivedThreads.length,
+        fetchMs: elapsedMillis(meta.requestStartedAt, jsonReceivedAt),
+        decodeMs: elapsedMillis(jsonReceivedAt, decodedAt),
+        totalMs: elapsedMillis(meta.requestStartedAt, decodedAt),
+      }));
+      return projectIdentities === undefined ? snapshot : { ...snapshot, projectIdentities };
+    });
   }
   const statusError = new HttpClientError.HttpClientError({
     reason: new HttpClientError.StatusCodeError({ request: response.request, response }),
