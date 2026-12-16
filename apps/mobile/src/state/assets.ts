@@ -97,6 +97,21 @@ export function peekAssetUrl(
       previewUrlCache.delete(key);
       return null;
     }
+  } else {
+    const connection = appAtomRegistry.get(
+      environmentSession.preparedConnectionValueAtom(environmentId),
+    );
+    if (connection._tag === "Some") {
+      try {
+        if (new URL(cached.url).origin !== new URL(connection.value.httpBaseUrl).origin) {
+          previewUrlCache.delete(key);
+          return null;
+        }
+      } catch {
+        previewUrlCache.delete(key);
+        return null;
+      }
+    }
   }
   previewUrlCache.delete(key);
   previewUrlCache.set(key, cached);
