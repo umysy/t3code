@@ -20,7 +20,7 @@ Run the scenario stack with a separate home. Scenario startup sets `T3CODE_ENVIR
 vp run scenarios:prove
 ```
 
-For a repeatable Usage screen, prepend `scripts/fixtures/cma-usage` to the test server's `PATH`. The fixture command refuses every role other than `test` and returns three accounts, including one disabled account, both quota windows, subscription expiry, and renewal metadata. Set `T3_CMA_FIXTURE_FAIL=1` before a forced refresh, or configure `T3_CMA_FIXTURE_FAIL_FILE` and create its marker file, to verify that the last good snapshot remains visible. Remove the variable or marker file and refresh again.
+For a repeatable Usage screen, use the fixture command in the test server. On POSIX, prepend `scripts/fixtures/cma-usage` to `PATH`. On Windows, startup PATH hydration can discard that override, so create a temporary `codex-multi-auth.cmd` in the checkout root with `@echo off` and `node "%~dp0scripts\fixtures\cma-usage\cma-fixture.mjs" %*`, then remove it after the test. The fixture refuses every role other than `test` and returns three accounts, including one disabled account, both quota windows, subscription expiry, and renewal metadata. Set `T3_CMA_FIXTURE_FAIL=1` before a forced refresh, or configure `T3_CMA_FIXTURE_FAIL_FILE` and create its marker file, to verify that the last good snapshot remains visible. Remove the variable or marker file and refresh again.
 
 ```powershell
 $env:T3CODE_ENVIRONMENT_ROLE = "test"
