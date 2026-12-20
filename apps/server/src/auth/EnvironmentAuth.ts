@@ -2,7 +2,9 @@ import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthMcpClientAccess,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthAccessTokenResult,
@@ -27,6 +29,7 @@ import {
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -42,6 +45,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import { decodeOfficeAuthenticatorSecret, makeOfficeCodeVerifier } from "./OfficeCode.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -56,6 +60,9 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+
+export const OFFICE_SESSION_SUBJECT = "office-browser-session";
+const OFFICE_SESSION_TTL = Duration.hours(1);
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -503,6 +510,7 @@ export class EnvironmentAuth extends Context.Service<
       credential: string,
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       {
         readonly response: AuthBrowserSessionResult;
@@ -621,6 +629,8 @@ export class EnvironmentAuth extends Context.Service<
     readonly authenticateHttpRequest: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
+    readonly claimOfficeSocket: (session: AuthenticatedSession) => Effect.Effect<boolean>;
+    readonly closeOfficeSocket: (session: AuthenticatedSession) => Effect.Effect<void>;
     readonly authenticateWebSocketUpgrade: (
       request: HttpServerRequest.HttpServerRequest,
       use: AuthWebSocketTicketUse,
@@ -811,6 +821,64 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  const configuredOfficeOrigin = yield* Config.String("T3CODE_OFFICE_ORIGIN").pipe(
+    Config.option,
+    Effect.orDie,
+  );
+  const configuredOfficeSecret = yield* Config.Redacted("T3CODE_OFFICE_TOTP_SECRET").pipe(
+    Config.option,
+    Effect.orDie,
+  );
+  const officeOrigin = Option.flatMap(configuredOfficeOrigin, (value) =>
+    Option.fromNullishOr(URL.parse(value)),
+  );
+  const officeSecret = Option.flatMap(configuredOfficeSecret, (value) =>
+    Option.fromNullishOr(decodeOfficeAuthenticatorSecret(Redacted.value(value))),
+  );
+  if (
+    (Option.isSome(configuredOfficeOrigin) || Option.isSome(configuredOfficeSecret)) &&
+    (!Option.exists(
+      officeOrigin,
+      (url) => url.protocol === "https:" && url.href === new URL("/", url.origin).href,
+    ) ||
+      Option.isNone(officeSecret))
+  ) {
+    return yield* Effect.die(
+      new Error(
+        "Office access requires an HTTPS origin and a 32-character Base32 authenticator secret.",
+      ),
+    );
+  }
+  const startedAt = yield* DateTime.now;
+  const verifyOfficeCode = Option.map(officeSecret, (secret) =>
+    makeOfficeCodeVerifier(secret, startedAt.epochMilliseconds),
+  );
+  const officeSessions = new Map<
+    AuthSessionId,
+    { expiresAt: number; connectBy: number; connected: boolean }
+  >();
+  const isOfficeRequest = (request: HttpServerRequest.HttpServerRequest) =>
+    Option.exists(officeOrigin, (office) =>
+      Option.exists(requestUrl(request), (url) => url.origin === office.origin),
+    );
+
+  const claimOfficeSocket: EnvironmentAuth["Service"]["claimOfficeSocket"] = Effect.fn(
+    "EnvironmentAuth.claimOfficeSocket",
+  )(function* (session) {
+    if (session.subject !== OFFICE_SESSION_SUBJECT) return true;
+    const now = yield* DateTime.now;
+    const active = officeSessions.get(session.sessionId);
+    if (active === undefined || active.connected || active.connectBy <= now.epochMilliseconds) {
+      return false;
+    }
+    active.connected = true;
+    return true;
+  });
+
+  const closeOfficeSocket: EnvironmentAuth["Service"]["closeOfficeSocket"] = (session) =>
+    Effect.sync(() => {
+      if (session.subject === OFFICE_SESSION_SUBJECT) officeSessions.delete(session.sessionId);
+    });
 
   const authenticateToken = (
     token: string,
@@ -882,6 +950,24 @@ export const make = Effect.gen(function* () {
       );
     }
     return authenticateToken(credential.token).pipe(
+      Effect.tap(
+        Effect.fnUntraced(function* (session) {
+          const officeSession = session.subject === OFFICE_SESSION_SUBJECT;
+          if (officeSession !== isOfficeRequest(request)) {
+            return yield* new ServerAuthInvalidCredentialError({});
+          }
+          if (officeSession) {
+            const active = officeSessions.get(session.sessionId);
+            const now = yield* DateTime.now;
+            if (
+              active === undefined ||
+              (!active.connected && active.connectBy <= now.epochMilliseconds)
+            ) {
+              return yield* new ServerAuthInvalidCredentialError({});
+            }
+          }
+        }),
+      ),
       Effect.flatMap((session) => {
         if (session.proofKeyThumbprint) {
           if (!dpopToken || dpopToken !== credential.token) {
@@ -915,13 +1001,16 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
-    authenticateRequest(request).pipe(
+  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) => {
+    const auth = isOfficeRequest(request)
+      ? { ...descriptor, officeSessionRequired: true as const }
+      : descriptor;
+    return authenticateRequest(request).pipe(
       Effect.map(
         (session) =>
           ({
             authenticated: true,
-            auth: descriptor,
+            auth,
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
@@ -930,15 +1019,56 @@ export const make = Effect.gen(function* () {
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
           authenticated: false,
-          auth: descriptor,
+          auth,
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
     );
+  };
 
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
-  )(function* (credential, requestMetadata, previousSessionToken) {
+  )(function* (credential, requestMetadata, previousSessionToken, request) {
+    if (request !== undefined && isOfficeRequest(request)) {
+      const now = yield* DateTime.now;
+      if (
+        !ManagedLimits.allowsRemoteClients(managedPolicy) ||
+        !Option.exists(officeOrigin, (url) => request.headers.origin === url.origin) ||
+        !Option.exists(verifyOfficeCode, (verify) => verify(credential, now.epochMilliseconds))
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({});
+      }
+      const session = yield* sessions
+        .issue({
+          method: "browser-session-cookie",
+          subject: OFFICE_SESSION_SUBJECT,
+          ttl: OFFICE_SESSION_TTL,
+          client: { ...requestMetadata, label: "Office desktop" },
+          scopes: [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            AuthFilesystemReadScope,
+          ],
+        })
+        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
+      for (const [id, active] of officeSessions) {
+        if (active.expiresAt <= now.epochMilliseconds) officeSessions.delete(id);
+      }
+      officeSessions.set(session.sessionId, {
+        expiresAt: session.expiresAt.epochMilliseconds,
+        connectBy: now.epochMilliseconds + 15_000,
+        connected: false,
+      });
+      return {
+        response: {
+          authenticated: true,
+          ...authScopeResponse(session.scopes),
+          sessionMethod: session.method,
+          expiresAt: DateTime.toUtc(session.expiresAt),
+        } satisfies AuthBrowserSessionResult,
+        sessionToken: session.token,
+      };
+    }
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
@@ -1537,9 +1667,13 @@ export const make = Effect.gen(function* () {
         ).pipe(Effect.orDie);
         const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
         if (websocketTicket && websocketTicket.trim().length > 0) {
+          if (isOfficeRequest(request)) return yield* new ServerAuthInvalidCredentialError({});
           const session = yield* sessions
             .verifyWebSocketToken(websocketTicket)
             .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+          if (session.subject === OFFICE_SESSION_SUBJECT) {
+            return yield* new ServerAuthInvalidCredentialError({});
+          }
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
               diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,
@@ -1715,6 +1849,8 @@ export const make = Effect.gen(function* () {
     revokeClientSession,
     revokeOtherClientSessions,
     authenticateHttpRequest,
+    claimOfficeSocket,
+    closeOfficeSocket,
     authenticateWebSocketUpgrade,
     issueWebSocketTicket,
     issueStartupPairingUrl,

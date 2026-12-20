@@ -546,6 +546,30 @@ any other thread on web and desktop, and a shorter read-only list on mobile.
   Linked environments must be on there. Both machines need a version of T3 Code
   that has this view.
 
+## Windows office access
+
+Office access opens a remote environment in a temporary desktop window. On the
+remote host, configure `T3CODE_OFFICE_ORIGIN` with the exact HTTPS origin used
+by the office computer. Give office access its own origin so existing clients can
+keep using their current route. Use a private
+network and keep the host's plain HTTP port off untrusted networks. Set
+`T3CODE_OFFICE_TOTP_SECRET` on the host to a randomly generated 32-character
+Base32 key and add that same key as a time-based entry in Google Authenticator.
+Use a separate key for each host.
+
+On Windows, set `T3CODE_DESKTOP_OFFICE_ORIGIN` to the same HTTPS origin when
+launching T3 Code. Enter the current six-digit code. Locking Windows, closing
+T3 Code, or losing the remote connection requires a fresh code. Minimizing
+keeps the session open. A used code cannot be reused, and a session lasts at
+most one hour. Launch a separate office window for each host.
+
+Conversations remain on the remote host. The office window's temporary profile
+does not preserve a conversation cache after closing. If this computer was
+previously paired in a regular profile, remove that connection and revoke its
+existing authorization on the host before switching to office access.
+Office access limits the client's permissions to running and reading threads
+and reading files. The remote thread can still run with Full access.
+
 ## Manage or revoke access
 
 On the host, **Settings → Sharing & access** lets authorized administrators create

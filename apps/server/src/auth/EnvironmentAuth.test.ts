@@ -6,10 +6,12 @@ import {
   connectDeviceVerificationCode,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -81,6 +83,79 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
+    it.effect("consumes office codes once and refuses an office cookie after disconnect", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const origin = "https://office.example.test";
+        const request = (url: string, token?: string) =>
+          HttpServerRequest.fromWeb(
+            new Request(url, {
+              headers: {
+                host: new URL(url).host,
+                origin: new URL(url).origin,
+                "x-forwarded-proto": "https",
+                ...(token ? { cookie: sessions.cookieName + "=" + token } : {}),
+              },
+            }),
+          );
+
+        const login = request(origin + "/api/auth/browser-session");
+        expect((yield* serverAuth.getSessionState(login)).auth.officeSessionRequired).toBe(true);
+
+        yield* TestClock.setTime(59_000);
+        const pair = yield* serverAuth.issuePairingCredential({ scopes: ["orchestration:read"] });
+        const denied = yield* Effect.flip(
+          serverAuth.createBrowserSession(pair.credential, requestMetadata, undefined, login),
+        );
+        expect(denied._tag).toBe("ServerAuthInvalidCredentialError");
+
+        // RFC 6238 Appendix B, truncated to the six digits Google Authenticator displays.
+        const issued = yield* serverAuth.createBrowserSession(
+          "287082",
+          requestMetadata,
+          undefined,
+          login,
+        );
+        expect(issued.response.scopes).toContain("orchestration:operate");
+        expect(issued.response.scopes).not.toContain("access:write");
+        const replay = yield* Effect.flip(
+          serverAuth.createBrowserSession("287082", requestMetadata, undefined, login),
+        );
+        expect(replay._tag).toBe("ServerAuthInvalidCredentialError");
+        const socket = request(origin + "/ws", issued.sessionToken);
+        const authorization = yield* serverAuth.authenticateWebSocketUpgrade(socket, "rpc");
+        expect(yield* serverAuth.claimOfficeSocket(authorization)).toBe(true);
+        expect(yield* serverAuth.claimOfficeSocket(authorization)).toBe(false);
+        expect((yield* serverAuth.getSessionState(socket)).authenticated).toBe(true);
+        expect(
+          (yield* serverAuth.getSessionState(
+            request("https://other.example.test/ws", issued.sessionToken),
+          )).authenticated,
+        ).toBe(false);
+        yield* serverAuth.closeOfficeSocket(authorization);
+        expect((yield* serverAuth.getSessionState(socket)).authenticated).toBe(false);
+        expect(
+          (yield* Effect.flip(serverAuth.authenticateWebSocketUpgrade(socket, "rpc")))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth().pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    T3CODE_OFFICE_ORIGIN: "https://office.example.test",
+                    T3CODE_OFFICE_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                  },
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
     it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

@@ -185,6 +185,7 @@ export const AuthEnvironmentBootstrapTokenType =
 
 export const ServerAuthDescriptor = Schema.Struct({
   policy: ServerAuthPolicy,
+  officeSessionRequired: Schema.optionalKey(Schema.Literal(true)),
   bootstrapMethods: Schema.Array(ServerAuthBootstrapMethod),
   sessionMethods: Schema.Array(ServerAuthSessionMethod),
   sessionCookieName: TrimmedNonEmptyString,
