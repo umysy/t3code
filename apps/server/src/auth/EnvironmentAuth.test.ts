@@ -157,6 +157,266 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
+    it.effect(
+      "allows trusted private devices to bypass office TOTP while restricting allowlist management to the designated local admin device",
+      () => {
+        const adminKey = makeDpopKey();
+        const serverKey = makeDpopKey();
+        const officeKey = makeDpopKey();
+
+        return Effect.gen(function* () {
+          yield* TestClock.setTime(59_000);
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+
+          const makeDpopRequest = (
+            key: ReturnType<typeof makeDpopKey>,
+            token: string,
+            input: {
+              readonly host: string;
+              readonly proto: "http" | "https";
+              readonly path: string;
+            },
+          ) => {
+            const url = `${input.proto}://${input.host}${input.path}`;
+            return {
+              method: "GET",
+              protocol: input.proto,
+              url: input.path,
+              cookies: {},
+              headers: {
+                host: input.host,
+                authorization: `DPoP ${token}`,
+                dpop: key.sign({ method: "GET", url, token, iat }),
+              },
+            } as unknown as Parameters<
+              EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
+            >[0];
+          };
+
+          // Pair admin PC and server on the normal route with full access scopes.
+          const adminPairing = yield* serverAuth.issuePairingCredential({ label: "Private PC" });
+          const adminToken = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            adminPairing.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: adminKey.thumbprint },
+          );
+          const adminSession = yield* sessions.verify(adminToken.access_token);
+
+          const serverPairing = yield* serverAuth.issuePairingCredential({
+            label: "Private Server",
+          });
+          const serverToken = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            serverPairing.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: serverKey.thumbprint },
+          );
+          const serverSession = yield* sessions.verify(serverToken.access_token);
+
+          // Admin PC sees management capability on normal route; server does not.
+          const adminState = yield* serverAuth.getSessionState(
+            makeDpopRequest(adminKey, adminToken.access_token, {
+              host: "127.0.0.1:3773",
+              proto: "http",
+              path: "/api/auth/session",
+            }),
+          );
+          expect(adminState.authenticated).toBe(true);
+          expect(adminState.canManageOfficeTrustedDevices).toBe(true);
+
+          const serverState = yield* serverAuth.getSessionState(
+            makeDpopRequest(serverKey, serverToken.access_token, {
+              host: "127.0.0.1:3773",
+              proto: "http",
+              path: "/api/auth/session",
+            }),
+          );
+          expect(serverState.authenticated).toBe(true);
+          expect(serverState.canManageOfficeTrustedDevices).toBeUndefined();
+
+          // Before being allowlisted, server cannot access the office origin.
+          expect(
+            (yield* Effect.flip(
+              serverAuth.authenticateHttpRequest(
+                makeDpopRequest(serverKey, serverToken.access_token, {
+                  host: "office.example.test",
+                  proto: "https",
+                  path: "/api/auth/session",
+                }),
+              ),
+            ))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+
+          // Admin PC adds both Private PC and Private Server to the office trusted allowlist.
+          const addedAdmin = yield* serverAuth.addOfficeTrustedDevice(adminSession, {
+            proofKeyThumbprint: adminKey.thumbprint,
+            label: "Private PC",
+          });
+          expect(addedAdmin.proofKeyThumbprint).toBe(adminKey.thumbprint);
+          const addedServer = yield* serverAuth.addOfficeTrustedDevice(adminSession, {
+            proofKeyThumbprint: serverKey.thumbprint,
+            label: "Private Server",
+          });
+          expect(addedServer.proofKeyThumbprint).toBe(serverKey.thumbprint);
+          const listed = yield* serverAuth.listOfficeTrustedDevices(adminSession);
+          expect(listed.map((device) => device.proofKeyThumbprint)).toEqual(
+            expect.arrayContaining([adminKey.thumbprint, serverKey.thumbprint]),
+          );
+
+          // Both trusted devices bypass TOTP on the office origin (HTTP + WS ticket).
+          for (const [key, token, session] of [
+            [adminKey, adminToken.access_token, adminSession] as const,
+            [serverKey, serverToken.access_token, serverSession] as const,
+          ]) {
+            const authed = yield* serverAuth.authenticateHttpRequest(
+              makeDpopRequest(key, token, {
+                host: "office.example.test",
+                proto: "https",
+                path: "/api/auth/session",
+              }),
+            );
+            expect(authed.proofKeyThumbprint).toBe(key.thumbprint);
+
+            const rpcTicket = yield* serverAuth.issueWebSocketTicket(session, { use: "rpc" });
+            const wsUpgrade = {
+              method: "GET",
+              protocol: "https",
+              url: `/ws?wsTicket=${Redacted.value(rpcTicket.ticket)}&dpop=${key.sign({
+                method: "GET",
+                url: "https://office.example.test/ws",
+                token: Redacted.value(rpcTicket.ticket),
+                iat,
+              })}`,
+              cookies: {},
+              headers: { host: "office.example.test" },
+            } as unknown as Parameters<
+              EnvironmentAuth.EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"]
+            >[0];
+            const wsSession = yield* serverAuth.authenticateWebSocketUpgrade(wsUpgrade, "rpc");
+            expect(wsSession.proofKeyThumbprint).toBe(key.thumbprint);
+          }
+
+          // Untrusted office PC cannot bypass TOTP on the office origin even with a pairing token.
+          const officePairing = yield* serverAuth.issuePairingCredential({ label: "Office PC" });
+          const officeOriginRequest = {
+            method: "POST",
+            protocol: "https",
+            url: "/oauth/token",
+            cookies: {},
+            headers: {
+              host: "office.example.test",
+              origin: "https://office.example.test",
+            },
+          } as unknown as Parameters<
+            EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
+          >[0];
+          expect(
+            (yield* Effect.flip(
+              serverAuth.exchangeBootstrapCredentialForAccessToken(
+                officePairing.credential,
+                undefined,
+                requestMetadata,
+                { proofKeyThumbprint: officeKey.thumbprint, request: officeOriginRequest },
+              ),
+            ))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+
+          // Office PC signs in with TOTP and still cannot view or modify the allowlist.
+          const officeTotpSession = yield* serverAuth.createBrowserSession(
+            "287082",
+            requestMetadata,
+            undefined,
+            {
+              protocol: "https",
+              url: "/api/auth/browser-session",
+              cookies: {},
+              headers: {
+                host: "office.example.test",
+                origin: "https://office.example.test",
+              },
+            } as never,
+          );
+          const officeVerified = yield* sessions.verify(officeTotpSession.sessionToken);
+          for (const nonAdmin of [officeVerified, serverSession]) {
+            expect((yield* Effect.flip(serverAuth.listOfficeTrustedDevices(nonAdmin)))._tag).toBe(
+              "ServerAuthOfficeTrustedAdminRequiredError",
+            );
+            expect(
+              (yield* Effect.flip(
+                serverAuth.addOfficeTrustedDevice(nonAdmin, {
+                  proofKeyThumbprint: officeKey.thumbprint,
+                }),
+              ))._tag,
+            ).toBe("ServerAuthOfficeTrustedAdminRequiredError");
+            expect(
+              (yield* Effect.flip(
+                serverAuth.removeOfficeTrustedDevice(nonAdmin, serverKey.thumbprint),
+              ))._tag,
+            ).toBe("ServerAuthOfficeTrustedAdminRequiredError");
+          }
+
+          // Admin PC removes serverKey; server's next office-origin request & WS upgrade fail.
+          expect(
+            yield* serverAuth.removeOfficeTrustedDevice(adminSession, serverKey.thumbprint),
+          ).toBe(true);
+          expect(
+            (yield* Effect.flip(
+              serverAuth.authenticateHttpRequest(
+                makeDpopRequest(serverKey, serverToken.access_token, {
+                  host: "office.example.test",
+                  proto: "https",
+                  path: "/api/auth/session",
+                }),
+              ),
+            ))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          const serverTicketAfterRemove = yield* serverAuth.issueWebSocketTicket(serverSession, {
+            use: "rpc",
+          });
+          expect(
+            (yield* Effect.flip(
+              serverAuth.authenticateWebSocketUpgrade(
+                {
+                  method: "GET",
+                  protocol: "https",
+                  url: `/ws?wsTicket=${Redacted.value(serverTicketAfterRemove.ticket)}&dpop=${serverKey.sign(
+                    {
+                      method: "GET",
+                      url: "https://office.example.test/ws",
+                      token: Redacted.value(serverTicketAfterRemove.ticket),
+                      iat,
+                    },
+                  )}`,
+                  cookies: {},
+                  headers: { host: "office.example.test" },
+                } as never,
+                "rpc",
+              ),
+            ))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+        }).pipe(
+          Effect.provide(
+            layerEnvironmentAuth().pipe(
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      T3CODE_OFFICE_ORIGIN: "https://office.example.test",
+                      T3CODE_OFFICE_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                      T3CODE_OFFICE_TRUSTED_ADMIN_THUMBPRINT: adminKey.thumbprint,
+                    },
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
     it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

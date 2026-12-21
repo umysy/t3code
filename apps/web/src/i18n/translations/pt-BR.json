@@ -3128,7 +3128,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "no computador que abriu esta página"]
+      "c": [
+        " ",
+        "no computador que abriu esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3140,7 +3143,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quem executar recebe este acesso"]
+      "c": [
+        " ",
+        "· quem executar recebe este acesso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -12388,5 +12394,16 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "be277ce8c7e5c1b2": "Não foi possível carregar os dispositivos confiáveis de escritório",
+  "3b62ede688bd394a": "Não foi possível adicionar o dispositivo confiável",
+  "ab49e7370efebd9b": "Não foi possível remover o dispositivo confiável",
+  "c12808dc24050598": "Dispositivos confiáveis de escritório",
+  "cdb4f76f1c4b30d7": "Computadores pessoais e servidores confiáveis podem se conectar com a autorização normal do T3 sem inserir um código de verificação de escritório.",
+  "2c5674665579a329": "Remover",
+  "ea63627c652c3c3f": "Impressão digital da chave do dispositivo",
+  "32754d48a9c91f04": "Rótulo do dispositivo (opcional)",
+  "6f2a23797f300fd3": "Carregando dispositivos confiáveis…",
+  "b869c38d23e399d4": "Nenhum dispositivo confiável adicionado ainda.",
+  "da544f4e9f22555d": "Adicionar dispositivo"
 }

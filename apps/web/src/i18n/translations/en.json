@@ -3128,7 +3128,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3140,7 +3143,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -12398,5 +12404,16 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "be277ce8c7e5c1b2": "Could not load office trusted devices",
+  "3b62ede688bd394a": "Could not add trusted device",
+  "ab49e7370efebd9b": "Could not remove trusted device",
+  "c12808dc24050598": "Office trusted devices",
+  "cdb4f76f1c4b30d7": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
+  "2c5674665579a329": "Remove",
+  "ea63627c652c3c3f": "Device key thumbprint",
+  "32754d48a9c91f04": "Device label (optional)",
+  "6f2a23797f300fd3": "Loading trusted devices…",
+  "b869c38d23e399d4": "No trusted devices added yet.",
+  "da544f4e9f22555d": "Add device"
 }

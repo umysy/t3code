@@ -1,4 +1,5 @@
 import {
+  AuthAccessReadScope,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthMcpClientAccess,
@@ -8,17 +9,20 @@ import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthAccessTokenResult,
+  type AuthAddOfficeTrustedDeviceInput,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthConnectDevice,
   type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
+  type AuthOfficeTrustedDevice,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
   type AuthSessionId,
   type AuthSessionState,
   authScopeResponse,
+  connectDeviceVerificationCode,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
@@ -52,6 +56,7 @@ import * as SessionStore from "./SessionStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
+import * as AuthOfficeTrustedDevices from "../persistence/AuthOfficeTrustedDevices.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -499,6 +504,15 @@ export class ServerAuthForbiddenOperationError extends Schema.TaggedError<Server
   }
 }
 
+export class ServerAuthOfficeTrustedAdminRequiredError extends Schema.TaggedError<ServerAuthOfficeTrustedAdminRequiredError>()(
+  "ServerAuthOfficeTrustedAdminRequiredError",
+  {},
+) {
+  override get message(): string {
+    return "Only the designated local administrator device can manage office trusted devices.";
+  }
+}
+
 export class EnvironmentAuth extends Context.Service<
   EnvironmentAuth,
   {
@@ -526,6 +540,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
+        readonly request?: HttpServerRequest.HttpServerRequest;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -538,6 +553,7 @@ export class EnvironmentAuth extends Context.Service<
       accessToken: string,
       proofKeyThumbprint: string,
       consumeProof: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       AuthAccessTokenResult,
       ServerAuthInvalidCredentialError | ServerAuthInternalError
@@ -585,6 +601,26 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly listOfficeTrustedDevices: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+    ) => Effect.Effect<
+      ReadonlyArray<AuthOfficeTrustedDevice>,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
+    readonly addOfficeTrustedDevice: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+      input: AuthAddOfficeTrustedDeviceInput,
+    ) => Effect.Effect<
+      AuthOfficeTrustedDevice,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
+    readonly removeOfficeTrustedDevice: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+      proofKeyThumbprint: string,
+    ) => Effect.Effect<
+      boolean,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput,
     ) => Effect.Effect<
@@ -814,6 +850,7 @@ function isBrowserOriginAllowed(
 export const make = Effect.gen(function* () {
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
+  const officeTrustedDevices = yield* AuthOfficeTrustedDevices.AuthOfficeTrustedDeviceRepository;
   const sessions = yield* SessionStore.SessionStore;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
@@ -827,6 +864,18 @@ export const make = Effect.gen(function* () {
   );
   const configuredOfficeSecret = yield* Config.Redacted("T3CODE_OFFICE_TOTP_SECRET").pipe(
     Config.option,
+    Effect.orDie,
+  );
+  const configuredOfficeAdminThumbprint = yield* Config.String(
+    "T3CODE_OFFICE_TRUSTED_ADMIN_THUMBPRINT",
+  ).pipe(
+    Config.option,
+    Effect.map(
+      Option.flatMap((value) => {
+        const trimmed = value.trim();
+        return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
+      }),
+    ),
     Effect.orDie,
   );
   const officeOrigin = Option.flatMap(configuredOfficeOrigin, (value) =>
@@ -861,6 +910,24 @@ export const make = Effect.gen(function* () {
     Option.exists(officeOrigin, (office) =>
       Option.exists(requestUrl(request), (url) => url.origin === office.origin),
     );
+  const isOfficeTrustedDeviceAdmin = (
+    session: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+  ) =>
+    session.subject !== OFFICE_SESSION_SUBJECT &&
+    Option.exists(
+      configuredOfficeAdminThumbprint,
+      (thumbprint) => session.proofKeyThumbprint === thumbprint,
+    );
+  const isOfficeTrustedThumbprint = (proofKeyThumbprint: string) =>
+    officeTrustedDevices
+      .isTrusted(proofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+  const isTrustedOfficeBypassSession = (
+    session: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+  ) =>
+    session.subject === OFFICE_SESSION_SUBJECT || session.proofKeyThumbprint === undefined
+      ? Effect.succeed(false)
+      : isOfficeTrustedThumbprint(session.proofKeyThumbprint);
 
   const claimOfficeSocket: EnvironmentAuth["Service"]["claimOfficeSocket"] = Effect.fn(
     "EnvironmentAuth.claimOfficeSocket",
@@ -953,8 +1020,15 @@ export const make = Effect.gen(function* () {
       Effect.tap(
         Effect.fnUntraced(function* (session) {
           const officeSession = session.subject === OFFICE_SESSION_SUBJECT;
-          if (officeSession !== isOfficeRequest(request)) {
+          const officeRequest = isOfficeRequest(request);
+          if (officeSession && !officeRequest) {
             return yield* new ServerAuthInvalidCredentialError({});
+          }
+          if (!officeSession && officeRequest) {
+            const trusted = yield* isTrustedOfficeBypassSession(session);
+            if (!trusted) {
+              return yield* new ServerAuthInvalidCredentialError({});
+            }
           }
           if (officeSession) {
             const active = officeSessions.get(session.sessionId);
@@ -1014,6 +1088,9 @@ export const make = Effect.gen(function* () {
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
+            ...(isOfficeTrustedDeviceAdmin(session) && session.scopes.includes(AuthAccessReadScope)
+              ? { canManageOfficeTrustedDevices: true as const }
+              : {}),
           }) satisfies AuthSessionState,
       ),
       Effect.catchIf(isServerAuthCredentialError, () =>
@@ -1212,7 +1289,14 @@ export const make = Effect.gen(function* () {
 
   const renewAccessToken: EnvironmentAuth["Service"]["renewAccessToken"] = Effect.fn(
     "EnvironmentAuth.renewAccessToken",
-  )(function* (accessToken, proofKeyThumbprint, consumeProof) {
+  )(function* (accessToken, proofKeyThumbprint, consumeProof, request) {
+    if (
+      request !== undefined &&
+      isOfficeRequest(request) &&
+      !(yield* isOfficeTrustedThumbprint(proofKeyThumbprint))
+    ) {
+      return yield* new ServerAuthInvalidCredentialError({});
+    }
     const session = yield* sessions
       .renew(accessToken, {
         proofKeyThumbprint,
@@ -1232,11 +1316,25 @@ export const make = Effect.gen(function* () {
 
   const exchangeBootstrapCredentialForAccessToken: EnvironmentAuth["Service"]["exchangeBootstrapCredentialForAccessToken"] =
     (credential, requestedScopes, requestMetadata, input) => {
-      return resolveBootstrapGrant(credential, {
-        ...input,
-        requestMetadata,
-        ...(requestedScopes !== undefined ? { requestedScopes } : {}),
-      }).pipe(
+      const checkOfficeOriginAccess =
+        input?.request !== undefined && isOfficeRequest(input.request)
+          ? Effect.gen(function* () {
+              if (
+                input.proofKeyThumbprint === undefined ||
+                !(yield* isOfficeTrustedThumbprint(input.proofKeyThumbprint))
+              ) {
+                return yield* new ServerAuthInvalidCredentialError({});
+              }
+            })
+          : Effect.void;
+      return checkOfficeOriginAccess.pipe(
+        Effect.andThen(
+          resolveBootstrapGrant(credential, {
+            ...input,
+            requestMetadata,
+            ...(requestedScopes !== undefined ? { requestedScopes } : {}),
+          }),
+        ),
         // Every T3 Connect key that gets in is remembered, so turning approval on later
         // keeps the devices already in use and lists them for review.
         Effect.tap((grant) =>
@@ -1460,6 +1558,54 @@ export const make = Effect.gen(function* () {
       );
     });
 
+  const toOfficeTrustedDevice = (
+    record: AuthOfficeTrustedDevices.AuthOfficeTrustedDeviceRecord,
+  ): AuthOfficeTrustedDevice => ({
+    proofKeyThumbprint: record.proofKeyThumbprint,
+    verificationCode: connectDeviceVerificationCode(record.proofKeyThumbprint),
+    ...(record.label !== null ? { label: record.label } : {}),
+    addedAt: DateTime.toUtc(record.addedAt),
+  });
+
+  const requireOfficeTrustedAdmin = (
+    caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+  ) =>
+    isOfficeTrustedDeviceAdmin(caller)
+      ? Effect.void
+      : Effect.fail(new ServerAuthOfficeTrustedAdminRequiredError({}));
+
+  const listOfficeTrustedDevices: EnvironmentAuth["Service"]["listOfficeTrustedDevices"] =
+    Effect.fn("EnvironmentAuth.listOfficeTrustedDevices")(function* (caller) {
+      yield* requireOfficeTrustedAdmin(caller);
+      const records = yield* officeTrustedDevices
+        .list()
+        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+      return records.map(toOfficeTrustedDevice);
+    });
+
+  const addOfficeTrustedDevice: EnvironmentAuth["Service"]["addOfficeTrustedDevice"] = Effect.fn(
+    "EnvironmentAuth.addOfficeTrustedDevice",
+  )(function* (caller, input) {
+    yield* requireOfficeTrustedAdmin(caller);
+    const addedAt = yield* DateTime.now;
+    const record = yield* officeTrustedDevices
+      .add({
+        proofKeyThumbprint: input.proofKeyThumbprint,
+        label: input.label ?? null,
+        addedAt: DateTime.toUtc(addedAt),
+      })
+      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+    return toOfficeTrustedDevice(record);
+  });
+
+  const removeOfficeTrustedDevice: EnvironmentAuth["Service"]["removeOfficeTrustedDevice"] =
+    Effect.fn("EnvironmentAuth.removeOfficeTrustedDevice")(function* (caller, proofKeyThumbprint) {
+      yield* requireOfficeTrustedAdmin(caller);
+      return yield* officeTrustedDevices
+        .remove(proofKeyThumbprint)
+        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+    });
+
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
     sessions
       .issue({
@@ -1667,12 +1813,18 @@ export const make = Effect.gen(function* () {
         ).pipe(Effect.orDie);
         const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
         if (websocketTicket && websocketTicket.trim().length > 0) {
-          if (isOfficeRequest(request)) return yield* new ServerAuthInvalidCredentialError({});
+          const officeRequest = isOfficeRequest(request);
           const session = yield* sessions
             .verifyWebSocketToken(websocketTicket)
             .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
           if (session.subject === OFFICE_SESSION_SUBJECT) {
             return yield* new ServerAuthInvalidCredentialError({});
+          }
+          if (officeRequest) {
+            const trusted = yield* isTrustedOfficeBypassSession(session);
+            if (!trusted) {
+              return yield* new ServerAuthInvalidCredentialError({});
+            }
           }
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
@@ -1837,6 +1989,9 @@ export const make = Effect.gen(function* () {
     listConnectDevices,
     revokeConnectDevice,
     connectDevicesShowingCode,
+    listOfficeTrustedDevices,
+    addOfficeTrustedDevice,
+    removeOfficeTrustedDevice,
     issuePairingCredential,
     issueStartupPairingCredential,
     listPairingLinks,
@@ -1921,6 +2076,7 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
 });
 
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
+  Layer.provideMerge(AuthOfficeTrustedDevices.layer),
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),

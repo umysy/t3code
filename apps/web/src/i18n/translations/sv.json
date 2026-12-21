@@ -3128,7 +3128,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3140,7 +3143,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -12396,5 +12402,16 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "be277ce8c7e5c1b2": "Kunde inte läsa in betrodda kontorsenheter",
+  "3b62ede688bd394a": "Kunde inte lägga till betrodd enhet",
+  "ab49e7370efebd9b": "Kunde inte ta bort betrodd enhet",
+  "c12808dc24050598": "Betrodda kontorsenheter",
+  "cdb4f76f1c4b30d7": "Betrodda personliga datorer och servrar kan ansluta med vanlig T3-auktorisering utan att ange en verifieringskod för kontorsläge.",
+  "2c5674665579a329": "Ta bort",
+  "ea63627c652c3c3f": "Enhetsnyckelns fingeravtryck",
+  "32754d48a9c91f04": "Enhetsetikett (valfritt)",
+  "6f2a23797f300fd3": "Läser in betrodda enheter…",
+  "b869c38d23e399d4": "Inga betrodda enheter har lagts till ännu.",
+  "da544f4e9f22555d": "Lägg till enhet"
 }

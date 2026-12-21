@@ -34,6 +34,11 @@ import {
   AuthApproveConnectDeviceResult,
   AuthRevokeConnectDeviceInput,
   AuthRevokeConnectDeviceResult,
+  AuthAddOfficeTrustedDeviceInput,
+  AuthAddOfficeTrustedDeviceResult,
+  AuthOfficeTrustedDeviceListResult,
+  AuthRemoveOfficeTrustedDeviceInput,
+  AuthRemoveOfficeTrustedDeviceResult,
   AuthEnvironmentScope,
   AuthTokenExchangeRequest,
   AuthSessionState,
@@ -672,6 +677,29 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       headers: OptionalBearerHeaders,
       success: AuthOtherClientSessionsRevokeResult,
       error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("listOfficeTrustedDevices", "/api/auth/office-trusted-devices", {
+      headers: OptionalBearerHeaders,
+      success: AuthOfficeTrustedDeviceListResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentHttpForbiddenError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("addOfficeTrustedDevice", "/api/auth/office-trusted-devices/add", {
+      headers: OptionalBearerHeaders,
+      payload: AuthAddOfficeTrustedDeviceInput,
+      success: AuthAddOfficeTrustedDeviceResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentHttpForbiddenError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("removeOfficeTrustedDevice", "/api/auth/office-trusted-devices/remove", {
+      headers: OptionalBearerHeaders,
+      payload: AuthRemoveOfficeTrustedDeviceInput,
+      success: AuthRemoveOfficeTrustedDeviceResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentHttpForbiddenError],
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 

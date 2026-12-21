@@ -3128,7 +3128,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3140,7 +3143,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -12389,5 +12395,16 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "be277ce8c7e5c1b2": "Impossible de charger les appareils de confiance de bureau",
+  "3b62ede688bd394a": "Impossible d’ajouter l’appareil de confiance",
+  "ab49e7370efebd9b": "Impossible de retirer l’appareil de confiance",
+  "c12808dc24050598": "Appareils de confiance de bureau",
+  "cdb4f76f1c4b30d7": "Les ordinateurs personnels et serveurs de confiance peuvent se connecter avec l’autorisation T3 normale sans saisir de code de vérification de bureau.",
+  "2c5674665579a329": "Retirer",
+  "ea63627c652c3c3f": "Empreinte de clé de l’appareil",
+  "32754d48a9c91f04": "Nom de l’appareil (facultatif)",
+  "6f2a23797f300fd3": "Chargement des appareils de confiance…",
+  "b869c38d23e399d4": "Aucun appareil de confiance ajouté pour le moment.",
+  "da544f4e9f22555d": "Ajouter un appareil"
 }

@@ -7,11 +7,13 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Etag from "effect/http/Etag";
@@ -265,3 +267,163 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+// The web handler runs on its own runtime, so proofs need wall-clock time.
+it.live("enforces designated admin device identity on office trusted device HTTP endpoints", () => {
+  const adminKey = makeDpopKey();
+  const serverKey = makeDpopKey();
+  const officeRoutes = layerRoutes.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: {
+            T3CODE_OFFICE_ORIGIN: "https://office.example.test",
+            T3CODE_OFFICE_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+            T3CODE_OFFICE_TRUSTED_ADMIN_THUMBPRINT: adminKey.thumbprint,
+          },
+        }),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+    const memorySecrets = new Map<string, Uint8Array>();
+    const secretStore = ServerSecretStore.ServerSecretStore.of({
+      get: (name) => Effect.succeed(Option.fromNullishOr(memorySecrets.get(name))),
+      set: (name, value) => Effect.sync(() => void memorySecrets.set(name, value)),
+      create: (name, value) =>
+        Effect.sync(() => {
+          if (memorySecrets.has(name)) return false;
+          memorySecrets.set(name, value);
+          return true;
+        }),
+      getOrCreateRandom: (name, byteLength) =>
+        Effect.sync(() => {
+          const existing = memorySecrets.get(name);
+          if (existing) return existing;
+          const generated = new Uint8Array(byteLength);
+          memorySecrets.set(name, generated);
+          return generated;
+        }),
+      remove: (name) => Effect.sync(() => void memorySecrets.delete(name)),
+    });
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, secretStore),
+    );
+    const tokenUrl = "http://127.0.0.1/oauth/token";
+    const exchangeDpopToken = async (
+      handler: (request: Request, context: typeof requestContext) => Promise<Response>,
+      key: ReturnType<typeof makeDpopKey>,
+    ) => {
+      const res = await handler(
+        new Request(tokenUrl, {
+          method: "POST",
+          headers: {
+            host: "127.0.0.1",
+            dpop: key.sign({ method: "POST", url: tokenUrl, token: "", iat }),
+          },
+          body: new URLSearchParams({
+            grant_type: AuthTokenExchangeGrantType,
+            subject_token: DEV_TOKEN,
+            subject_token_type: AuthEnvironmentBootstrapTokenType,
+            requested_token_type: AuthAccessTokenType,
+          }),
+        }),
+        requestContext,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { access_token: string };
+      return body.access_token;
+    };
+
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(officeRoutes, { disableLogger: true })),
+      (environment) =>
+        Effect.promise(async () => {
+          const adminToken = await exchangeDpopToken(environment.handler, adminKey);
+          const serverToken = await exchangeDpopToken(environment.handler, serverKey);
+
+          // Admin PC adds serverKey to the allowlist.
+          const addUrl = "http://127.0.0.1/api/auth/office-trusted-devices/add";
+          const addRes = await environment.handler(
+            postJson(
+              "/api/auth/office-trusted-devices/add",
+              { proofKeyThumbprint: serverKey.thumbprint, label: "Private Server" },
+              {
+                host: "127.0.0.1",
+                authorization: `DPoP ${adminToken}`,
+                dpop: adminKey.sign({ method: "POST", url: addUrl, token: adminToken, iat }),
+              },
+            ),
+            requestContext,
+          );
+          expect(addRes.status).toBe(200);
+
+          // Admin PC lists allowlist.
+          const listUrl = "http://127.0.0.1/api/auth/office-trusted-devices";
+          const listRes = await environment.handler(
+            new Request(listUrl, {
+              method: "GET",
+              headers: {
+                host: "127.0.0.1",
+                authorization: `DPoP ${adminToken}`,
+                dpop: adminKey.sign({ method: "GET", url: listUrl, token: adminToken, iat }),
+              },
+            }),
+            requestContext,
+          );
+          expect(listRes.status).toBe(200);
+          expect(await listRes.json()).toMatchObject({
+            devices: [{ proofKeyThumbprint: serverKey.thumbprint, label: "Private Server" }],
+          });
+
+          // Trusted server cannot list, add, or remove (403 Forbidden).
+          const serverListRes = await environment.handler(
+            new Request(listUrl, {
+              method: "GET",
+              headers: {
+                host: "127.0.0.1",
+                authorization: `DPoP ${serverToken}`,
+                dpop: serverKey.sign({ method: "GET", url: listUrl, token: serverToken, iat }),
+              },
+            }),
+            requestContext,
+          );
+          expect(serverListRes.status).toBe(403);
+
+          const removeUrl = "http://127.0.0.1/api/auth/office-trusted-devices/remove";
+          const serverRemoveRes = await environment.handler(
+            postJson(
+              "/api/auth/office-trusted-devices/remove",
+              { proofKeyThumbprint: serverKey.thumbprint },
+              {
+                host: "127.0.0.1",
+                authorization: `DPoP ${serverToken}`,
+                dpop: serverKey.sign({ method: "POST", url: removeUrl, token: serverToken, iat }),
+              },
+            ),
+            requestContext,
+          );
+          expect(serverRemoveRes.status).toBe(403);
+
+          // Admin PC removes serverKey.
+          const adminRemoveRes = await environment.handler(
+            postJson(
+              "/api/auth/office-trusted-devices/remove",
+              { proofKeyThumbprint: serverKey.thumbprint },
+              {
+                host: "127.0.0.1",
+                authorization: `DPoP ${adminToken}`,
+                dpop: adminKey.sign({ method: "POST", url: removeUrl, token: adminToken, iat }),
+              },
+            ),
+            requestContext,
+          );
+          expect(adminRemoveRes.status).toBe(200);
+          expect(await adminRemoveRes.json()).toEqual({ removed: true });
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+});

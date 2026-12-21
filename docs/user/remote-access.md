@@ -568,7 +568,16 @@ does not preserve a conversation cache after closing. If this computer was
 previously paired in a regular profile, remove that connection and revoke its
 existing authorization on the host before switching to office access.
 Office access limits the client's permissions to running and reading threads
-and reading files. The remote thread can still run with Full access.
+and reading files. The remote thread can still run with Full access, and tasks
+already accepted by the host continue running while the office window is locked.
+
+To let your personal computer and trusted servers connect to the same origin
+using normal T3 authorization without entering an office verification code, set
+`T3CODE_OFFICE_TRUSTED_ADMIN_THUMBPRINT` on the host to the DPoP key thumbprint
+of your designated local personal computer. Only that designated computer can
+view, add, or remove entries under **Settings → Sharing & access → Office
+trusted devices**. Trusted servers bypass the office code without gaining
+permission to view or change the allowlist.
 
 ## Manage or revoke access
 
