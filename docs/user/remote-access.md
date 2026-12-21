@@ -561,7 +561,7 @@ On Windows, set `T3CODE_DESKTOP_OFFICE_ORIGIN` to the same HTTPS origin when
 launching T3 Code. Enter the current six-digit code. Locking Windows, closing
 T3 Code, or losing the remote connection requires a fresh code. Minimizing
 keeps the session open. A used code cannot be reused, and a session lasts at
-most one hour. Launch a separate office window for each host.
+most eight hours from sign-in. Launch a separate office window for each host.
 
 Conversations remain on the remote host. The office window's temporary profile
 does not preserve a conversation cache after closing. If this computer was

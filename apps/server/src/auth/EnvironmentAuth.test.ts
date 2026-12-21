@@ -117,6 +117,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           undefined,
           login,
         );
+        expect(issued.response.expiresAt.epochMilliseconds).toBe(59_000 + 8 * 60 * 60 * 1_000);
         expect(issued.response.scopes).toContain("orchestration:operate");
         expect(issued.response.scopes).not.toContain("access:write");
         const replay = yield* Effect.flip(

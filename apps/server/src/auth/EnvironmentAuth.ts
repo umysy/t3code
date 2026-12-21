@@ -62,7 +62,7 @@ import {
 import { requestUrl } from "../requestUrl.ts";
 
 export const OFFICE_SESSION_SUBJECT = "office-browser-session";
-const OFFICE_SESSION_TTL = Duration.hours(1);
+const OFFICE_SESSION_TTL = Duration.hours(8);
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
