@@ -18,8 +18,8 @@ import {
   StoredOrchestrationThreadSnapshot,
 } from "./orchestrationCache.ts";
 
-// Keep the full format for web/desktop; older clients discard compact records. 8 can hold
-// deferred-turn folds, which a client that reads only 6 would open as work-only folds.
+// Older readers discard compact records. Version 8 distinguishes deferred-turn folds
+// from the work-only folds in version 6.
 export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 8 as const;
 
 /**
@@ -334,7 +334,7 @@ export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(functi
   let previousPosition = -1;
   const visibleIds = new Set<string>();
   const validRows = projection.visibleTurnItems.every((row) => {
-    const identity = JSON.stringify([row.sourceThreadId, row.sourceItemId]);
+    const identity = `${row.sourceThreadId}\u0000${row.sourceItemId}`;
     const valid =
       row.sourceItemId === row.item.id &&
       (row.sourceThreadId === row.item.threadId ||
@@ -372,3 +372,29 @@ export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(functi
   }
   return { ...stored, snapshot: { ...snapshot, projection: restored } };
 });
+
+export function makeDecodedThreadCache(yieldToHost: Effect.Effect<void> = yieldToHostTimer) {
+  type Stored = Effect.Success<ReturnType<typeof decodeStoredThreadSnapshot>>;
+  const entries = new Map<string, { readonly raw: string; readonly value: Stored }>();
+  const remember = (key: string, raw: string, value: Stored) => {
+    entries.delete(key);
+    if (raw.length > 1024 * 1024) return;
+    entries.set(key, { raw, value });
+    if (entries.size > 16) {
+      const oldest = entries.keys().next().value;
+      if (oldest !== undefined) entries.delete(oldest);
+    }
+  };
+  const decodeThread = Effect.fn("ThreadCache.decodeOrReuse")(function* (raw: string, key: string) {
+    const hit = entries.get(key);
+    if (hit?.raw === raw) {
+      remember(key, raw, hit.value);
+      return hit.value;
+    }
+    entries.delete(key);
+    const value = yield* decodeStoredThreadSnapshot(raw, yieldToHost);
+    remember(key, raw, value);
+    return value;
+  });
+  return { decodeThread, remember, entries };
+}

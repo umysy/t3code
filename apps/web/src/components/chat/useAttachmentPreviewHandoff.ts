@@ -1,7 +1,9 @@
 import { type EnvironmentId, type MessageId, type ThreadId } from "@t3tools/contracts";
+import { buildImagePreviewUrl } from "@t3tools/client-runtime/file-preview";
 import { useAtomValue } from "@effect/atom-react";
 import { type Dispatch, type SetStateAction, useEffect } from "react";
 import { selectHandoffImageResources } from "../../session-logic";
+import { clientHostEnvironmentAtom } from "../../state/clientHostEnvironment";
 import type { useQuietThreadVisibleTurnItems } from "../../state/entities";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
@@ -50,6 +52,7 @@ export function useAttachmentPreviewHandoff(input: AttachmentPreviewHandoffInput
         ),
     handoffByMessageId,
   );
+  const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const serverAttachmentUrls = useAssetUrls(environmentId, serverAttachmentResources);
   const serverAttachmentUrlById = new Map(
     serverAttachmentResources.flatMap((resource, index) => {
@@ -69,7 +72,18 @@ export function useAttachmentPreviewHandoff(input: AttachmentPreviewHandoffInput
       .filter((attachment) => attachment.type === "image")
       .flatMap((attachment, imageIndex) => {
         const blobUrl = handoffUrls[imageIndex];
-        return blobUrl ? [[serverAttachmentUrlById.get(attachment.id), blobUrl] as const] : [];
+        const rawServerUrl = serverAttachmentUrlById.get(attachment.id);
+        const preloadUrl =
+          rawServerUrl === undefined || isClientHost
+            ? rawServerUrl
+            : buildImagePreviewUrl(rawServerUrl, {
+                maxWidth: 640,
+                name: attachment.name,
+                mimeType: attachment.mimeType,
+                environmentId,
+                sizeBytes: attachment.sizeBytes,
+              });
+        return blobUrl ? [[preloadUrl, blobUrl] as const] : [];
       });
     const serverPreviewUrls = pairs.flatMap(([serverUrl]) =>
       serverUrl === undefined || serverUrl.startsWith("blob:") ? [] : [serverUrl],

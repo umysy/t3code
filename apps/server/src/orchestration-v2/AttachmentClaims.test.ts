@@ -10,6 +10,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import {
+  clearImagePreviewCacheForTesting,
+  drainImagePreviewPrewarmsForTesting,
+  encodePng,
+  getOrCreateImagePreview,
+  scheduleImagePreviewPrewarm,
+  shutdownImagePreviewWorkersForTesting,
+} from "../assets/imagePreview.ts";
+import {
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
 } from "../attachmentStore.ts";
@@ -101,6 +109,78 @@ describe("AttachmentClaims", () => {
         entry.startsWith("thread-claims-4-"),
       );
       expect(claimedFiles).toHaveLength(0);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("aliases in-flight upload prewarms onto claimed copies without duplicate decode", () =>
+    Effect.gen(function* () {
+      clearImagePreviewCacheForTesting();
+      const width = 1280;
+      const height = 720;
+      const rgba = new Uint8Array(width * height * 4);
+      let seed = 0x13579bdf;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const i = (y * width + x) * 4;
+          rgba[i] = Math.floor((x / width) * 200) + ((seed >>> 27) & 0x1f);
+          rgba[i + 1] = Math.floor((y / height) * 200) + ((seed >>> 22) & 0x1f);
+          rgba[i + 2] = ((x * 7 + y * 13) ^ (seed >>> 24)) & 0xff;
+          rgba[i + 3] = 255;
+        }
+      }
+      const png = encodePng(rgba, width, height);
+      expect(png.byteLength).toBeGreaterThan(64 * 1024);
+      const pendingA = yield* stagePendingUpload({
+        name: "a.png",
+        bytes: png,
+        mimeType: "image/png",
+      });
+      const pendingB = yield* stagePendingUpload({
+        name: "b.png",
+        bytes: png,
+        mimeType: "image/png",
+      });
+      const config = yield* ServerConfig.ServerConfig;
+
+      // Start background upload prewarm right before claiming.
+      scheduleImagePreviewPrewarm({
+        filePath: NodePath.join(config.attachmentsDir, `${pendingA.id}.png`),
+        mimeType: "image/png",
+      });
+      scheduleImagePreviewPrewarm({
+        filePath: NodePath.join(config.attachmentsDir, `${pendingB.id}.png`),
+        mimeType: "image/png",
+      });
+
+      const claimed = yield* claimPendingAttachments({
+        threadId: "thread-claims-5",
+        attachments: [pendingA, pendingB],
+      });
+      expect(claimed.attachments).toHaveLength(2);
+
+      // Once background prewarms settle, both claimed copies must hit cache without re-reading disk.
+      yield* Effect.promise(() => drainImagePreviewPrewarmsForTesting());
+      for (const claimedPath of claimed.claimedPaths) {
+        const st = NodeFS.statSync(claimedPath, { bigint: true });
+        const rev = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+        let readCalls = 0;
+        const hit = yield* Effect.promise(() =>
+          getOrCreateImagePreview({
+            cacheKey: `${claimedPath}:${rev}`,
+            mimeType: "image/png",
+            sourceSize: png.byteLength,
+            request: { maxWidth: 640, quality: 80 },
+            readSource: async () => {
+              readCalls++;
+              return png;
+            },
+          }),
+        );
+        expect(hit).not.toBeNull();
+        expect(readCalls).toBe(0);
+      }
+      yield* Effect.promise(() => shutdownImagePreviewWorkersForTesting());
     }).pipe(Effect.provide(layerTest)),
   );
 });

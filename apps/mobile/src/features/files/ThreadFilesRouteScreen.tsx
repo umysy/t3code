@@ -238,11 +238,15 @@ function FileContent(props: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly previewUri: string | null;
+  readonly previewFileRevision?: string | undefined;
+  readonly previewSizeBytes?: number | undefined;
   readonly previewFailure: AssetUrlFailureReason | null;
   readonly onRetryPreview: () => void;
   readonly videoSource: MediaVideoPreviewSource | null;
   readonly mediaSource?: MediaActionsSource;
-  readonly resolveVideoUri: () => Promise<string | null>;
+  readonly resolveVideoUri: (options?: {
+    readonly forceRefresh?: boolean;
+  }) => Promise<string | null>;
   readonly fileContents: string | null;
   readonly fileError: string | null;
   readonly relativePath: string;
@@ -317,6 +321,9 @@ function FileContent(props: {
       <WorkspaceFileImagePreview
         accessibilityLabel={basename(props.relativePath)}
         uri={props.previewUri}
+        environmentId={props.environmentId}
+        fileRevision={props.previewFileRevision}
+        sizeBytes={props.previewSizeBytes}
         actionsSource={props.mediaSource}
       />
     );
@@ -748,8 +755,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         : null,
     revision: `${fileData?.byteLength ?? 0}:${fileRefreshCount}`,
   });
+  // Resolve the asset URL concurrently with file metadata (like file contents above) so cold
+  // image/PDF/audio/video opens skip a serial metadata RTT; directories still win once resolved.
   const assetPreviewPath =
-    !metadataPending &&
     directoryPath === null &&
     (isBrowserFile || isImageFile || isVideoFile || isAudioFile || isEpubFile)
       ? relativePath
@@ -1139,7 +1147,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     );
   }
 
-  if (metadataPending) {
+  // Do not stall rendering on metadata once the file contents or signed preview URL has already
+  // arrived; directories still win immediately once `directoryPath` resolves.
+  if (metadataPending && fileData === null && assetPreviewUri === null) {
     return withInspector(
       <LoadingScreen message={gt`Opening file...`} messagePlacement="above-spinner" />,
     );
@@ -1202,11 +1212,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           cwd={cwd}
           environmentId={environmentId}
           previewUri={previewUri}
+          previewFileRevision={
+            assetPreview._tag === "Success" ? assetPreview.fileRevision : undefined
+          }
+          previewSizeBytes={metadata.data?.kind === "file" ? metadata.data.byteLength : undefined}
           previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
           onRetryPreview={handleRetryPreview}
           videoSource={videoSource}
           mediaSource={mediaSource}
-          resolveVideoUri={assetPreview.refresh}
+          resolveVideoUri={assetPreview.resolve}
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
           initialLine={targetLine}

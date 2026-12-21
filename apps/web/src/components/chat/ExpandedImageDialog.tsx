@@ -361,6 +361,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 src={item.src}
                 name={item.name}
                 mimeType={itemMimeType(item)}
+                environmentId={item.actionsSource?.asset?.environmentId}
                 onError={() => {
                   setFailedImageSrc(item.src);
                   setEditing(false);

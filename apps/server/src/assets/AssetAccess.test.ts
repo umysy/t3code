@@ -324,26 +324,31 @@ describe("AssetAccess", () => {
                 path: requested,
                 disposition: "attachment" as const,
               };
-          const result = yield* issueAssetUrl({ resource, workspaceRoot: root });
-          const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-          const separator = suffix.indexOf("/");
-          const token = suffix.slice(0, separator);
-          const asset = yield* resolveAsset(token, suffix.slice(separator + 1));
-          expect(asset).toMatchObject({
-            kind: "file",
-            download: true,
-            fileName: name,
-            mimeType: "application/octet-stream",
-          });
-          if (asset?.kind !== "file") throw new Error("Expected a downloadable file");
-          const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
-          expect(response.headers.get("content-disposition")).toContain("attachment;");
-          expect(response.headers.get("content-type")).toBe("application/octet-stream");
-          expect(yield* Effect.promise(() => response.text())).toBe("shared file bytes");
-          expect(yield* resolveAsset(token, "sibling.docx")).toBeNull();
-          expect(yield* resolveAsset(token, `../${name}`)).toBeNull();
-          expect(yield* resolveAsset(`${token}tampered`, name)).toBeNull();
-          yield* fs.rename(filePath, `${filePath}.original`);
+          const token = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const result = yield* issueAssetUrl({ resource, workspaceRoot: root });
+              const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+              const separator = suffix.indexOf("/");
+              const token = suffix.slice(0, separator);
+              const asset = yield* resolveAsset(token, suffix.slice(separator + 1));
+              expect(asset).toMatchObject({
+                kind: "file",
+                download: true,
+                fileName: name,
+                mimeType: "application/octet-stream",
+              });
+              if (asset?.kind !== "file") throw new Error("Expected a downloadable file");
+              const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
+              expect(response.headers.get("content-disposition")).toContain("attachment;");
+              expect(response.headers.get("content-type")).toBe("application/octet-stream");
+              expect(yield* Effect.promise(() => response.text())).toBe("shared file bytes");
+              expect(yield* resolveAsset(token, "sibling.docx")).toBeNull();
+              expect(yield* resolveAsset(token, `../${name}`)).toBeNull();
+              expect(yield* resolveAsset(`${token}tampered`, name)).toBeNull();
+              return token;
+            }),
+          );
+          yield* fs.rename(filePath, `${filePath}.${draft ? "draft" : "thread"}.original`);
           yield* fs.writeFileString(filePath, "replacement bytes");
           expect(yield* resolveAsset(token, name)).toBeNull();
         }
@@ -834,6 +839,24 @@ describe("AssetAccess", () => {
       yield* fs.rename(replacement, filePath);
       const replaced = yield* issueAssetUrl(input);
       expect(replaced.fileRevision).not.toBe(edited.fileRevision);
+
+      const pdfPath = path.join(root, "doc.pdf");
+      yield* fs.writeFileString(pdfPath, "%PDF-1.4\nv1");
+      yield* Effect.promise(() => NodeFSP.utimes(pdfPath, 1_000, 1_000));
+      const workspacePdf = {
+        resource: {
+          _tag: "workspace-file" as const,
+          threadId: ThreadId.make("thread-1"),
+          path: "doc.pdf",
+        },
+        workspaceRoot: root,
+      };
+      const pdfV1 = yield* issueAssetUrl(workspacePdf);
+      expect(pdfV1.fileRevision).toEqual(expect.any(String));
+      yield* fs.writeFileString(pdfPath, "%PDF-1.4\nv2-longer");
+      yield* Effect.promise(() => NodeFSP.utimes(pdfPath, 2_000, 2_000));
+      const pdfV2 = yield* issueAssetUrl(workspacePdf);
+      expect(pdfV2.fileRevision).not.toBe(pdfV1.fileRevision);
     }).pipe(Effect.provide(layerTest)),
   );
 

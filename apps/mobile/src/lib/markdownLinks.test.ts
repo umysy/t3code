@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveMarkdownLinkPresentation } from "./markdownLinks";
+import { extractMarkdownLinkUrls, resolveMarkdownLinkPresentation } from "./markdownLinks";
 
 describe("resolveMarkdownLinkPresentation", () => {
   it.each([
@@ -40,5 +40,27 @@ describe("resolveMarkdownLinkPresentation", () => {
       label: "package.json",
       path: "package.json",
     });
+  });
+});
+
+describe("extractMarkdownLinkUrls", () => {
+  it("extracts inline markdown links and autolinks while ignoring code spans and fenced code", () => {
+    const md = [
+      "Sample 40 files:",
+      "- [report.pdf](/tmp/sample/report.pdf)",
+      "- [photo.png](</tmp/sample/my photo.png>)",
+      '- [clip.mp4](/tmp/sample/clip.mp4 "Demo")',
+      "- <https://example.com/docs>",
+      "- Ignore `[not-a-link](/tmp/code.ts)` and ![img](/tmp/embed.png)",
+      "```ts",
+      "// [fenced](/tmp/fenced.ts)",
+      "```",
+    ].join("\n");
+    expect(extractMarkdownLinkUrls(md)).toEqual([
+      "/tmp/sample/report.pdf",
+      "/tmp/sample/my photo.png",
+      "/tmp/sample/clip.mp4",
+      "https://example.com/docs",
+    ]);
   });
 });

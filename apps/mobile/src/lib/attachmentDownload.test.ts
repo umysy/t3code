@@ -71,6 +71,8 @@ vi.mock("expo-sharing", () => ({
 vi.mock("./uuid", () => ({ uuidv4: mocks.uuid }));
 vi.mock("./shareFileFromSource", () => ({ shareFileFromSource: mocks.shareFromSource }));
 
+import { sharedTransferSpeedEstimator } from "@t3tools/client-runtime/transfer-speed";
+import { EnvironmentId } from "@t3tools/contracts";
 import {
   downloadAndShareAttachment,
   downloadAttachmentForPreview,
@@ -175,5 +177,27 @@ describe("attachment preview files", () => {
     expect(mocks.share).toHaveBeenCalledWith(mocks.copy.mock.calls[0]![1], expect.any(Object));
     expect(mocks.download).not.toHaveBeenCalled();
     expect(mocks.deleted).not.toHaveBeenCalled();
+  });
+
+  it("marks server-transcoded preview URLs as including server work so speed estimates stay clean", async () => {
+    const envId = EnvironmentId.make("mobile-download-speed-test");
+    sharedTransferSpeedEstimator.resetEnvironment(envId);
+    const previewUrl =
+      "https://chosen-environment.example/api/assets/signed-token/photo.png?preview=1&w=640";
+    mocks.download.mockImplementationOnce(
+      async (_url: string, file: { uri: string; size?: number }) => {
+        file.size = 400_000;
+        return file;
+      },
+    );
+    const file = await downloadAttachmentForPreview({
+      url: previewUrl,
+      attachment: { name: "photo.png", mimeType: "image/png" },
+      environmentId: envId,
+      signal: new AbortController().signal,
+    });
+    file?.dispose();
+    expect(sharedTransferSpeedEstimator.getSnapshot(previewUrl, envId).sampleCount).toBe(0);
+    sharedTransferSpeedEstimator.resetEnvironment(envId);
   });
 });

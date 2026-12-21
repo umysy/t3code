@@ -42,8 +42,14 @@ import { environmentThreadDetails, environmentThreadShells } from "./threads";
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
 );
+const EMPTY_PROJECTS_ATOM = Atom.make<ReadonlyArray<EnvironmentProject>>([]).pipe(
+  Atom.withLabel("mobile-projects:empty"),
+);
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null).pipe(
   Atom.withLabel("mobile-thread-shell:empty"),
+);
+const EMPTY_THREAD_SHELLS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]).pipe(
+  Atom.withLabel("mobile-thread-shells:empty"),
 );
 const EMPTY_SERVER_CONFIG_ATOM = Atom.make<ServerConfig | null>(null).pipe(
   Atom.withLabel("mobile-server-config:empty"),
@@ -193,8 +199,8 @@ export function waitForProject(
   });
 }
 
-export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+export function useProjects(enabled = true): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(enabled ? environmentProjects.projectsAtom : EMPTY_PROJECTS_ATOM);
 }
 
 export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
@@ -202,8 +208,10 @@ export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
 }
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
-export function useVisibleThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
+  );
 }
 
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */

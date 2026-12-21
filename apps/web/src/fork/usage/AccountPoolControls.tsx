@@ -3,7 +3,7 @@ import {
   createAccountPoolEnvironment,
   type AccountPoolView,
 } from "@t3tools/client-runtime/fork/accountPool";
-import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import { type EnvironmentId, ProviderDriverKind, type CmaModeInput } from "@t3tools/contracts";
 import { getAccountPoolBadges, type AccountPoolRow } from "@t3tools/shared/fork/usageAccountMatrix";
 import type { LimitAccount } from "@t3tools/shared/usageLimits";
 import { useGT } from "gt-react";
@@ -13,6 +13,85 @@ import { Button } from "../../components/ui/button";
 import { connectionAtomRuntime } from "../../connection/runtime";
 
 const accountPool = createAccountPoolEnvironment(connectionAtomRuntime);
+
+const cmaName = "Codex Multi-Auth";
+const codex = ProviderDriverKind.make("codex");
+export function CmaSettings({
+  environmentId,
+  label,
+  readOnly,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly readOnly: boolean;
+}) {
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const pool = useAtomValue(accountPool.environment(environmentId)).get(environmentId);
+  const state = pool?.state?.cma;
+  if (!pool || !state) return null;
+  const run = (action: CmaModeInput["action"]) =>
+    void accountPool.mutate(registry, environmentId, codex, {
+      kind: "mode",
+      input: { action, revision: state.revision },
+    });
+  const pending = !!pool.pending || pool.loading || pool.loadFailed;
+  const waiting = state.phase === "waiting";
+  const review = state.phase === "confirm";
+  const failure =
+    state.error === "login"
+      ? gt`Sign in to Codex and verify the selected account.`
+      : state.error === "route"
+        ? gt`Check the Codex binary, home and proxy settings.`
+        : state.error === "conflict"
+          ? gt`The accounts or rotation settings do not match. Review them before switching.`
+          : state.error === "unavailable"
+            ? gt`Check the Codex and CMA installations and permissions.`
+            : state.error || pool.mutationFailed || pool.loadFailed
+              ? gt`Switch failed. Check the current mode and try again.`
+              : undefined;
+  return (
+    <div className="flex flex-col gap-2 py-3">
+      <span className="text-sm font-medium">
+        {cmaName} · {label} · {state.enabled ? gt`On` : gt`Off`}
+        {state.desired !== state.enabled ? ` → ${state.desired ? gt`On` : gt`Off`}` : null}
+      </span>
+      {failure ? <span className="text-xs text-destructive">{failure}</span> : null}
+      {review || waiting ? (
+        <span className="text-sm text-muted-foreground">
+          {state.enabled ? "Codex" : cmaName} · {state.account}
+          {!state.enabled ? ` · ${gt`Rotation proxy`}: ${state.rotation ? gt`On` : gt`Off`}` : ""}
+        </span>
+      ) : null}
+      {waiting ? (
+        <span className="text-sm text-muted-foreground">{gt`Waiting for active Codex tasks to finish.`}</span>
+      ) : null}
+      {!readOnly && pool.canSetMode ? (
+        <div className="flex flex-wrap gap-2">
+          {review || waiting ? (
+            <>
+              <PoolButton disabled={pending} onPress={() => run("cancel")}>{gt`Cancel`}</PoolButton>
+              <PoolButton disabled={pending} onPress={() => run(waiting ? "interrupt" : "apply")}>
+                {waiting ? gt`Interrupt tasks and switch now` : gt`Confirm`}
+              </PoolButton>
+            </>
+          ) : (
+            <PoolButton
+              disabled={pending || state.phase === "switching" || state.phase === "checking"}
+              onPress={() => run("preview")}
+            >
+              {state.phase === "checking" || state.phase === "switching"
+                ? gt`Loading…`
+                : state.enabled
+                  ? gt`Disable`
+                  : gt`Enable`}
+            </PoolButton>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function useAccountPools(
   accounts: readonly LimitAccount[],

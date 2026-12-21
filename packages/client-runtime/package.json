@@ -661,6 +661,14 @@
       "types": "./src/filePreview.ts",
       "default": "./src/filePreview.ts"
     },
+    "./transfer-speed": {
+      "types": "./src/transferSpeed.ts",
+      "default": "./src/transferSpeed.ts"
+    },
+    "./image-preview-cache": {
+      "types": "./src/imagePreviewCache.ts",
+      "default": "./src/imagePreviewCache.ts"
+    },
     "./device/frame": {
       "types": "./src/device/frame.ts",
       "default": "./src/device/frame.ts"

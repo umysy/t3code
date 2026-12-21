@@ -80,13 +80,32 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     setNativeViewer("open");
     setNativeOpen(true);
   }
-  // Mint a fresh URL: cached URLs may expire in the background before Quick Look or ACTION_VIEW opens.
+  // Reuse the already-resolved URI to avoid a second serial assets.createUrl RPC when opening
+  // the viewer, while keeping `actionsSource` bound to the remote resource for retry and sharing.
   const nativeSource = ((): FilePreviewSource | null => {
     const kind = nativeKind ?? "document";
     const base = { kind, name: params.name, mimeType: params.mimeType };
     if (localAttachment) return { ...base, attachment: localAttachment };
+    if (uri) {
+      return {
+        ...base,
+        uri,
+        ...(environmentId
+          ? {
+              actionsSource: {
+                name: params.name,
+                mimeType:
+                  params.mimeType ||
+                  (kind === "pdf" ? "application/pdf" : "application/octet-stream"),
+                environmentId,
+                resource,
+              },
+            }
+          : {}),
+      };
+    }
     if (environmentId) return { ...base, environmentId, resource };
-    return uri ? { ...base, uri } : null;
+    return null;
   })();
   const handleNativeOpenError = (error: unknown) => {
     pendingNativeError.current = nativeViewerErrorMessage(error);

@@ -1,3 +1,6 @@
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Option from "effect/Option";
+import { CmaMode } from "../cma/cmaMode.ts";
 import type { ProviderDriverKind, ProviderInstanceId, RunId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -84,6 +87,7 @@ export class AccountPoolService extends Context.Service<
   AccountPoolService,
   {
     // Instance targets are applied separately by each thread's continuation.
+    readonly resetCmaCycle?: Effect.Effect<void>;
     readonly tryFailover: (input: TryFailoverInput) => Effect.Effect<FailoverResult, PoolError>;
     readonly reconcileProactiveSwitch: (
       input: PoolModelInput & { readonly currentAccountKey: AccountPoolEntry["key"] },
@@ -114,7 +118,7 @@ export class AccountPoolService extends Context.Service<
       readonly driverKind: ProviderDriverKind;
       readonly accountKey: AccountPoolEntry["key"];
       readonly excluded: boolean;
-    }) => Effect.Effect<void, Preferences.AccountPoolPreferencesError>;
+    }) => Effect.Effect<void, PoolError>;
     readonly getPoolState: (input: PoolInput) => Effect.Effect<
       PoolPreferences & {
         readonly accounts: ReadonlyArray<AccountPoolEntry>;
@@ -129,6 +133,23 @@ export class AccountPoolService extends Context.Service<
 const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const preferences = yield* Preferences.AccountPoolPreferences;
+  const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
+  const active = () => mode?.enabled() ?? true;
+  const visiblePreferences = (driver: ProviderDriverKind) =>
+    preferences.get(driver).pipe(
+      Effect.map((saved) =>
+        active()
+          ? saved
+          : {
+              ...(saved.pinnedAccountKey && !saved.pinnedAccountKey.startsWith("cma:")
+                ? { pinnedAccountKey: saved.pinnedAccountKey }
+                : {}),
+              excludedAccountKeys: saved.excludedAccountKeys.filter(
+                (key) => !key.startsWith("cma:"),
+              ),
+            },
+      ),
+    );
   const cma = yield* Cma.CmaPoolAdapter;
   const availability = yield* Effect.acquireRelease(
     PubSub.unbounded<{ readonly driverKind: ProviderDriverKind }>(),
@@ -171,7 +192,7 @@ const make = Effect.gen(function* () {
   const readSelectionInput = Effect.fn("AccountPoolService.readSelectionInput")(function* (
     input: PoolModelInput,
   ) {
-    const saved = yield* preferences.get(input.driverKind);
+    const saved = yield* visiblePreferences(input.driverKind);
     const now = yield* Clock.currentTimeMillis;
     return {
       accounts: input.accounts,
@@ -391,7 +412,7 @@ const make = Effect.gen(function* () {
         const setPin =
           account.kind === "cma"
             ? cma.pinAccount(account.accountRef)
-            : before.pinnedAccountKey?.startsWith("cma:")
+            : active() && before.pinnedAccountKey?.startsWith("cma:")
               ? cma.unpinAccount()
               : Effect.void;
         yield* setPin.pipe(Effect.tapError(() => preferences.update(driverKind, () => before)));
@@ -440,6 +461,8 @@ const make = Effect.gen(function* () {
     yield* pool.lock.withPermit(
       Effect.gen(function* () {
         const saved = yield* preferences.get(driverKind);
+        if (!active() && accountKey.startsWith("cma:"))
+          return yield* new Cma.CmaPoolError({ operation: "switch", reason: "disabled" });
         if (saved.excludedAccountKeys.includes(accountKey) === excluded) return;
         yield* preferences.update(driverKind, (current) => ({
           ...current,
@@ -460,7 +483,7 @@ const make = Effect.gen(function* () {
   const getPoolState = Effect.fn("AccountPoolService.getPoolState")(function* (input: PoolInput) {
     const pool = getPool(input.driverKind);
     const { saved, activeInstanceId } = yield* pool.lock.withPermit(
-      Effect.map(preferences.get(input.driverKind), (saved) => ({
+      Effect.map(visiblePreferences(input.driverKind), (saved) => ({
         saved,
         activeInstanceId: pool.activeInstanceId,
       })),
@@ -512,12 +535,27 @@ const make = Effect.gen(function* () {
   );
 
   return AccountPoolService.of({
+    resetCmaCycle: Effect.gen(function* () {
+      for (const [driver, pool] of pools)
+        if (driver === "codex")
+          yield* pool.lock.withPermit(
+            Effect.sync(() => {
+              pool.cycle = emptyCycle();
+              delete pool.activeCmaAccountKey;
+            }),
+          );
+    }),
     tryFailover,
     reconcileProactiveSwitch,
     computePoolWakeAt: getWakeAt,
     notifyQuotaRestored,
     poolAvailabilityChanges: Stream.fromPubSub(availability),
-    streamChanges,
+    streamChanges: mode
+      ? Stream.merge(
+          streamChanges,
+          SubscriptionRef.changes(mode.state).pipe(Stream.map(() => undefined)),
+        )
+      : streamChanges,
     pinAccount,
     unpinAccount,
     setAccountExcluded,
@@ -533,5 +571,6 @@ const make = Effect.gen(function* () {
 
 export const layer = (stateDir: string) =>
   Layer.effect(AccountPoolService, make).pipe(
-    Layer.provide(Layer.merge(Preferences.layer(stateDir), Cma.layer)),
+    Layer.provideMerge(Cma.layer),
+    Layer.provide(Preferences.layer(stateDir)),
   );

@@ -10,7 +10,12 @@ export interface SourceFileDocument {
   readonly rowsJson: string;
 }
 
-const documentCache = new Map<string, SourceFileDocument>();
+interface CachedSourceFileDocument {
+  readonly document: SourceFileDocument;
+  characterCount: number;
+}
+
+const documentCache = new Map<string, CachedSourceFileDocument>();
 let cachedCharacterCount = 0;
 
 function removeOldestCachedDocument(): void {
@@ -18,9 +23,19 @@ function removeOldestCachedDocument(): void {
   if (typeof oldestKey !== "string") {
     return;
   }
-  const document = documentCache.get(oldestKey);
+  const entry = documentCache.get(oldestKey);
   documentCache.delete(oldestKey);
-  cachedCharacterCount -= (document?.contents.length ?? 0) + (document?.rowsJson.length ?? 0);
+  cachedCharacterCount -= entry?.characterCount ?? 0;
+}
+
+function evictToBudget(additionalChars: number): void {
+  while (
+    documentCache.size >= MAX_CACHED_DOCUMENTS ||
+    cachedCharacterCount + additionalChars > MAX_CACHED_CHARACTERS
+  ) {
+    if (documentCache.size === 0) break;
+    removeOldestCachedDocument();
+  }
 }
 
 export function prepareSourceFileDocument(contents: string): SourceFileDocument {
@@ -28,27 +43,46 @@ export function prepareSourceFileDocument(contents: string): SourceFileDocument 
   if (cached !== undefined) {
     documentCache.delete(contents);
     documentCache.set(contents, cached);
-    return cached;
+    return cached.document;
   }
 
   const normalizedContents = contents.replace(/\r\n?/g, "\n");
   const lines = normalizedContents.split("\n");
-  const document = {
+  let serializedRowsJson: string | undefined;
+  let cacheEntry: CachedSourceFileDocument | null = null;
+  // Defer building native row JSON until a native diff/code view reads it; JS surfaces and
+  // content preloads only consume `contents` and `lines`.
+  const document: SourceFileDocument = {
     contents: normalizedContents,
     lines,
-    rowsJson: JSON.stringify(buildNativeSourceRows(lines)),
-  } satisfies SourceFileDocument;
-  const characterCount = document.contents.length + document.rowsJson.length;
+    get rowsJson(): string {
+      if (serializedRowsJson === undefined) {
+        serializedRowsJson = JSON.stringify(buildNativeSourceRows(lines));
+        if (cacheEntry !== null && documentCache.get(contents) === cacheEntry) {
+          const added = serializedRowsJson.length;
+          if (cacheEntry.characterCount + added > MAX_CACHED_CHARACTERS) {
+            documentCache.delete(contents);
+            cachedCharacterCount -= cacheEntry.characterCount;
+            cacheEntry = null;
+          } else {
+            cachedCharacterCount += added;
+            cacheEntry.characterCount += added;
+            while (cachedCharacterCount > MAX_CACHED_CHARACTERS && documentCache.size > 1) {
+              removeOldestCachedDocument();
+            }
+          }
+        }
+      }
+      return serializedRowsJson;
+    },
+  };
+  const initialChars = document.contents.length;
 
-  if (characterCount <= MAX_CACHED_CHARACTERS) {
-    while (
-      documentCache.size >= MAX_CACHED_DOCUMENTS ||
-      cachedCharacterCount + characterCount > MAX_CACHED_CHARACTERS
-    ) {
-      removeOldestCachedDocument();
-    }
-    documentCache.set(contents, document);
-    cachedCharacterCount += characterCount;
+  if (initialChars <= MAX_CACHED_CHARACTERS) {
+    evictToBudget(initialChars);
+    cacheEntry = { document, characterCount: initialChars };
+    documentCache.set(contents, cacheEntry);
+    cachedCharacterCount += initialChars;
   }
 
   return document;

@@ -185,6 +185,7 @@ export const AuthEnvironmentBootstrapTokenType =
 
 export const ServerAuthDescriptor = Schema.Struct({
   policy: ServerAuthPolicy,
+  officeSessionRequired: Schema.optionalKey(Schema.Literal(true)),
   bootstrapMethods: Schema.Array(ServerAuthBootstrapMethod),
   sessionMethods: Schema.Array(ServerAuthSessionMethod),
   sessionCookieName: TrimmedNonEmptyString,
@@ -544,6 +545,7 @@ export const AuthSessionState = Schema.Struct({
   /** This client's own session, so it can tell what it did from what another client did. */
   sessionId: Schema.optionalKey(AuthSessionId),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
+  canManageOfficeTrustedDevices: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

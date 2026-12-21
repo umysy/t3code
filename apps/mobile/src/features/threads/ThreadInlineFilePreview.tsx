@@ -11,7 +11,7 @@ import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
-import { useRefreshAssetUrlSuccess } from "../../state/assets";
+import { useRefreshAssetUrlSuccess, useResolveAssetUrlSuccess } from "../../state/assets";
 import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "./ThreadMarkdownVideo";
 import {
   acquireAudioSession,
@@ -67,7 +67,7 @@ function timestamp(seconds: number) {
 
 function InlineAudio(
   props: PreviewProps & {
-    readonly resolveUri: () => Promise<{
+    readonly resolveUri: (options?: { readonly forceRefresh?: boolean }) => Promise<{
       readonly url: string;
       readonly fileRevision?: string;
     } | null>;
@@ -172,7 +172,7 @@ function InlineAudio(
       .then(async () => {
         if (!isCurrentRequest()) return;
         if (!status.isLoaded || status.error) {
-          const resolved = await props.resolveUri();
+          const resolved = await props.resolveUri({ forceRefresh: Boolean(status.error) });
           if (!isCurrentRequest() || AppState.currentState !== "active") return;
           if (!resolved) {
             requestPlayback(false);
@@ -184,7 +184,7 @@ function InlineAudio(
           player.replace({ uri: resolved.url });
         } else if (status.didJustFinish || status.currentTime >= status.duration) {
           // A workspace recording can be overwritten at the same path; replay loads the new bytes.
-          const resolved = props.revisioned ? await props.resolveUri() : null;
+          const resolved = props.revisioned ? await props.resolveUri({ forceRefresh: true }) : null;
           if (!isCurrentRequest() || AppState.currentState !== "active") return;
           if (
             resolved?.fileRevision !== undefined &&
@@ -268,11 +268,20 @@ function VisibleFilePreview(
   // Each mounted preview owns its source; feed streaming must not restart a fetch or player.
   const [source] = useState(props.source);
   const resource = "resource" in source ? source.resource : null;
+  const resolve = useResolveAssetUrlSuccess(
+    "environmentId" in source ? source.environmentId : null,
+    resource,
+  );
   const refresh = useRefreshAssetUrlSuccess(
     "environmentId" in source ? source.environmentId : null,
     resource,
   );
-  const resolveUri = () => ("uri" in source ? Promise.resolve({ url: source.uri }) : refresh());
+  const resolveUri = (options?: { readonly forceRefresh?: boolean }) =>
+    "uri" in source
+      ? Promise.resolve({ url: source.uri })
+      : options?.forceRefresh
+        ? refresh()
+        : resolve();
   const revisioned =
     resource?._tag === "media-file" ||
     resource?._tag === "workspace-file" ||

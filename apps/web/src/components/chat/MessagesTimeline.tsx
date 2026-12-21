@@ -166,6 +166,13 @@ import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
+import { readPreparedConnection } from "../../state/session";
+import { clientHostEnvironmentAtom } from "../../state/clientHostEnvironment";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  createTimelineImagePrefetcher,
+  prefetchTimelineImagesForRange,
+} from "./timelineImagePrefetch";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -962,10 +969,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     size: true,
   };
 
+  const imagePrefetcherRef = useRef<ReturnType<typeof createTimelineImagePrefetcher> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels in-flight directional media prefetches when switching threads or unmounting
+  useEffect(() => {
+    if (!listIdentityKey || !activeThreadEnvironmentId) return;
+    const prefetcher = createTimelineImagePrefetcher();
+    imagePrefetcherRef.current = prefetcher;
+    return () => {
+      imagePrefetcherRef.current = null;
+      prefetcher.dispose();
+    };
+  }, [listIdentityKey, activeThreadEnvironmentId]);
+
   const refreshMinimap = useStableCallback(() => {
     const state = listRef.current?.getState?.();
     if (restoringThreadPosition || state?.data !== rows) return;
-    if (!state || minimapItems.length === 0) {
+    if (!state) {
       return;
     }
 
@@ -983,6 +1002,24 @@ const ConversationTimeline = memo(function ConversationTimeline({
           firstBufferedRow.getBoundingClientRect().top
         : state.scroll;
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
+    if (visibleRange.start === null || visibleRange.end === null) {
+      imagePrefetcherRef.current?.cancelAll();
+    } else if (imagePrefetcherRef.current !== null && rows.length > 0) {
+      const conn = readPreparedConnection(activeThreadEnvironmentId);
+      const isLocalHost = appAtomRegistry.get(clientHostEnvironmentAtom(activeThreadEnvironmentId));
+      prefetchTimelineImagesForRange({
+        prefetcher: imagePrefetcherRef.current,
+        rows,
+        firstVisibleIndex: visibleRange.start,
+        lastVisibleIndex: visibleRange.end,
+        environmentId: activeThreadEnvironmentId,
+        httpBaseUrl: conn?.httpBaseUrl ?? null,
+        isLocalHost,
+      });
+    }
+    if (minimapItems.length === 0) {
+      return;
+    }
     // Long threads share a strip between items; it is in view if any of them is.
     const stripsInView = new Map<HTMLSpanElement, boolean>();
     for (const [index, item] of minimapItems.entries()) {

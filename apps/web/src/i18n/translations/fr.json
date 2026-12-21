@@ -13293,16 +13293,6 @@
   ],
   "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
-  "b089e0792d542bed": [
-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "politique de confidentialité"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Consultez la",
     " ",
@@ -19313,7 +19303,6 @@
   ],
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "3f03f3e80b3c8c28": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par T3 Code.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par T3 Code.",
   "e39a57514be028e9": "Consulter",
@@ -23579,14 +23568,8 @@
   "688280f8a1e75025": "Désactiver",
   "3f540ba4dcf8ee6f": "Impossible de charger les paramètres de rotation des comptes.",
   "2dccc81f27883cf1": "Impossible de mettre à jour les paramètres de rotation des comptes.",
-  "70b6a318cf36c417": [
-    "Quota 5 heures : ",
-    ["remaining"],
-    "% restant. Ouvrir les limites d'utilisation"
-  ],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": [["remaining"], "% restant · réinitialisation ", ["time"]],
-  "259a7be5d0298290": ["Plus disponible : ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Renouvellement aujourd'hui",
   "15c1adc9778f078f": [
     [
@@ -23635,5 +23618,24 @@
   "9d07ed44f7aa75ea": "Trop de requêtes. Patientez un peu avant de réessayer.",
   "69ca198d523ba0ce": "Connexion interrompue. Vérifiez la dernière réponse avant de réessayer.",
   "6497e74d636bbfa6": "CMA peut lire les données du compte au maximum une fois par minute",
-  "f7b1f0b5dd969469": "OpenAI est actuellement à pleine capacité pour ce modèle. Réessayez dans un instant ou choisissez un autre modèle."
+  "f7b1f0b5dd969469": "OpenAI est actuellement à pleine capacité pour ce modèle. Réessayez dans un instant ou choisissez un autre modèle.",
+  "396e9bd8ee4eefd7": "Connectez-vous à Codex et vérifiez le compte sélectionné.",
+  "ac0720d1218674f6": "Vérifiez l’exécutable, le répertoire personnel et le proxy de Codex.",
+  "2c6c223b89561090": "Les comptes ou la rotation diffèrent. Vérifiez-les avant de changer.",
+  "03f9c86ba176f6c3": "Vérifiez l’installation et les autorisations de Codex et de CMA.",
+  "905369387d37071d": "Échec du changement. Vérifiez le mode actuel et réessayez.",
+  "292fd068cf521691": "En attente de la fin des tâches Codex en cours.",
+  "78fbef1292d8b1aa": "Interrompre les tâches et changer maintenant",
+  "423bf0fb5c489b8d": "Confirmer",
+  "03d93c697ad1a520": "Impossible de charger les appareils de confiance de bureau",
+  "f459c51c0c240c3a": "Impossible d’ajouter l’appareil de confiance",
+  "70bd0700e694a737": "Impossible de retirer l’appareil de confiance",
+  "b4f5edc07fe44a0d": "Appareils de confiance de bureau",
+  "c8891ec5b5b55676": "Les ordinateurs personnels et serveurs de confiance peuvent se connecter avec l’autorisation T3 normale sans saisir de code de vérification de bureau.",
+  "795f6b613f378165": "Retirer",
+  "1c7b4ed9004389ed": "Empreinte de clé de l’appareil",
+  "f8d39062af4419b9": "Nom de l’appareil (facultatif)",
+  "6f2a23797f300fd3": "Chargement des appareils de confiance…",
+  "b869c38d23e399d4": "Aucun appareil de confiance ajouté pour le moment.",
+  "da544f4e9f22555d": "Ajouter un appareil"
 }

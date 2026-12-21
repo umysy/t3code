@@ -7,13 +7,21 @@ import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
-import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
+import {
+  readFilePreviewResponse,
+  sharedFilePreviewTextCache,
+  shouldRequestTextPreviewRange,
+  type FilePreviewTextResult,
+} from "@t3tools/client-runtime/file-preview";
 import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { useEffect, useRef, useState } from "react";
 
 import type { FileBackedComposerAttachment } from "./composerImages";
@@ -37,9 +45,29 @@ interface AttachmentTextKey {
   readonly revision: number;
 }
 
-async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
+async function readAttachmentText(
+  key: AttachmentTextKey,
+  signal: AbortSignal,
+  onPartial?: (partial: FilePreviewTextResult) => void,
+) {
   if (isLocalUri(key.uri)) {
-    return readFilePreviewResponse({ ok: true, body: new File(key.uri).readableStream() }, signal);
+    return readFilePreviewResponse(
+      { ok: true, body: new File(key.uri).readableStream() },
+      signal,
+      onPartial ? { onPartial } : undefined,
+    );
+  }
+  const cacheKey =
+    key.resource._tag === "attachment" && key.environmentId !== null
+      ? `${key.environmentId}:attachment:${key.resource.attachmentId}`
+      : null;
+  if (cacheKey !== null) {
+    if (key.revision === 0) {
+      const cached = sharedFilePreviewTextCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+    } else {
+      sharedFilePreviewTextCache.delete(cacheKey);
+    }
   }
   // Reauthorize before source reads; the opening URL may have expired.
   let target = key.uri;
@@ -51,14 +79,24 @@ async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
     if (!refreshed) throw new Error(m(msg("Reconnect to this environment and try again.")));
     target = refreshed;
   }
+  const requestStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   const response = await fetch(target, {
     signal,
     headers: {
-      ...(key.sizeBytes > 0 ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),
+      ...(shouldRequestTextPreviewRange(key.sizeBytes, target)
+        ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` }
+        : {}),
       ...(key.revision > 0 ? { "Cache-Control": "no-cache" } : {}),
     },
   });
-  return readFilePreviewResponse(response, signal);
+  const result = await readFilePreviewResponse(response, signal, {
+    ...(onPartial ? { onPartial } : {}),
+    transferUrl: target,
+    environmentId: key.environmentId,
+    requestStartedAt,
+  });
+  if (cacheKey !== null) sharedFilePreviewTextCache.set(cacheKey, result);
+  return result;
 }
 
 class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError>()(
@@ -69,18 +107,43 @@ class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError
   },
 ) {}
 
-// Plain-object keys compare structurally (Effect `Equal`/`Hash`). Unmounting the
-// last reader interrupts the read, which aborts the fetch.
+// Plain-object keys compare structurally (Effect `Equal`/`Hash`). Streams the first progressive
+// chunk immediately so large attachments paint before the full body finishes transferring.
 export const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
   Atom.make(
-    Effect.tryPromise({
-      try: (signal) => readAttachmentText(key, signal),
-      catch: (cause) =>
-        new AttachmentTextReadError({
-          message: errorDisplayMessage(cause, m) ?? m(msg("Could not read this file.")),
-          cause,
-        }),
-    }),
+    Stream.callback<FilePreviewTextResult, AttachmentTextReadError>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => new AbortController()),
+        (controller) => Effect.sync(() => controller.abort()),
+      ).pipe(
+        Effect.tap((controller) =>
+          Effect.sync(() => {
+            void readAttachmentText(key, controller.signal, (partial) => {
+              if (!controller.signal.aborted) Queue.offerUnsafe(queue, partial);
+            }).then(
+              (result) => {
+                if (controller.signal.aborted) return;
+                Queue.offerUnsafe(queue, result);
+                Queue.endUnsafe(queue);
+              },
+              (cause: unknown) => {
+                if (controller.signal.aborted) return;
+                Queue.failCauseUnsafe(
+                  queue,
+                  Cause.fail(
+                    new AttachmentTextReadError({
+                      message: errorDisplayMessage(cause, m) ?? m(msg("Could not read this file.")),
+                      cause,
+                    }),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+        Effect.asVoid,
+      ),
+    ),
   ).pipe(Atom.withLabel("attachment-text")),
 );
 

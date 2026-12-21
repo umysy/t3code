@@ -27,7 +27,7 @@ function severityClass(severity: QuotaSeverity): string | undefined {
   return undefined;
 }
 
-/** Fork: the active account's 5-hour quota beside the model picker; opens it on Usage → Limits. */
+/** Opens the active account on Usage → Limits. */
 export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill({
   driver,
   environmentId,
@@ -53,6 +53,8 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
     { instanceId, model },
   );
   if (!quota) return null;
+  const weekly = quota.weeklyRemainingPercent;
+  const weeklyLabel = weekly === undefined ? "" : ` · ${gt`7d`} ${weekly}%`;
   const resetsAt = quota.resetsAt
     ? formatUpcomingTimestamp(quota.resetsAt, timestampFormat, now, undefined, m)
     : null;
@@ -68,21 +70,24 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
             data-composer-fork-leading
             size="xs"
             className={severityClass(quota.severity)}
-            aria-label={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
+            aria-label={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}${weeklyLabel}`}
             onClick={() => void navigate({ to: "/usage", search: { account: quota.accountKey } })}
           />
         }
       >
         <span data-composer-control-label className="tabular-nums">
+          {driver === "antigravity" && quota.windowKind === "session" ? "↻ " : null}
           {quota.windowKind === "session"
             ? gt`5h ${{ remaining: quota.remainingPercent }}%`
             : `${quota.windowLabel} ${quota.remainingPercent}%`}
+          {weeklyLabel}
         </span>
       </TooltipTrigger>
       <TooltipPopup side="top">
         <div className="flex flex-col gap-0.5 text-xs">
           <span className="font-medium">{maskEmail(quota.accountLabel)}</span>
           <span className="tabular-nums">
+            {weekly !== undefined ? `${quota.windowLabel} · ` : null}
             {resetsAt
               ? gt`${{ remaining: quota.remainingPercent }}% left · resets ${{ time: resetsAt }}`
               : gt`${{ remaining: quota.remainingPercent }}% left`}

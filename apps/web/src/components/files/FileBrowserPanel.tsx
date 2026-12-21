@@ -35,6 +35,8 @@ import {
 
 import { joinHostPath } from "./filePath";
 import { isMarkdownPreviewFile } from "./filePreviewMode";
+import { isPdfPreviewFile, preloadPdfViewer } from "./BrowserDocumentFrame";
+import { preloadProjectFileContents } from "./projectFilesQueryState";
 import { createFileTreeDragMentionController } from "./fileTreeDragMention";
 import {
   areAllDirectoriesExpanded,
@@ -742,6 +744,31 @@ export default function FileBrowserPanel({
           model={model}
           aria-label={gt`${{ projectName }} files`}
           className="min-h-0 flex-1 overflow-hidden"
+          onPointerDownCapture={(event) => {
+            if (
+              event.button !== 0 ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            const row = event.nativeEvent
+              .composedPath()
+              .find(
+                (node): node is Element =>
+                  node instanceof Element && node.matches('[role="treeitem"][data-item-path]'),
+              );
+            const path = row?.getAttribute("data-item-path");
+            if (!path || entryKindsRef.current.get(path) !== "file") return;
+            const resolvedPath = panelPath(path);
+            if (resolvedPath === selectedPath) return;
+            if (isPdfPreviewFile(path)) {
+              preloadPdfViewer();
+              return;
+            }
+            preloadProjectFileContents(environmentId, cwd, resolvedPath);
+          }}
           onClickCapture={(event) => {
             if (
               event.defaultPrevented ||

@@ -1,5 +1,6 @@
-import type { ChatFileAttachment } from "@t3tools/contracts";
-import type { Directory } from "expo-file-system";
+import type { ChatFileAttachment, EnvironmentId } from "@t3tools/contracts";
+import { sharedTransferSpeedEstimator } from "@t3tools/client-runtime/transfer-speed";
+import { Directory, File, Paths } from "expo-file-system";
 import type { SharingOptions } from "expo-sharing";
 import { msg } from "gt-react-native";
 
@@ -9,8 +10,10 @@ import { uuidv4 } from "./uuid";
 
 const ATTACHMENT_DOWNLOAD_DIRECTORY = "t3-attachment-downloads";
 const DOWNLOAD_RETENTION_MS = 24 * 60 * 60_000;
+const DOWNLOAD_PRUNE_INTERVAL_MS = 10 * 60_000;
 const DOWNLOAD_DIRECTORY_NAME = /^(\d+)-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const activeDirectories = new Set<string>();
+let lastPrunedAt = 0;
 
 const EXTENSION_BY_MIME_TYPE: Readonly<Record<string, string>> = {
   "video/mp4": ".mp4",
@@ -94,24 +97,26 @@ async function availableSharing(signal: AbortSignal) {
 }
 
 async function createCachedAttachmentFile(attachment: AttachmentFileMetadata) {
-  const { Directory, File, Paths } = await import("expo-file-system");
   const cache = new Directory(Paths.cache, ATTACHMENT_DOWNLOAD_DIRECTORY);
   cache.create({ idempotent: true, intermediates: true });
   const now = Date.now();
-  try {
-    for (const entry of cache.list()) {
-      const match = DOWNLOAD_DIRECTORY_NAME.exec(entry.name);
-      if (
-        entry instanceof Directory &&
-        match &&
-        Number(match[1]) < now - DOWNLOAD_RETENTION_MS &&
-        !activeDirectories.has(entry.uri)
-      ) {
-        removeDownloadDirectory(entry);
+  if (now - lastPrunedAt >= DOWNLOAD_PRUNE_INTERVAL_MS) {
+    lastPrunedAt = now;
+    try {
+      for (const entry of cache.list()) {
+        const match = DOWNLOAD_DIRECTORY_NAME.exec(entry.name);
+        if (
+          entry instanceof Directory &&
+          match &&
+          Number(match[1]) < now - DOWNLOAD_RETENTION_MS &&
+          !activeDirectories.has(entry.uri)
+        ) {
+          removeDownloadDirectory(entry);
+        }
       }
+    } catch (error) {
+      console.warn("[attachment-downloads] could not inspect cached files", error);
     }
-  } catch (error) {
-    console.warn("[attachment-downloads] could not inspect cached files", error);
   }
 
   const directory = new Directory(cache, `${now}-${uuidv4()}`);
@@ -193,7 +198,6 @@ export async function openAttachmentInViewer(input: {
   readonly attachment: AttachmentFileMetadata;
   readonly signal: AbortSignal;
 }): Promise<void> {
-  const { File } = await import("expo-file-system");
   const { requireNativeModule } = await import("expo");
   if (input.signal.aborted) return;
   const cached = await createCachedAttachmentFile(input.attachment);
@@ -226,10 +230,10 @@ export async function downloadAttachmentForPreview(input: {
   readonly url: string;
   readonly attachment: AttachmentFileMetadata;
   readonly signal: AbortSignal;
-  readonly allowInlineImage?: boolean;
+  readonly allowInlineImage?: boolean | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
 }): Promise<AttachmentPreviewFile | null> {
   if (input.signal.aborted) return null;
-  const { File } = await import("expo-file-system");
   const cached = await createCachedAttachmentFile(input.attachment);
   try {
     if (input.signal.aborted) {
@@ -254,7 +258,27 @@ export async function downloadAttachmentForPreview(input: {
         await cached.file.write(Uint8Array.from(bytes));
       }
     } else {
+      const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });
+      const completedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const wireBytes = typeof cached.file.size === "number" ? cached.file.size : 0;
+      if (wireBytes > 0) {
+        let includesServerWork = false;
+        try {
+          const params = new URL(input.url).searchParams;
+          includesServerWork = params.get("preview") === "1" || params.has("pdf-page");
+        } catch {
+          // Non-URL sources default to no server-side transcode work.
+        }
+        sharedTransferSpeedEstimator.recordObservation({
+          url: input.url,
+          environmentId: input.environmentId,
+          wireBytes,
+          totalDurationMs: Math.max(0, completedAt - startedAt),
+          includesServerWork,
+          source: "mobile-native-download",
+        });
+      }
     }
     if (input.signal.aborted) {
       cached.preview.dispose();
@@ -297,7 +321,6 @@ export async function shareLocalAttachment(input: {
   readonly sourceIdentifier?: string;
 }): Promise<void> {
   if ((await availableSharing(input.signal)) === null) return;
-  const { File } = await import("expo-file-system");
   const cached = await createCachedAttachmentFile(input.attachment);
   try {
     if (input.signal.aborted) return;

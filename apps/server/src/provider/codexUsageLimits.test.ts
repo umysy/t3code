@@ -47,6 +47,26 @@ describe("codexRateLimitsToLimits", () => {
     ).toBeUndefined();
   });
 
+  it("keeps a weekly primary without inventing a session for a zero-length secondary", () => {
+    expect(
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: {
+          primary: { usedPercent: 0, windowDurationMins: 10080 },
+          secondary: { usedPercent: 0, windowDurationMins: 0 },
+        },
+      }).windows.map((window) => window.kind),
+    ).toEqual(["weekly"]);
+  });
+  it("does not invent a five-hour cap for an unmetered or unspecified primary", () => {
+    const snapshot = {
+      planType: "pro",
+      primary: { usedPercent: 0 },
+      secondary: { usedPercent: 42, windowDurationMins: 10080 },
+    };
+    const { windows } = codexRateLimitsToLimits({ checkedAt, snapshot });
+    expect(windows.map((w) => w.kind)).toEqual(["weekly", "other"]);
+  });
   it("maps primary and secondary onto the session and weekly windows", () => {
     expect(
       codexRateLimitsToLimits({
@@ -168,10 +188,9 @@ describe("mergeCodexRateLimits", () => {
       windows: [
         {
           id: "primary",
-          kind: "session",
-          label: "Session",
+          kind: "other",
+          label: "Quota",
           usedPercent: 12,
-          windowDurationMins: 300,
         },
         {
           id: "individual",

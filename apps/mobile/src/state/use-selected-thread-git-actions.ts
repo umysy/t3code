@@ -22,7 +22,6 @@ import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { AsyncResult } from "effect/reactivity";
 
-import { useBranches } from "./queries";
 import { threadEnvironment } from "./threads";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
 import { uuidv4 } from "../lib/uuid";
@@ -111,7 +110,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     cwd: selectedThreadGitRootCwd,
     query: null,
   };
-  const branchState = useBranches(branchTarget);
   const updateThreadGitContext = async (
     thread: NonNullable<typeof selectedThread>,
     nextState: {
@@ -284,7 +282,18 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       input.nextThreadState && followsThreadBranch
         ? await updateThreadGitContext(input.thread, input.nextThreadState)
         : AsyncResult.success(undefined);
-    branchState.refresh();
+    if (
+      branchTarget.environmentId !== null &&
+      branchTarget.cwd !== null &&
+      typeof vcsEnvironment.listRefs === "function"
+    ) {
+      appAtomRegistry.refresh(
+        vcsEnvironment.listRefs({
+          environmentId: branchTarget.environmentId,
+          input: { cwd: branchTarget.cwd, limit: 100 },
+        }),
+      );
+    }
     await refreshSelectedThreadGitStatus({ quiet: true, cwd: input.cwd });
     return AsyncResult.isFailure(updateResult)
       ? AsyncResult.failure(updateResult.cause)

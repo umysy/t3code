@@ -13156,16 +13156,6 @@
   ],
   "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
-  "b089e0792d542bed": [
-    "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "integritetspolicyn"
-    },
-    " för att välja bort det."
-  ],
   "b33f35083757b42c": [
     "Se",
     " ",
@@ -19108,7 +19098,6 @@
   ],
   "f21837892a7c1322": "Se dina agenter, importera projekt och konfigurera din telefon.",
   "4caaafb5bd6e5556": "Juridiskt",
-  "3f03f3e80b3c8c28": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som T3 Code samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Meddelanden för beroenden, resurser och valfria verktyg som T3 Code använder.",
   "e39a57514be028e9": "Granska",
@@ -23313,10 +23302,8 @@
   "688280f8a1e75025": "Stäng av",
   "3f540ba4dcf8ee6f": "Det gick inte att läsa in inställningarna för kontorotation.",
   "2dccc81f27883cf1": "Det gick inte att uppdatera inställningarna för kontorotation.",
-  "70b6a318cf36c417": ["5-timmarskvot: ", ["remaining"], "% kvar. Öppna användningsgränser"],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": [["remaining"], "% kvar · återställs ", ["time"]],
-  "259a7be5d0298290": ["Mest ledigt: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Förnyas idag",
   "15c1adc9778f078f": [
     [
@@ -23365,5 +23352,24 @@
   "9d07ed44f7aa75ea": "För många förfrågningar. Vänta en stund och försök igen.",
   "69ca198d523ba0ce": "Anslutningen bröts. Kontrollera det senaste svaret innan du försöker igen.",
   "6497e74d636bbfa6": "CMA kan läsa kontodata högst en gång i minuten",
-  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell."
+  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell.",
+  "396e9bd8ee4eefd7": "Logga in i Codex och kontrollera det valda kontot.",
+  "ac0720d1218674f6": "Kontrollera körbar fil, hemkatalog och proxyinställningar för Codex.",
+  "2c6c223b89561090": "Konton eller rotationsinställningar stämmer inte överens. Kontrollera dem före bytet.",
+  "03f9c86ba176f6c3": "Kontrollera installation och behörigheter för Codex och CMA.",
+  "905369387d37071d": "Bytet misslyckades. Kontrollera aktuellt läge och försök igen.",
+  "292fd068cf521691": "Väntar på att aktiva Codex-uppgifter ska slutföras.",
+  "78fbef1292d8b1aa": "Avbryt uppgifter och byt nu",
+  "423bf0fb5c489b8d": "Bekräfta",
+  "03d93c697ad1a520": "Kunde inte läsa in betrodda kontorsenheter",
+  "f459c51c0c240c3a": "Kunde inte lägga till betrodd enhet",
+  "70bd0700e694a737": "Kunde inte ta bort betrodd enhet",
+  "b4f5edc07fe44a0d": "Betrodda kontorsenheter",
+  "c8891ec5b5b55676": "Betrodda personliga datorer och servrar kan ansluta med vanlig T3-auktorisering utan att ange en verifieringskod för kontorsläge.",
+  "795f6b613f378165": "Ta bort",
+  "1c7b4ed9004389ed": "Enhetsnyckelns fingeravtryck",
+  "f8d39062af4419b9": "Enhetsetikett (valfritt)",
+  "6f2a23797f300fd3": "Läser in betrodda enheter…",
+  "b869c38d23e399d4": "Inga betrodda enheter har lagts till ännu.",
+  "da544f4e9f22555d": "Lägg till enhet"
 }

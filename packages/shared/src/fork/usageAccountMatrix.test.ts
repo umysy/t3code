@@ -72,6 +72,44 @@ function makeAccount(
 }
 
 describe("usageAccountMatrix", () => {
+  it("does not advertise an untouched refresh bucket as a second active cap after upgrade", () => {
+    for (const [driver, plan] of [
+      [ANTIGRAVITY, "Ultra"],
+      [CODEX, "Pro 100"],
+      [CLAUDE, "Max"],
+    ] as const) {
+      const account = makeAccount({
+        key: "upgrade",
+        driver,
+        plan,
+        limits: {
+          checkedAt: "2026-11-28T12:00:00.000Z",
+          windows: [
+            {
+              id: driver === ANTIGRAVITY ? "gemini-5h" : "primary",
+              label: "5-hour",
+              kind: "session",
+              windowDurationMins: 300,
+              usedPercent: 0,
+              resetsAt: "2026-11-28T17:00:00.000Z",
+            },
+            {
+              id: driver === ANTIGRAVITY ? "gemini-weekly" : "weekly",
+              label: "Weekly",
+              kind: "weekly",
+              windowDurationMins: 10080,
+              usedPercent: 0,
+              resetsAt: "2026-12-05T12:00:00.000Z",
+            },
+          ],
+        },
+      });
+      expect(summarizeAccountQuota(account, NOW).pools[0]).toMatchObject({
+        fiveHour: null,
+        sevenDay: { usedPercent: 0 },
+      });
+    }
+  });
   it("does not carry a previous session percentage past its reset", () => {
     const summary = summarizeAccountQuota(
       makeAccount({ key: "expired" }),
@@ -79,6 +117,121 @@ describe("usageAccountMatrix", () => {
     );
     expect(summary.pools[0]?.fiveHour).toBeNull();
     expect(summary.pools[0]?.sevenDay).toBeTruthy();
+  });
+  it("uses measured periods across providers, ignoring expired and placeholder windows", () => {
+    for (const driver of [
+      CODEX,
+      CLAUDE,
+      ANTIGRAVITY,
+      ProviderDriverKind.make("muse"),
+      ProviderDriverKind.make("opencode"),
+    ]) {
+      const account = makeAccount({
+        key: "weekly-only",
+        driver,
+        limits: {
+          checkedAt: "2026-11-28T11:55:00.000Z",
+          windows: [
+            {
+              id: "gemini-5h",
+              kind: "session",
+              label: "Session",
+              usedPercent: 1,
+              windowDurationMins: 0,
+            },
+            {
+              id: "gemini-weekly",
+              kind: "session",
+              label: "Session",
+              usedPercent: 21,
+              windowDurationMins: 10080,
+            },
+          ],
+        },
+      });
+      expect(summarizeAccountQuota(account, NOW).pools[0]).toMatchObject({
+        fiveHour: null,
+        sevenDay: { usedPercent: 21 },
+      });
+      expect(selectComposerFiveHourQuota([account], driver, undefined, NOW)).toMatchObject({
+        windowLabel: "7d",
+        remainingPercent: 79,
+      });
+    }
+    const account = makeAccount({ key: "expired" });
+    expect(
+      selectComposerFiveHourQuota([account], CODEX, undefined, NOW + 3 * 3600000)?.windowLabel,
+    ).toBe("7d");
+    const daily = makeAccount({
+      key: "daily",
+      limits: {
+        ...account.limits,
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "Daily",
+            usedPercent: 50,
+            windowDurationMins: 1440,
+          },
+        ],
+      },
+    });
+    expect(selectComposerFiveHourQuota([daily], CODEX, undefined, NOW)?.windowLabel).toBe("1d");
+    expect(summarizeAccountQuota(daily, NOW).pools[0]).toMatchObject({
+      fiveHour: null,
+      sevenDay: null,
+    });
+  });
+  it("shows Claude's model-specific week only for the model it limits", () => {
+    const account = makeAccount({ key: "claude", driver: CLAUDE });
+    const scoped = {
+      ...account,
+      limits: {
+        ...account.limits,
+        windows: [
+          account.limits.windows[0]!,
+          { ...account.limits.windows[1]!, id: "seven_day_opus" },
+        ],
+      },
+    };
+    const quota = (model: string) =>
+      selectComposerFiveHourQuota([scoped], CLAUDE, undefined, NOW, { model });
+    expect(quota("claude-opus-4")?.weeklyRemainingPercent).toBe(60);
+    expect(quota("claude-sonnet-4")?.weeklyRemainingPercent).toBeUndefined();
+  });
+
+  it("does not treat a generic session or an untouched Google bucket as a five-hour cap", () => {
+    for (const driver of [CODEX, CLAUDE, ANTIGRAVITY, ProviderDriverKind.make("muse")]) {
+      const account = makeAccount({
+        key: "plan",
+        driver,
+        plan: "Ultra",
+        limits: {
+          checkedAt: "2026-11-28T11:55:00.000Z",
+          windows: [
+            {
+              id: "gemini-5h",
+              kind: "session",
+              label: "Session",
+              usedPercent: 0,
+              ...(driver === ANTIGRAVITY ? { windowDurationMins: 300 } : {}),
+            },
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 24,
+              windowDurationMins: 10080,
+            },
+          ],
+        },
+      });
+      expect(summarizeAccountQuota(account, NOW).pools[0]?.fiveHour).toBeNull();
+      expect(selectComposerFiveHourQuota([account], driver, undefined, NOW)?.windowLabel).toBe(
+        "7d",
+      );
+    }
   });
   it("groups single-account providers as single and multi-account providers as matrix", () => {
     const accounts = [
@@ -276,6 +429,13 @@ describe("usageAccountMatrix", () => {
         checkedAt: "2026-11-28T11:55:00.000Z",
         windows: [
           {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 80,
+            windowDurationMins: 10080,
+          },
+          {
             id: "gemini-5h",
             kind: "session",
             label: "Gemini · 5-hour",
@@ -325,6 +485,7 @@ describe("usageAccountMatrix", () => {
       windowKind: "session",
       windowLabel: "5h",
       remainingPercent: 70,
+      weeklyRemainingPercent: 20,
     });
 
     const claudeViaAg = selectComposerFiveHourQuota([primaryAg, secondAg], ANTIGRAVITY, envA, NOW, {
@@ -338,6 +499,7 @@ describe("usageAccountMatrix", () => {
       remainingPercent: 15,
       severity: "warning",
     });
+    expect(claudeViaAg?.weeklyRemainingPercent).toBeUndefined();
 
     expect(
       selectComposerFiveHourQuota([primaryAg], ANTIGRAVITY, envA, NOW, {
@@ -379,6 +541,7 @@ describe("usageAccountMatrix", () => {
             label: "Claude & GPT (shared) · 5-hour",
             usedPercent: 0,
             windowDurationMins: 300,
+            resetsAt: "2026-11-28T15:00:00.000Z",
           },
           {
             id: "gemini-5h",
@@ -802,6 +965,7 @@ describe("usageAccountMatrix", () => {
             label: "Claude & GPT (shared) · 5-hour",
             usedPercent: 0,
             windowDurationMins: 300,
+            resetsAt: "2026-11-28T15:00:00.000Z",
           },
           {
             id: "gemini-5h",
@@ -846,6 +1010,7 @@ describe("usageAccountMatrix", () => {
             label: "Claude & GPT (shared) · 5-hour",
             usedPercent: 0,
             windowDurationMins: 300,
+            resetsAt: "2026-11-28T15:00:00.000Z",
           },
           {
             id: "gemini-5h",

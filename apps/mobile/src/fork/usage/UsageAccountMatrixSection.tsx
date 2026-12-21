@@ -493,7 +493,7 @@ function MatrixRow({
     singleResetMs !== undefined && singleResetMs > now
       ? formatDuration(singleResetMs - now, m)
       : null;
-  const label5h = gt`5h`;
+  const label5h = account.driver === "antigravity" ? `↻ ${gt`5h`}` : gt`5h`;
   const label7d = gt`7d`;
   return (
     <View className="gap-2">
@@ -560,8 +560,12 @@ function MatrixRow({
                           </Text>
                         ) : null}
                       </View>
-                      <MiniWindow label={label5h} window={pool.fiveHour} color={color} />
-                      <MiniWindow label={label7d} window={pool.sevenDay} color={color} />
+                      {pool.fiveHour ? (
+                        <MiniWindow label={label5h} window={pool.fiveHour} color={color} />
+                      ) : null}
+                      {pool.sevenDay ? (
+                        <MiniWindow label={label7d} window={pool.sevenDay} color={color} />
+                      ) : null}
                     </View>
                   );
                 })}
@@ -596,8 +600,12 @@ function MatrixRow({
                 </Text>
               ) : (
                 <>
-                  <MiniWindow label={label5h} window={singlePool?.fiveHour} color={color} />
-                  <MiniWindow label={label7d} window={singlePool?.sevenDay} color={color} />
+                  {singlePool?.fiveHour ? (
+                    <MiniWindow label={label5h} window={singlePool?.fiveHour} color={color} />
+                  ) : null}
+                  {singlePool?.sevenDay ? (
+                    <MiniWindow label={label7d} window={singlePool?.sevenDay} color={color} />
+                  ) : null}
                 </>
               )}
               <SymbolView

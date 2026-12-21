@@ -1,5 +1,6 @@
 import {
   authScopeRequiredResponse,
+  AuthAccessReadScope,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthStandardClientScopes,
@@ -349,6 +350,7 @@ export const layer = HttpApiBuilder.group(
                 EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
                 ? previousCredential.token
                 : undefined,
+              request,
             );
             const cookieName = result.cookieName ?? sessions.cookieName;
             const selectedCookie = yield* Effect.fromResult(
@@ -430,6 +432,7 @@ export const layer = HttpApiBuilder.group(
                 args.payload.subject_token,
                 proof.thumbprint,
                 proof.consume,
+                request,
               );
             }
             return yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
@@ -445,9 +448,12 @@ export const layer = HttpApiBuilder.group(
                   ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
                 },
               }),
-              proof
-                ? { proofKeyThumbprint: proof.thumbprint, consumeProof: proof.consume }
-                : undefined,
+              {
+                ...(proof
+                  ? { proofKeyThumbprint: proof.thumbprint, consumeProof: proof.consume }
+                  : {}),
+                request,
+              },
             );
           },
           traceRelayRequest,
@@ -620,6 +626,63 @@ export const layer = HttpApiBuilder.group(
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("client_session_revoke_failed", error),
+          ),
+        ),
+      )
+      .handle(
+        "listOfficeTrustedDevices",
+        Effect.fn("environment.auth.listOfficeTrustedDevices")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.name);
+            const session = yield* requireEnvironmentScope(AuthAccessReadScope);
+            const devices = yield* serverAuth.listOfficeTrustedDevices(session);
+            return { devices };
+          },
+          Effect.catchTags({
+            ServerAuthOfficeTrustedAdminRequiredError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+          }),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("internal_error", error),
+          ),
+        ),
+      )
+      .handle(
+        "addOfficeTrustedDevice",
+        Effect.fn("environment.auth.addOfficeTrustedDevice")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.name);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const device = yield* serverAuth.addOfficeTrustedDevice(session, args.payload);
+            return { device };
+          },
+          Effect.catchTags({
+            ServerAuthOfficeTrustedAdminRequiredError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+          }),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("internal_error", error),
+          ),
+        ),
+      )
+      .handle(
+        "removeOfficeTrustedDevice",
+        Effect.fn("environment.auth.removeOfficeTrustedDevice")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.name);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const removed = yield* serverAuth.removeOfficeTrustedDevice(
+              session,
+              args.payload.proofKeyThumbprint,
+            );
+            return { removed };
+          },
+          Effect.catchTags({
+            ServerAuthOfficeTrustedAdminRequiredError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+          }),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("internal_error", error),
           ),
         ),
       );

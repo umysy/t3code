@@ -880,6 +880,7 @@ function MatrixGroup({
   }, [matchedDeepLinkKey]);
   const accounts = sortProviderAccounts(group.accounts, sortMode, now);
   const pools = useAccountPools(group.accounts, group.driver, refreshing);
+  const periods = group.accounts.flatMap((account) => summarizeAccountQuota(account, now).pools);
   const columnHeaders = (
     <div
       aria-hidden
@@ -890,8 +891,14 @@ function MatrixGroup({
       )}
     >
       <span>{gt`Account`}</span>
-      <span>{gt`5h`}</span>
-      <span>{gt`7d`}</span>
+      <span>
+        {periods.some((pool) => pool.fiveHour)
+          ? group.driver === "antigravity"
+            ? `↻ ${gt`5h`}`
+            : gt`5h`
+          : null}
+      </span>
+      <span>{periods.some((pool) => pool.sevenDay) ? gt`7d` : null}</span>
       <span className="hidden sm:block">{gt`Next reset`}</span>
       <span />
     </div>

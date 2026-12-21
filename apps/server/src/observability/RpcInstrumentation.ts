@@ -51,6 +51,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.forkAccountPoolUnpin]: "provider",
   [WS_METHODS.forkAccountPoolSetExcluded]: "provider",
   [WS_METHODS.forkAccountPoolSetCmaRotation]: "provider",
+  [WS_METHODS.forkAccountPoolSetCmaMode]: "provider",
   [WS_METHODS.providerAuthComplete]: "provider",
   [WS_METHODS.providerMcpSignInStart]: "provider",
   [WS_METHODS.providerMcpSignInComplete]: "provider",

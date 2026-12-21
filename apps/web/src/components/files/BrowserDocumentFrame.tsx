@@ -78,7 +78,14 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
-const PdfViewer = lazy(() => import("./PdfViewer"));
+const importPdfViewer = () => import("./PdfViewer");
+const PdfViewer = lazy(importPdfViewer);
+
+/** Warms the lazy PdfViewer chunk and PDF.js worker while an asset URL RPC is still in flight. */
+export function preloadPdfViewer(): void {
+  void importPdfViewer().catch(() => undefined);
+  void import("./pdfDocument").then((mod) => mod.warmPdfWorker()).catch(() => undefined);
+}
 
 // The document stays mounted while each revision gets a fresh PDF.js document.
 function PdfDocument(props: {

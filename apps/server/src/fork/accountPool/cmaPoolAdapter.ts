@@ -1,3 +1,4 @@
+import { CmaMode } from "../cma/cmaMode.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,6 +16,7 @@ export class CmaPoolError extends Schema.TaggedError<CmaPoolError>()("CmaPoolErr
   operation: Operation,
   accountSwitched: Schema.optionalKey(Schema.Boolean),
   reason: Schema.Literals([
+    "disabled",
     "notInstalled",
     "commandFailed",
     "timedOut",
@@ -34,6 +36,7 @@ export class CmaPoolError extends Schema.TaggedError<CmaPoolError>()("CmaPoolErr
 export class CmaPoolAdapter extends Context.Service<
   CmaPoolAdapter,
   {
+    readonly previewRotation?: () => Effect.Effect<{ readonly enabled: boolean }, CmaPoolError>;
     readonly readRotationStatus: () => Effect.Effect<{ readonly enabled: boolean }, CmaPoolError>;
     readonly setRotationEnabled: (enabled: boolean) => Effect.Effect<void, CmaPoolError>;
     readonly switchAccount: (accountRef: string) => Effect.Effect<void, CmaPoolError>;
@@ -123,12 +126,32 @@ const make = Effect.gen(function* () {
     );
   }, Effect.uninterruptible);
 
+  const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
+  const guard = <A>(operation: Operation, run: Effect.Effect<A, CmaPoolError>) =>
+    mode
+      ? mode.cli.withPermits(1)(
+          Effect.suspend(() =>
+            mode.enabled() ? run : Effect.fail(new CmaPoolError({ operation, reason: "disabled" })),
+          ),
+        )
+      : run;
   return CmaPoolAdapter.of({
-    readRotationStatus,
-    setRotationEnabled,
-    switchAccount,
-    pinAccount,
-    unpinAccount,
+    previewRotation: readRotationStatus,
+    readRotationStatus: Effect.fn("CmaPoolAdapter.guarded.readRotationStatus")(() =>
+      guard("rotation", readRotationStatus()),
+    ),
+    setRotationEnabled: Effect.fn("CmaPoolAdapter.guarded.setRotationEnabled")((value) =>
+      guard("rotation", setRotationEnabled(value)),
+    ),
+    switchAccount: Effect.fn("CmaPoolAdapter.guarded.switchAccount")((ref) =>
+      guard("switch", switchAccount(ref)),
+    ),
+    pinAccount: Effect.fn("CmaPoolAdapter.guarded.pinAccount")((ref) =>
+      guard("switch", pinAccount(ref)),
+    ),
+    unpinAccount: Effect.fn("CmaPoolAdapter.guarded.unpinAccount")(() =>
+      guard("unpin", unpinAccount()),
+    ),
   });
 });
 

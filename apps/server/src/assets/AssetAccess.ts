@@ -67,6 +67,7 @@ import { extractIcnsPng } from "./icns.ts";
 import {
   mediaFileRevision,
   openMediaFile,
+  readFileRevision,
   readMediaFileHeader,
   realPathWithoutNativeResolver,
   type OpenMediaFile,
@@ -610,6 +611,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       ? yield* readImageDimensionsFromHeader(canonicalFile)
       : null;
     if (!/\.html?$/i.test(resolved.relativePath)) {
+      const fileRevision = (yield* readFileRevision(canonicalFile)) ?? undefined;
       return {
         claims: {
           version: 1 as const,
@@ -620,7 +622,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
         },
         fileName: path.basename(resolved.relativePath),
         imageDimensions,
-        fileRevision: undefined,
+        fileRevision,
       };
     }
     const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
@@ -637,7 +639,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       imageDimensions,
       fileRevision: yield* revisions.revision({
         workspaceRoot: canonicalWorkspaceRoot,
-        entryRelativePath: resolved.relativePath,
+        entryRelativePath: path.normalize(resolved.relativePath),
       }),
     };
   },

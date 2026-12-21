@@ -102,8 +102,9 @@ import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { ThreadAgentsSheet, useThreadHasSubagents } from "./ThreadAgentsSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { vcsActionLabelText } from "@t3tools/client-runtime/state/vcs";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
-import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
+import { useVcsActionState } from "../../state/use-vcs-action-state";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
@@ -755,7 +756,11 @@ function ThreadRouteContent(
     startSideChat,
     workspaceMissing: missingWorkspace !== null,
   });
-  const gitState = useSelectedThreadGitState();
+  const gitActionState = useVcsActionState({
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
+  });
+  const gitOperationLabel = vcsActionLabelText(gitActionState, m);
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
   useThreadStatusAnnouncements({
@@ -1249,7 +1254,7 @@ function ThreadRouteContent(
     currentBranch: selectedThread?.branch ?? null,
     tracksRepositories: (selectedThreadProject?.trackedFolders?.length ?? 0) > 0,
     gitStatus: gitStatus.data,
-    gitOperationLabel: gitState.gitOperationLabel,
+    gitOperationLabel,
     canOpenTerminal:
       Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal),
     canOperateTerminal,

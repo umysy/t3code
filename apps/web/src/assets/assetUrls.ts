@@ -2,17 +2,20 @@ import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AssetUrlState as RuntimeAssetUrlState,
+  ASSET_URL_REUSE_MIN_TTL_MS,
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
+  resolveReusableAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
 import { assetEnvironment } from "~/state/assets";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
@@ -70,6 +73,30 @@ export function useAssetUrlRefresh(
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     return resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   };
+}
+
+/**
+ * Non-subscribing synchronous peek for a still-valid cached asset URL on the active connection.
+ * Call from effects or handlers (not render) so `Date.now()` stays outside render purity checks.
+ */
+export function peekReusableAssetUrl(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  httpBaseUrl: string | null,
+): string | null {
+  if (environmentId === null || resource === null || httpBaseUrl === null) return null;
+  const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
+  const node = appAtomRegistry.getNodes().get(atom);
+  if (node === undefined) return null;
+  const current = node.valueOption();
+  if (current._tag === "None") return null;
+  const cached = resolveReusableAssetUrl(
+    current.value,
+    httpBaseUrl,
+    Date.now(),
+    ASSET_URL_REUSE_MIN_TTL_MS,
+  );
+  return cached?.url ?? null;
 }
 
 export function useAssetUrls(

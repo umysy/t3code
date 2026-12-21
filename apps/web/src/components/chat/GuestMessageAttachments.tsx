@@ -53,6 +53,8 @@ export function GuestMessageAttachments(props: {
                       name={image.name}
                       mimeType={image.mimeType}
                       src={src}
+                      previewMaxWidth={640}
+                      sizeBytes={image.sizeBytes}
                       alt={image.name}
                       decoding="async"
                       className="block size-full transform-gpu object-cover"

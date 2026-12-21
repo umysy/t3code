@@ -148,6 +148,18 @@ export const SnapShotSource = Schema.Struct({
 });
 export type SnapShotSource = typeof SnapShotSource.Type;
 
+export const CHAT_IMAGE_TINY_PREVIEW_MAX_CHARS = 2400;
+
+export const ChatImageInlinePreview = Schema.Struct({
+  dataUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(CHAT_IMAGE_TINY_PREVIEW_MAX_CHARS),
+    Schema.isPattern(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/),
+  ),
+  width: PositiveInt.check(Schema.isLessThanOrEqualTo(65_535)),
+  height: PositiveInt.check(Schema.isLessThanOrEqualTo(65_535)),
+});
+export type ChatImageInlinePreview = typeof ChatImageInlinePreview.Type;
+
 export const ChatImageAttachment = Schema.Struct({
   type: Schema.Literal("image"),
   id: ChatAttachmentId,
@@ -155,6 +167,7 @@ export const ChatImageAttachment = Schema.Struct({
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
   sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
   source: Schema.optional(SnapShotSource),
+  preview: Schema.optional(ChatImageInlinePreview),
 });
 export type ChatImageAttachment = typeof ChatImageAttachment.Type;
 

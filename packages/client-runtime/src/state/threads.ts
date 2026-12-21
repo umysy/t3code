@@ -198,6 +198,7 @@ interface ThreadResumeSnapshot {
   readonly state: EnvironmentThreadState;
   readonly sequence: number;
   readonly persisted: boolean;
+  readonly needsDiskValidation?: boolean;
   readonly acceptsBoundedSnapshots?: boolean;
 }
 
@@ -333,6 +334,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     state: initialState,
     sequence: initialSequence,
     persisted: retained?.persisted ?? Option.isSome(cached),
+    needsDiskValidation: retained?.needsDiskValidation ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
   };
   if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
@@ -355,6 +357,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       state: current,
       sequence,
       acceptsBoundedSnapshots: yield* Ref.get(acceptsBoundedSocketSnapshots),
+      needsDiskValidation: committed.needsDiskValidation === true && snapshotGeneration === 0,
       persisted:
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
@@ -1594,16 +1597,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             const latest = yield* SubscriptionRef.get(state);
             const sequence = yield* SubscriptionRef.get(lastSequence);
             const shellUpdatedAt = resumeCache?.shellUpdatedAtMs;
-            const behindShell =
-              shellUpdatedAt !== undefined &&
+            // Restores can replace a projection without advancing its cursor. Keep disk data
+            // visible, but validate it once before relying on incremental replay.
+            const revalidate =
               canLoadHistory &&
               Option.exists(config, (value) => value.threadSnapshotPagination === true) &&
-              Option.exists(
-                latest.data,
-                (data) => DateTime.toEpochMillis(data.thread.updatedAt) < shellUpdatedAt,
-              );
+              (committed.needsDiskValidation === true ||
+                (shellUpdatedAt !== undefined &&
+                  Option.exists(
+                    latest.data,
+                    (data) => DateTime.toEpochMillis(data.thread.updatedAt) < shellUpdatedAt,
+                  )));
             const canResume =
-              Option.isSome(latest.data) && !behindShell && !(yield* Ref.get(forceSnapshot));
+              Option.isSome(latest.data) && !revalidate && !(yield* Ref.get(forceSnapshot));
             yield* Effect.annotateCurrentSpan(
               "connection.thread.resume.kind",
               canResume ? "cursor" : "snapshot",

@@ -1,13 +1,23 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
 import {
+  AuthFilesystemReadScope,
   type EnvironmentId,
   type ProjectListEntriesResult,
   ProjectReadFileError,
   type ProjectReadFileResult,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
+import {
+  binaryPreviewKind,
+  isWorkspaceAudioPreviewPath,
+  isWorkspaceFontPreviewPath,
+  isWorkspaceImagePreviewPath,
+  isWorkspaceVideoPreviewPath,
+  officePreviewKind,
+} from "@t3tools/shared/filePreview";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -18,6 +28,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
 import { useProjectPathSearch } from "~/state/queries";
+import { readEnvironmentScope } from "~/state/session";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 
 const EMPTY_PROJECT_FILE_PATH = "";
@@ -80,6 +91,51 @@ export function getProjectFileQueryAtom(
       relativePath: relativePath ?? EMPTY_PROJECT_FILE_PATH,
       ...(relativePath === T3_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
     },
+  });
+}
+
+const inFlightFilePreloads = new Set<string>();
+
+function isPreloadableSourcePath(relativePath: string): boolean {
+  if (!relativePath || relativePath.endsWith("/")) return false;
+  if (/\.pdf$/i.test(relativePath)) return false;
+  if (
+    isWorkspaceImagePreviewPath(relativePath) ||
+    isWorkspaceVideoPreviewPath(relativePath) ||
+    isWorkspaceAudioPreviewPath(relativePath) ||
+    isWorkspaceFontPreviewPath(relativePath) ||
+    binaryPreviewKind({ name: relativePath }) !== null ||
+    officePreviewKind({ name: relativePath }) !== null
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Warms a readable source file's RPC query on pointer-down intent so remote RTT overlaps with
+ * click completion. Deduplicates against in-flight preloads and shares the exact query atom.
+ */
+export function preloadProjectFileContents(
+  environmentId: EnvironmentId,
+  cwd: string,
+  relativePath: string,
+): void {
+  if (!isPreloadableSourcePath(relativePath)) return;
+  if (!readEnvironmentScope(environmentId, AuthFilesystemReadScope)) return;
+  const key = JSON.stringify([environmentId, cwd, relativePath]);
+  if (inFlightFilePreloads.has(key)) return;
+  inFlightFilePreloads.add(key);
+  void executeAtomQuery(
+    appAtomRegistry,
+    getProjectFileQueryAtom(environmentId, cwd, relativePath),
+    {
+      label: "web workspace file preload",
+      reportDefect: false,
+      reportFailure: false,
+    },
+  ).finally(() => {
+    inFlightFilePreloads.delete(key);
   });
 }
 

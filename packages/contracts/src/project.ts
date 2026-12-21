@@ -482,6 +482,10 @@ export const ProjectReadFileInput = Schema.Struct({
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   // Optional files can be absent without failing the read.
   allowMissing: Schema.optional(Schema.Boolean),
+  // Optional client cap for fast progressive first-screen reads; server clamps to its own limit.
+  maxBytes: Schema.optional(PositiveInt),
+  // Conditional revalidation token from a previous read; skips reading bytes when unchanged.
+  ifRevision: Schema.optional(TrimmedNonEmptyString),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 
@@ -494,6 +498,12 @@ export const ProjectReadFileResult = Schema.Struct({
   exists: Schema.optional(Schema.Boolean),
   // True when a link takes a workspace path outside the root, where writes are refused.
   readOnly: Schema.optional(Schema.Boolean),
+  // Stable file stat identity (dev:ino:size:mtimeNs:ctimeNs) for conditional revalidation.
+  fileRevision: Schema.optional(TrimmedNonEmptyString),
+  // True when `ifRevision` matched the file on disk and `contents` was omitted.
+  notModified: Schema.optional(Schema.Boolean),
+  // True when `maxBytes` capped this read below the server's full read limit.
+  partialHead: Schema.optional(Schema.Boolean),
 });
 export type ProjectReadFileResult = typeof ProjectReadFileResult.Type;
 

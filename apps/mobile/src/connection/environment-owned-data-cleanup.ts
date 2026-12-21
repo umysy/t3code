@@ -1,4 +1,5 @@
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
+import { sharedCrossSessionImageCache } from "@t3tools/client-runtime/image-preview-cache";
 import { Persistence } from "@t3tools/client-runtime/platform";
 import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -45,6 +46,15 @@ export const layer = Layer.succeed(
           Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),
           Effect.ignore(mobileThreadTriageOutboxStore.clearEnvironment(environmentId)),
+          Effect.ignore(
+            Effect.promise(() => sharedCrossSessionImageCache.clearEnvironment(environmentId)),
+          ),
+          Effect.ignore(
+            Effect.promise(async () => {
+              const { clearPdfPreviewCacheForEnvironment } = await import("../lib/pdfPreview");
+              await clearPdfPreviewCacheForEnvironment(environmentId);
+            }),
+          ),
         ],
         { concurrency: "unbounded", discard: true },
       );

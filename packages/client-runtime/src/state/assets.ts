@@ -30,6 +30,24 @@ import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
 export const ASSET_URL_MAX_IN_FLIGHT = 6;
+/** Minimum remaining lifetime required before reusing a cached signed asset URL. */
+export const ASSET_URL_REUSE_MIN_TTL_MS = 5 * 60_000;
+
+/**
+ * Returns a reusable resolved URL state when the cached `assets.createUrl` atom already holds
+ * a non-waiting success for the current connection base URL with sufficient lifetime remaining.
+ */
+export function resolveReusableAssetUrl(
+  result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
+  httpBaseUrl: string | null,
+  now: number,
+  minRemainingMs: number = ASSET_URL_REUSE_MIN_TTL_MS,
+): Extract<AssetUrlState, { readonly _tag: "Success" }> | null {
+  if (result._tag !== "Success" || result.waiting || httpBaseUrl === null) return null;
+  if (result.value.expiresAt - now <= minRemainingMs) return null;
+  const state = assetUrlStateFromResult(result, httpBaseUrl);
+  return state._tag === "Success" ? state : null;
+}
 
 // Family keys are built here from typed values. Re-decoding them against the wire schema would
 // throw in render on a resource the server is the one to reject, such as an over-long path.

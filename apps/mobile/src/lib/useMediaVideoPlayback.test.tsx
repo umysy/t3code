@@ -11,7 +11,12 @@ const mocks = vi.hoisted(() => ({
   appState: "active" as AppStateStatus,
   appStateListeners: new Set<(state: AppStateStatus) => void>(),
   players: [] as ReturnType<typeof createPlayer>[],
+  playerInitialSources: [] as unknown[],
   refresh: vi.fn<() => Promise<string | null>>(),
+  resolve:
+    vi.fn<
+      (options?: { readonly forceRefresh?: boolean }) => Promise<{ readonly url: string } | null>
+    >(),
   replace: vi.fn<() => Promise<void>>(),
   thumbnail: vi.fn<(key: string, source: unknown, signal: AbortSignal) => Promise<null>>(),
 }));
@@ -58,10 +63,11 @@ vi.mock("expo-video", async () => {
   const { useState } = await import("react");
   return {
     useVideoPlayer: (
-      _source: unknown,
+      source: unknown,
       initialize: (player: ReturnType<typeof createPlayer>) => void,
     ) =>
       useState(() => {
+        mocks.playerInitialSources.push(source);
         const player = createPlayer();
         initialize(player);
         mocks.players.push(player);
@@ -98,6 +104,7 @@ vi.mock("../state/mediaActions", () => ({
 vi.mock("../state/assets", () => ({
   useAssetUrlState: () => ({ _tag: "Success", url: "https://media.example/clip.mp4" }),
   useRefreshAssetUrl: () => mocks.refresh,
+  useResolveAssetUrlSuccess: () => mocks.resolve,
 }));
 vi.mock("./localAttachmentPreview", () => ({ loadLocalAttachmentPreview: vi.fn() }));
 vi.mock("./videoThumbnails", () => ({
@@ -156,8 +163,10 @@ function setup(kind: "thread" | "PR" | "files", compact = false) {
   mocks.focused = true;
   mocks.appState = "active";
   mocks.players = [];
+  mocks.playerInitialSources = [];
   mocks.appStateListeners.clear();
   mocks.refresh.mockReset().mockResolvedValue("https://media.example/clip.mp4");
+  mocks.resolve.mockReset().mockResolvedValue({ url: "https://media.example/clip.mp4" });
   mocks.replace.mockReset().mockResolvedValue();
   mocks.thumbnail.mockReset().mockResolvedValue(null);
   const container = document.createElement("div");
@@ -276,4 +285,59 @@ it("pauses on screen blur and app inactivity without resuming on return", async 
     expect(player.currentTime).toBe(37);
   }
   expect(player.replaceAsync).toHaveBeenCalledTimes(1);
+});
+
+it("uses the verified stable player lifecycle and 0.5s playback buffer in expanded autoplay mode", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.focused = true;
+  mocks.appState = "active";
+  mocks.players = [];
+  mocks.playerInitialSources = [];
+  mocks.appStateListeners.clear();
+  mocks.refresh.mockReset().mockResolvedValue("https://media.example/refreshed.mp4");
+  mocks.resolve.mockReset().mockResolvedValue({ url: "https://media.example/clip.mp4" });
+  mocks.replace.mockReset().mockResolvedValue();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const registry = AtomRegistry.make();
+  using _cleanup = {
+    [Symbol.dispose]() {
+      act(() => root.unmount());
+      registry.dispose();
+    },
+  };
+  await act(async () =>
+    root.render(
+      <RegistryContext.Provider value={registry}>
+        <MediaVideoPlayer
+          name="clip.mp4"
+          thumbnailKey="modal-video:test"
+          uri="https://media.example/clip.mp4"
+          resolvePlaybackUri={mocks.refresh}
+          expanded
+          autoPlay
+        />
+      </RegistryContext.Provider>,
+    ),
+  );
+  expect(mocks.players).toHaveLength(1);
+  expect(mocks.playerInitialSources[0]).toBeNull();
+  expect((mocks.players[0] as unknown as { bufferOptions?: unknown }).bufferOptions).toEqual({
+    preferredForwardBufferDuration: 5,
+    minBufferForPlayback: 0.5,
+  });
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  expect(mocks.players[0]!.replaceAsync).toHaveBeenCalledWith({
+    uri: "https://media.example/refreshed.mp4",
+    contentType: "progressive",
+  });
+  expect(mocks.players[0]!.play).toHaveBeenCalledTimes(1);
+});
+
+it("reauthorizes playback URL in ThreadMarkdownVideo on explicit play", async () => {
+  using screen = setup("thread");
+  screen.render();
+  await screen.open();
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  expect(mocks.resolve).not.toHaveBeenCalled();
 });

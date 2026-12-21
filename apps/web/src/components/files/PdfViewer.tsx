@@ -27,10 +27,9 @@ import {
   FileSurfaceLoading,
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
-import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
-import { openPdf } from "./pdfDocument";
+import { loadPdfSource, openPdf } from "./pdfDocument";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -348,14 +347,22 @@ export default function PdfViewer(props: {
         void task?.destroy();
       }, 30_000);
     let timeout = allowLargeFile ? undefined : startTimeout();
-    void readBoundedDocument(src, controller.signal, allowLargeFile ? Infinity : 50 * 1024 * 1024, {
+    void loadPdfSource(src, controller.signal, allowLargeFile ? Infinity : 50 * 1024 * 1024, {
       cache: revision > 0 ? "reload" : "default",
+      cacheKey: props.positionKey,
+      onRangeError: () => {
+        if (disposed || controller.signal.aborted) return;
+        clearTimeout(timeout);
+        setError(m(msg("Unable to open PDF.")));
+        controller.abort();
+        void task?.destroy();
+      },
     })
-      .then(async (bytes) => {
+      .then(async (source) => {
         controller.signal.throwIfAborted();
         setRetrying(false);
         if (timeout === undefined) timeout = startTimeout();
-        task = openPdf(bytes);
+        task = openPdf(source);
         task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
           if (controller.signal.aborted) return;
           clearTimeout(timeout);
@@ -404,7 +411,7 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [src, revision, initialPage, savedPosition, allowLargeFile]);
+  }, [src, revision, initialPage, savedPosition, allowLargeFile, props.positionKey]);
   const retry = () => {
     closeFind();
     setError(null);

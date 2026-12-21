@@ -68,6 +68,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    readonly withdrawCma?: Effect.Effect<void>;
     readonly refreshFresh: Effect.Effect<void>;
     readonly refreshFreshLive: Effect.Effect<void>;
     readonly requestRefresh: (input: {
@@ -524,6 +525,11 @@ export const make = Effect.gen(function* () {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
+    withdrawCma: refreshLock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* publish((yield* Ref.get(stateRef)).filter((source) => source.kind !== "cma"));
+      }),
+    ),
     refreshFresh: refreshSources(true),
     refreshFreshLive: refreshSources(true, true),
     requestRefresh,

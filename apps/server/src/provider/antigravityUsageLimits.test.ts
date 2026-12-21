@@ -75,9 +75,13 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       "instance-token",
     );
   }
-  const executablePath = path.join(root, "agy");
-  yield* fs.writeFileString(executablePath, `#!/bin/sh\n${input.script}\n`);
-  yield* fs.chmod(executablePath, 0o755);
+  const windows = yield* HostProcess.isWindows;
+  const executablePath = path.join(root, windows ? "agy.cmd" : "agy");
+  yield* fs.writeFileString(
+    executablePath,
+    windows ? `@echo off\r\n${input.script}\r\n` : `#!/bin/sh\n${input.script}\n`,
+  );
+  if (!windows) yield* fs.chmod(executablePath, 0o755);
   const usage = yield* makeAntigravityUsageProbe({
     profileDirectory,
     authMethod: "oauth-personal",
@@ -90,18 +94,33 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   return yield* usage.probe;
 });
 
-// The fake agy is a POSIX shell script.
 describe("Antigravity usage limits", () => {
   it.layer(NodeServices.layer)((it) => {
-    it.effect("reads `agy usage --json` with the instance's sign-in", () =>
+    it.effect.each([
+      { version: "1.6.1", payload: JSON.stringify(USAGE_OUTPUT) },
+      {
+        version: "1.5.21",
+        payload: JSON.stringify(USAGE_OUTPUT)
+          .replace('"weekly"', '"7d"')
+          .replace('"window":"5h",', ""),
+      },
+    ])("reads both quota periods with recorded version $version", ({ version, payload }) =>
       Effect.gen(function* () {
-        if (yield* HostProcess.isWindows) return;
+        const windows = yield* HostProcess.isWindows;
         const limits = yield* probeWith({
-          script: [
-            `[ "$1 $2" = "usage --json" ] || exit 9`,
-            `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
-            `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
-          ].join("\n"),
+          version,
+          script: windows
+            ? [
+                'if not "%~1 %~2"=="usage --json" exit /b 9',
+                'set /p token=<"%USERPROFILE%\\.gemini\\antigravity-cli\\antigravity-oauth-token"',
+                'if not "%token%"=="instance-token" exit /b 8',
+                `echo ${payload}`,
+              ].join("\r\n")
+            : [
+                `[ "$1 $2" = "usage --json" ] || exit 9`,
+                `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
+                `printf '%s' ${shellQuote(payload)}`,
+              ].join("\n"),
         });
         expect(limits.unavailable).toBeUndefined();
         expect(limits.windows).toEqual([
@@ -194,10 +213,16 @@ describe("Antigravity usage limits", () => {
 
     it.effect.each([
       {
-        name: "a runtime older than 1.5.22",
+        name: "a failed read with stale version metadata",
         version: "1.5.21",
         script: "exit 9",
-        expected: { reason: "unsupported", message: expect.stringContaining("1.5.22") },
+        expected: { reason: "probeFailed" },
+      },
+      {
+        name: "a known supported runtime rejecting usage",
+        version: "1.6.1",
+        script: `echo 'Error: unexpected argument "usage".' >&2; exit 1`,
+        expected: { reason: "probeFailed" },
       },
       {
         name: "an unversioned runtime without the subcommand",

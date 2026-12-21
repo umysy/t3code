@@ -92,6 +92,7 @@ import {
   buildModelOptions,
   isModelSelectionUnavailable,
   serverConfigForCwd,
+  type ModelOption,
 } from "../../lib/modelOptions";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import type { RemoteClientConnectionState } from "../../lib/connection";
@@ -131,6 +132,7 @@ export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
+const NO_MODEL_OPTIONS: ReadonlyArray<ModelOption> = [];
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
@@ -261,7 +263,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const gt = useGT();
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
-  const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
   const navigation = useNavigation();
@@ -423,24 +424,31 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     return report !== null;
   };
 
-  const mentionableEnvironments = useMentionableEnvironments();
-  // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
-  const mentionModelOptions = buildModelOptions(
-    props.serverConfig,
-    currentModelSelection,
-    undefined,
-    props.selectedThread.projectId,
+  const draftMayTriggerMenu = /[@/#]/.test(draftMessage);
+  const projects = useProjects(draftMayTriggerMenu);
+  const mentionableEnvironments = useMentionableEnvironments(
+    draftMayTriggerMenu && offersLinkedEnvironments(props.serverConfig),
   );
+  // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
+  const mentionModelOptions = draftMayTriggerMenu
+    ? buildModelOptions(
+        props.serverConfig,
+        currentModelSelection,
+        undefined,
+        props.selectedThread.projectId,
+      )
+    : NO_MODEL_OPTIONS;
   const composerMenu = useComposerCommandMenu({
     projects,
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,
     environmentId: props.environmentId,
-    threadShells: useVisibleThreadShells(),
-    environments: offersLinkedEnvironments(props.serverConfig)
-      ? mentionableEnvironments
-      : NO_MACHINES,
-    linkedEnvironments: useLinkedEnvironments(props.environmentId),
+    threadShells: useVisibleThreadShells(draftMayTriggerMenu),
+    environments:
+      draftMayTriggerMenu && offersLinkedEnvironments(props.serverConfig)
+        ? mentionableEnvironments
+        : NO_MACHINES,
+    linkedEnvironments: useLinkedEnvironments(draftMayTriggerMenu ? props.environmentId : null),
     currentThreadId: props.selectedThread.id,
     projectCwd: props.projectCwd,
     pullRequestProjectId: props.serverConfig ? (project?.id ?? null) : null,

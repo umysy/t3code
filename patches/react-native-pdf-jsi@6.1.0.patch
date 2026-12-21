@@ -38,7 +38,7 @@ index c85bc1347643a681086461cdb61772aa3aace39e..5884311ec5d7b5655bd6c00e9f4b48b4
              size -= sizeOf(value)
              onEvict(key, value)
 diff --git a/android/src/main/java/org/wonday/pdf/viewer/PdfViewerView.kt b/android/src/main/java/org/wonday/pdf/viewer/PdfViewerView.kt
-index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b44811b1fe 100644
+index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..921bd2e2b7aa227573ce8ec836a5a42961ad9747 100644
 --- a/android/src/main/java/org/wonday/pdf/viewer/PdfViewerView.kt
 +++ b/android/src/main/java/org/wonday/pdf/viewer/PdfViewerView.kt
 @@ -21,6 +21,7 @@ import org.json.JSONArray
@@ -74,7 +74,24 @@ index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b4
  
          override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
              if (!scrollEnabled || scaling) return false
-@@ -538,6 +542,7 @@ class PdfViewerView(context: Context) : View(context) {
+@@ -464,6 +468,7 @@ class PdfViewerView(context: Context) : View(context) {
+             offsetY = target
+         }
+         clampOffsets()
++        if (lastPage < 0) requestBase(current.currentPage(scrollOffset(), zoom), 0)
+         invalidate()
+         settle()
+     }
+@@ -533,11 +538,15 @@ class PdfViewerView(context: Context) : View(context) {
+         for (index in visible) {
+             val rect = pageScreenRect(index, scratch)
+             canvas.drawRect(rect, pagePaint)
+-            cache["b:$index"]?.let { canvas.drawBitmap(it, null, rect, bitmapPaint) }
++            cache["b:$index"]?.let {
++                canvas.drawBitmap(it, null, rect, bitmapPaint)
++                if (lastPage < 0 && index == centre) settle(firstFrame = true)
++            }
+             if (tiled && bucket > 0) drawTiles(canvas, index, rect, bucket, centre, wanted)
              drawHighlights(canvas, index, rect)
          }
          queue.retain(wanted)
@@ -82,7 +99,22 @@ index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b4
          drawIndicators(canvas, current)
  
          if (scroller.computeScrollOffset()) {
-@@ -694,6 +699,7 @@ class PdfViewerView(context: Context) : View(context) {
+@@ -662,7 +671,13 @@ class PdfViewerView(context: Context) : View(context) {
+             val bitmap = try {
+                 pool.take(bitmapWidth, bitmapHeight)
+             } catch (_: OutOfMemoryError) {
+-                main.post { onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) }
++                main.post {
++                    onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
++                    if (version == layoutVersion && target == handle && lastPage < 0 && key == "b:${currentPage() - pageBase}") {
++                        emit(JSONObject().put("type", "error").put("code", "page-render-failed")
++                            .put("message", "Insufficient memory to render page $docPage").put("page", docPage))
++                    }
++                }
+                 return@submit
+             }
+             val ok = PdfiumBridge.nativeRender(target, docPage, bitmap, pageWidth, pageHeight, left, top, background, withAnnotations)
+@@ -694,6 +709,7 @@ class PdfViewerView(context: Context) : View(context) {
          when (event.actionMasked) {
              MotionEvent.ACTION_DOWN -> {
                  touching = true
@@ -90,7 +122,7 @@ index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b4
                  if (scrollEnabled) parent?.requestDisallowInterceptTouchEvent(true)
              }
              MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touching = false
-@@ -804,7 +810,11 @@ class PdfViewerView(context: Context) : View(context) {
+@@ -804,7 +820,11 @@ class PdfViewerView(context: Context) : View(context) {
              val pointX = (x - rect.left) / scale
              val pointY = (y - rect.top) / scale
              val docPage = pageBase + index
@@ -103,7 +135,7 @@ index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b4
              when {
                  hit?.uri != null -> emit(JSONObject().put("type", "link").put("url", hit.uri))
                  hit != null && hit.page >= 0 -> goToPage(hit.page, true)
-@@ -818,7 +828,11 @@ class PdfViewerView(context: Context) : View(context) {
+@@ -818,7 +838,11 @@ class PdfViewerView(context: Context) : View(context) {
      }
  
      private class PageLinkHit(val x: Float, val y: Float, val width: Float, val height: Float, val page: Int, val uri: String?) {
@@ -116,3 +148,12 @@ index c51515507544fb7a56f029fff8ea2b1ee35cbe9d..0734562c2dc1b00f1b764613e3f3c5b4
      }
  
      private fun linksFor(docPage: Int): List<PageLinkHit> = links.getOrPut(docPage) {
+@@ -841,5 +865,7 @@ class PdfViewerView(context: Context) : View(context) {
+     /** Sends page and scale events if they changed. Called when motion stops. */
+-    private fun settle() {
++    private fun settle(firstFrame: Boolean = false) {
++        // The initial page event releases the loading cover only after the bitmap is drawn.
++        if (lastPage < 0 && !firstFrame) return
+         val current = layout ?: return
+         if (touching || scaling || flinging || zoomAnimator != null) return
+         tileBucket = TileGrid.bucketFor(zoom)

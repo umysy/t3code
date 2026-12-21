@@ -13362,16 +13362,6 @@
   ],
   "e91952ce5869d80c": "jetzt",
   "216ab7514aea1d61": "Ohne Agenten starten",
-  "b089e0792d542bed": [
-    "T3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Datenschutzerklärung"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Siehe",
     " ",
@@ -19278,7 +19268,6 @@
   ],
   "f21837892a7c1322": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "4caaafb5bd6e5556": "Rechtliches",
-  "3f03f3e80b3c8c28": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die T3 Code erfasst.",
   "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die T3 Code verwendet.",
   "e39a57514be028e9": "Review",
@@ -23543,10 +23532,8 @@
   "688280f8a1e75025": "Ausschalten",
   "3f540ba4dcf8ee6f": "Die Einstellungen für die Kontorotation konnten nicht geladen werden.",
   "2dccc81f27883cf1": "Die Einstellungen für die Kontorotation konnten nicht aktualisiert werden.",
-  "70b6a318cf36c417": ["5-Stunden-Kontingent: ", ["remaining"], "% übrig. Nutzungslimits öffnen"],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": [["remaining"], "% übrig · Zurücksetzung ", ["time"]],
-  "259a7be5d0298290": ["Am meisten frei: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Verlängert sich heute",
   "15c1adc9778f078f": [
     [
@@ -23595,5 +23582,24 @@
   "9d07ed44f7aa75ea": "Zu viele Anfragen. Warte kurz und versuche es erneut.",
   "69ca198d523ba0ce": "Verbindung unterbrochen. Prüfe vor dem nächsten Versuch die letzte Antwort.",
   "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen",
-  "f7b1f0b5dd969469": "OpenAI hat für dieses Modell derzeit keine Kapazitäten frei. Versuche es gleich noch einmal oder wähle ein anderes Modell."
+  "f7b1f0b5dd969469": "OpenAI hat für dieses Modell derzeit keine Kapazitäten frei. Versuche es gleich noch einmal oder wähle ein anderes Modell.",
+  "396e9bd8ee4eefd7": "Melde dich bei Codex an und prüfe das ausgewählte Konto.",
+  "ac0720d1218674f6": "Prüfe Programmdatei, Stammverzeichnis und Proxy-Einstellungen von Codex.",
+  "2c6c223b89561090": "Konten oder Rotation stimmen nicht überein. Prüfe sie vor dem Wechsel.",
+  "03f9c86ba176f6c3": "Prüfe Installation und Berechtigungen von Codex und CMA.",
+  "905369387d37071d": "Wechsel fehlgeschlagen. Prüfe den aktuellen Modus und versuche es erneut.",
+  "292fd068cf521691": "Warten auf den Abschluss laufender Codex-Aufgaben.",
+  "78fbef1292d8b1aa": "Aufgaben abbrechen und jetzt wechseln",
+  "423bf0fb5c489b8d": "Bestätigen",
+  "03d93c697ad1a520": "Vertrauenswürdige Bürogeräte konnten nicht geladen werden",
+  "f459c51c0c240c3a": "Vertrauenswürdiges Gerät konnte nicht hinzugefügt werden",
+  "70bd0700e694a737": "Vertrauenswürdiges Gerät konnte nicht entfernt werden",
+  "b4f5edc07fe44a0d": "Vertrauenswürdige Bürogeräte",
+  "c8891ec5b5b55676": "Vertrauenswürdige persönliche Computer und Server können sich mit normaler T3-Autorisierung verbinden, ohne einen Büro-Bestätigungscode einzugeben.",
+  "795f6b613f378165": "Entfernen",
+  "1c7b4ed9004389ed": "Geräteschlüssel-Fingerabdruck",
+  "f8d39062af4419b9": "Gerätebezeichnung (optional)",
+  "6f2a23797f300fd3": "Vertrauenswürdige Geräte werden geladen…",
+  "b869c38d23e399d4": "Noch keine vertrauenswürdigen Geräte hinzugefügt.",
+  "da544f4e9f22555d": "Gerät hinzufügen"
 }

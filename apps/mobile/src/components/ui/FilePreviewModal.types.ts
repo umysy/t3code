@@ -2,6 +2,7 @@ import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 
 import type { FileBackedComposerAttachment } from "../../lib/composerImages";
 import type { AttachPreviewFile, MediaActionsSource } from "../../lib/mediaActionsSource";
+import type { PdfPreviewCacheIdentity } from "../../lib/pdfPreview";
 
 interface FilePreviewMetadata {
   readonly kind: "image" | "pdf" | "document";
@@ -23,10 +24,16 @@ export type FilePreviewSource = FilePreviewItem & {
   readonly gallery?: readonly FilePreviewItem[];
 };
 
-export interface ResolvedFilePreviewDocument extends FilePreviewMetadata {
-  readonly kind: "pdf" | "document";
-  readonly uri: string;
-}
+export type ResolvedFilePreviewDocument =
+  | (FilePreviewMetadata & {
+      readonly kind: "pdf";
+      readonly uri: string;
+      readonly cacheIdentity?: PdfPreviewCacheIdentity | null;
+    })
+  | (FilePreviewMetadata & {
+      readonly kind: "document";
+      readonly uri: string;
+    });
 
 /** `uri` is absent while it resolves; `failed` marks one that never will. */
 export interface FilePreviewImage extends FilePreviewMetadata {

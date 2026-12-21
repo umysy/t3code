@@ -14,7 +14,11 @@ const state = vi.hoisted(() => ({
   mint: vi.fn(),
   assetQuery: vi.fn(),
   executeQuery: vi.fn(),
-  preparedConnectionAtom: null as unknown,
+  preparedConnectionAtom: { _tag: "prepared" } as unknown,
+  sessionGenerationAtom: { _tag: "gen" } as unknown,
+  sessionGeneration: 1,
+  cachedAssetResult: null as unknown,
+  httpBaseUrl: "https://host.test" as string | null,
 }));
 
 vi.mock("react", () => ({ useCallback: <A>(callback: A) => callback }));
@@ -45,7 +49,21 @@ vi.mock("./query", () => ({
 vi.mock("./projectClones", () => ({ environmentProjectCloneListAtom: () => null }));
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("../connection/catalog", () => ({
-  environmentCatalog: { sessionGenerationAtom: () => null },
+  environmentCatalog: { sessionGenerationAtom: () => state.sessionGenerationAtom },
+}));
+vi.mock("./atom-registry", () => ({
+  appAtomRegistry: {
+    get: (atom: unknown) => {
+      if (atom === state.preparedConnectionAtom) {
+        return state.httpBaseUrl === null
+          ? { _tag: "None" }
+          : { _tag: "Some", value: { httpBaseUrl: state.httpBaseUrl } };
+      }
+      if (atom === state.sessionGenerationAtom) return state.sessionGeneration;
+      if (atom === state.assetAtom) return state.cachedAssetResult;
+      return undefined;
+    },
+  },
 }));
 vi.mock("@t3tools/client-runtime/state/assets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/state/assets")>()),
@@ -61,7 +79,7 @@ vi.mock("gt-react-native", async (importOriginal) => {
   return { ...gt, useMessages: () => gt.mFallback };
 });
 
-import { useAssetUrlState } from "./assets";
+import { resolveAssetUrl, useAssetUrlState } from "./assets";
 
 const environmentId = EnvironmentId.make("asset-environment");
 const threadId = ThreadId.make("asset-thread");
@@ -70,6 +88,10 @@ const resource = { _tag: "media-file", threadId, path: "/repo/image.png" } as co
 beforeEach(() => {
   state.session = null;
   state.phase = "connected";
+  state.sessionGeneration = 1;
+  state.httpBaseUrl = "https://host.test";
+  state.cachedAssetResult = AsyncResult.initial(false);
+  state.executeQuery.mockReset();
   state.assetQuery.mockReset().mockReturnValue(state.assetAtom);
   state.mint
     .mockReset()
@@ -100,4 +122,39 @@ it("hides host assets with a denied grant while preserving attachments", () => {
     expiresAt: 1,
     url: "https://host.test/api/assets/image.png",
   });
+});
+
+it("reuses a valid session-current cached URL and rejects it after reconnect or forceRefresh", async () => {
+  const fixedNow = 1_800_000_000_000;
+  using _now = vi.spyOn(Date, "now").mockReturnValue(fixedNow);
+  const validResult = AsyncResult.success({
+    relativeUrl: "/api/assets/cached/doc.pdf",
+    expiresAt: fixedNow + 30 * 60_000,
+  });
+  state.cachedAssetResult = validResult;
+  const freshResult = AsyncResult.success({
+    relativeUrl: "/api/assets/fresh/doc.pdf",
+    expiresAt: fixedNow + 60 * 60_000,
+  });
+  state.executeQuery.mockResolvedValue(freshResult);
+
+  // First call hits valid cache with zero RPCs.
+  await expect(resolveAssetUrl(environmentId, resource)).resolves.toBe(
+    "https://host.test/api/assets/cached/doc.pdf",
+  );
+  expect(state.executeQuery).not.toHaveBeenCalled();
+
+  // After a reconnect increments sessionGeneration, the old cached value is rejected and re-minted.
+  state.sessionGeneration = 2;
+  await expect(resolveAssetUrl(environmentId, resource)).resolves.toBe(
+    "https://host.test/api/assets/fresh/doc.pdf",
+  );
+  expect(state.executeQuery).toHaveBeenCalledTimes(1);
+
+  // forceRefresh always mints fresh even on the same session generation.
+  state.cachedAssetResult = freshResult;
+  await expect(
+    resolveAssetUrl(environmentId, resource, undefined, { forceRefresh: true }),
+  ).resolves.toBe("https://host.test/api/assets/fresh/doc.pdf");
+  expect(state.executeQuery).toHaveBeenCalledTimes(2);
 });

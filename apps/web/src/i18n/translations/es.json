@@ -13221,16 +13221,6 @@
   ],
   "e91952ce5869d80c": "ahora",
   "216ab7514aea1d61": "Empezar sin agente",
-  "b089e0792d542bed": [
-    "T3 Code recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidad"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Consulta la",
     " ",
@@ -19213,7 +19203,6 @@
   ],
   "f21837892a7c1322": "Consulta tus agentes, importa proyectos y configura tu teléfono.",
   "4caaafb5bd6e5556": "Legal",
-  "3f03f3e80b3c8c28": "Cómo tratamos tus datos, incluidos los datos de uso del producto seudonimizados que recopila T3 Code.",
   "839480a750be0623": ["Cómo tratamos tus datos. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de las dependencias, recursos y herramientas opcionales que usa T3 Code.",
   "e39a57514be028e9": "Revisar",
@@ -23472,10 +23461,8 @@
   "688280f8a1e75025": "Desactivar",
   "3f540ba4dcf8ee6f": "No se pudo cargar la configuración de rotación de cuentas.",
   "2dccc81f27883cf1": "No se pudo actualizar la configuración de rotación de cuentas.",
-  "70b6a318cf36c417": ["Cuota de 5 horas: ", ["remaining"], "% restante. Abrir límites de uso"],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": [["remaining"], "% restante · se restablece ", ["time"]],
-  "259a7be5d0298290": ["Más disponible: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Se renueva hoy",
   "15c1adc9778f078f": [
     [
@@ -23524,5 +23511,24 @@
   "9d07ed44f7aa75ea": "Demasiadas solicitudes. Espera un momento antes de reintentar.",
   "69ca198d523ba0ce": "Conexión interrumpida. Revisa la última respuesta antes de reintentar.",
   "6497e74d636bbfa6": "CMA puede leer los datos de la cuenta como máximo una vez por minuto",
-  "f7b1f0b5dd969469": "OpenAI está al máximo de capacidad para este modelo en este momento. Vuelve a intentarlo en breve o elige otro modelo."
+  "f7b1f0b5dd969469": "OpenAI está al máximo de capacidad para este modelo en este momento. Vuelve a intentarlo en breve o elige otro modelo.",
+  "396e9bd8ee4eefd7": "Inicia sesión en Codex y verifica la cuenta seleccionada.",
+  "ac0720d1218674f6": "Comprueba el ejecutable, el directorio de inicio y el proxy de Codex.",
+  "2c6c223b89561090": "Las cuentas o la rotación no coinciden. Revísalas antes de cambiar.",
+  "03f9c86ba176f6c3": "Comprueba la instalación y los permisos de Codex y CMA.",
+  "905369387d37071d": "Error al cambiar. Comprueba el modo actual e inténtalo de nuevo.",
+  "292fd068cf521691": "Esperando a que finalicen las tareas activas de Codex.",
+  "78fbef1292d8b1aa": "Interrumpir tareas y cambiar ahora",
+  "423bf0fb5c489b8d": "Confirmar",
+  "03d93c697ad1a520": "No se pudieron cargar los dispositivos de confianza de oficina",
+  "f459c51c0c240c3a": "No se pudo añadir el dispositivo de confianza",
+  "70bd0700e694a737": "No se pudo eliminar el dispositivo de confianza",
+  "b4f5edc07fe44a0d": "Dispositivos de confianza de oficina",
+  "c8891ec5b5b55676": "Los equipos personales y servidores de confianza pueden conectarse con la autorización normal de T3 sin introducir un código de verificación de oficina.",
+  "795f6b613f378165": "Eliminar",
+  "1c7b4ed9004389ed": "Huella de clave del dispositivo",
+  "f8d39062af4419b9": "Etiqueta del dispositivo (opcional)",
+  "6f2a23797f300fd3": "Cargando dispositivos de confianza…",
+  "b869c38d23e399d4": "Aún no se han añadido dispositivos de confianza.",
+  "da544f4e9f22555d": "Añadir dispositivo"
 }

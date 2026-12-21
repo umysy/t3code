@@ -4,10 +4,12 @@ import { View } from "react-native";
 import { WebView } from "react-native-webview";
 
 import { FilePreviewLoading, FilePreviewNotice } from "../features/files/FilePreviewFeedback";
+import type { PdfPreviewCacheIdentity } from "../lib/pdfPreview";
 import { webViewDecelerationRate } from "../lib/webViewDecelerationRate";
 
 export interface PdfPreviewProps {
   readonly uri: string;
+  readonly cacheIdentity?: PdfPreviewCacheIdentity | null;
   /** Mints a fresh URL for Retry, since a reconnect can move the environment to a new address. */
   readonly refreshUri?: () => Promise<string | null>;
 }

@@ -1,3 +1,5 @@
+import { makeCmaCommand } from "./fork/cma/cmaRuntime.ts";
+import { CmaMode } from "./fork/cma/cmaMode.ts";
 import {
   accountPoolRpcHandlers,
   UsageLimitFailoverHook,
@@ -264,6 +266,7 @@ import {
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import { getOrCreateTinyImagePreview, scheduleImagePreviewPrewarm } from "./assets/imagePreview.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -1029,6 +1032,7 @@ const persistChatAttachments = Effect.fn("ws.assets.persistChatAttachments")(fun
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const previewDeadlineMs = performance.now() + 120;
   return yield* Effect.forEach(
     input.attachments.map((attachment, index) => ({ attachment, index })),
     Effect.fn("ws.assets.persistChatAttachment")(function* ({ attachment, index }) {
@@ -1068,18 +1072,35 @@ const persistChatAttachments = Effect.fn("ws.assets.persistChatAttachments")(fun
         mimeType: attachment.mimeType,
         sizeBytes: attachment.sizeBytes,
       };
-      yield* fileSystem
-        .writeFile(path.join(config.attachmentsDir, attachmentRelativePath(persisted)!), bytes)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new PersistChatAttachmentsError({
-                message: `Could not persist attachment ${attachment.name}.`,
-                cause,
+      const targetPath = path.join(config.attachmentsDir, attachmentRelativePath(persisted)!);
+      yield* fileSystem.writeFile(targetPath, bytes).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PersistChatAttachmentsError({
+              message: `Could not persist attachment ${attachment.name}.`,
+              cause,
+            }),
+        ),
+      );
+      const remainingMs = Math.max(0, Math.floor(previewDeadlineMs - performance.now()));
+      const tiny =
+        remainingMs > 0
+          ? yield* Effect.promise(() =>
+              getOrCreateTinyImagePreview({
+                filePath: targetPath,
+                mimeType: persisted.mimeType,
+                sourceBytes: bytes,
+                timeoutMs: remainingMs,
+                tinyOnly: true,
               }),
-          ),
-        );
-      return persisted;
+            )
+          : null;
+      scheduleImagePreviewPrewarm({
+        filePath: targetPath,
+        mimeType: persisted.mimeType,
+        sourceBytes: bytes,
+      });
+      return tiny ? { ...persisted, preview: tiny } : persisted;
     }),
     { concurrency: 2 },
   );
@@ -2111,8 +2132,14 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
-      const accountPool = accountPoolRpcHandlers(
-        Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook)),
+      const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
+      const poolHook = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook));
+      const accountPool = accountPoolRpcHandlers(poolHook, mode);
+      const setCmaMode = yield* makeCmaCommand(
+        mode,
+        providerSessionsV2,
+        usageLimitSources,
+        poolHook,
       );
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -3551,6 +3578,7 @@ export const layerWsRpc = (
         [WS_METHODS.forkAccountPoolPin]: accountPool.pin,
         [WS_METHODS.forkAccountPoolUnpin]: accountPool.unpin,
         [WS_METHODS.forkAccountPoolSetExcluded]: accountPool.setExcluded,
+        [WS_METHODS.forkAccountPoolSetCmaMode]: setCmaMode,
         [WS_METHODS.forkAccountPoolSetCmaRotation]: accountPool.setCmaRotation,
         [WS_METHODS.providerConsumeResetCredit]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -4916,8 +4944,14 @@ export const layer = Layer.unwrap(
             }),
           ),
         );
+        const office = session.subject === EnvironmentAuth.OFFICE_SESSION_SUBJECT;
         return yield* Effect.acquireUseRelease(
-          sessions.markConnected(session.sessionId),
+          Effect.gen(function* () {
+            if (office && !(yield* serverAuth.claimOfficeSocket(session))) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
+            yield* sessions.markConnected(session.sessionId);
+          }),
           () =>
             Effect.raceFirst(
               framedRpcWebSocketHttpEffect,
@@ -4929,7 +4963,12 @@ export const layer = Layer.unwrap(
                 }),
               ),
             ),
-          () => sessions.markDisconnected(session.sessionId),
+          () =>
+            office
+              ? serverAuth
+                  .closeOfficeSocket(session)
+                  .pipe(Effect.andThen(sessions.markDisconnected(session.sessionId)))
+              : sessions.markDisconnected(session.sessionId),
         );
       }).pipe(
         Effect.catchTags({

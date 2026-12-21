@@ -18,7 +18,10 @@ import {
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import {
+  FILE_TEXT_PREVIEW_MAX_BYTES,
+  hostPreviewMimeTypeFromExtension,
+} from "@t3tools/shared/filePreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
   DESKTOP_READINESS_CHALLENGE_PARAM,
@@ -57,7 +60,28 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
-import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
+import {
+  mediaFileRevision,
+  openReadOnlyPreviewHandle,
+  readBoundedMediaFile,
+  readFileBigIntStat,
+  readMediaBytes,
+  readPreviewPrefix,
+  readPreviewRange,
+  streamMediaFile,
+  type OpenMediaFile,
+} from "./assets/MediaFile.ts";
+import {
+  getOrCreateImagePreview,
+  parseImagePreviewRequest,
+  type ImagePreviewRequest,
+} from "./assets/imagePreview.ts";
+import {
+  getOrCreatePdfPagePreview,
+  parsePdfPagePreviewRequest,
+  pdfByteSourceFromHandle,
+  type PdfPagePreviewRequest,
+} from "./assets/pdfPagePreview.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   storeAttachmentUpload,
@@ -136,7 +160,11 @@ export function assetResponseHeaders(
     readonly mimeType?: string;
   },
 ): Record<string, string> {
-  const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
+  const base = {
+    "Cache-Control": "private, max-age=3600",
+    "Timing-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+  };
   if (options?.download) {
     return {
       ...base,
@@ -189,6 +217,9 @@ function assetByteRange(header: string, size: bigint) {
 }
 
 const FILE_PREVIEW_ETAG_MAX_BYTES = MCP_APP_MAX_HTML_BYTES;
+// Non-streaming single-read threshold for bounded images/files so local & high-speed downloads avoid
+// multi-chunk stream setup and libuv wakeup jitter while keeping memory bounded for large files.
+const DIRECT_ASSET_READ_MAX_BYTES = 4 * 1024 * 1024;
 
 const readBoundedFile = Effect.fn("readBoundedFile")(function* (filePath: string, limit: number) {
   const fs = yield* FileSystem.FileSystem;
@@ -276,6 +307,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
     readonly forwardHtmlEscape?: boolean;
+    readonly imagePreview?: ImagePreviewRequest;
+    readonly pdfPagePreview?: PdfPagePreviewRequest;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -350,7 +383,14 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     );
   }
   const mediaFile = asset.file;
-  const mediaInfo = mediaFile ? yield* statMediaFile(asset.path, mediaFile) : undefined;
+  // openMediaFile already fstat'd the validated descriptor moments ago; reuse its info directly.
+  const mediaInfo = mediaFile ? mediaFile.info : undefined;
+  let cachedPathStat: OpenMediaFile["info"] | null | undefined;
+  const getPathBigIntStat = Effect.fnUntraced(function* () {
+    if (cachedPathStat !== undefined) return cachedPathStat;
+    cachedPathStat = yield* readFileBigIntStat(asset.path);
+    return cachedPathStat;
+  });
   const isMedia = /^(?:audio|video)\//i.test(asset.mimeType ?? "");
   if (isMedia) {
     // Without file identity, validators cannot guarantee byte equality; attachments must also expire with their URL.
@@ -358,6 +398,140 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   }
   const hasRangeRequest = method === "GET" && Boolean(rangeHeader) && ifRangeHeader === undefined;
   const isAudioOrVideo = isMedia || /^(?:audio|video)\//i.test(headers["Content-Type"] ?? "");
+  const contentTypeLower =
+    (headers["Content-Type"] ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+
+  // On-demand resized raster preview (?preview=1&w=...&q=...) using existing signed asset auth & file revision.
+  const fallbackImageRef: { bytes: Uint8Array | null } = { bytes: null };
+  if (
+    asset.imagePreview &&
+    !asset.download &&
+    !hasRangeRequest &&
+    !isAudioOrVideo &&
+    (contentTypeLower === "image/png" || contentTypeLower === "image/jpeg")
+  ) {
+    const statInfo = mediaInfo ?? (yield* getPathBigIntStat());
+    const rev = statInfo ? mediaFileRevision(statInfo) : null;
+    const sizeInfo = statInfo ? Number(statInfo.size) : 0;
+    if (rev !== null && Number.isSafeInteger(sizeInfo) && sizeInfo > 0) {
+      const cacheKey = `${asset.path}:${rev}`;
+      const preview = yield* Effect.promise(() =>
+        getOrCreateImagePreview({
+          cacheKey,
+          mimeType: contentTypeLower,
+          sourceSize: sizeInfo,
+          request: asset.imagePreview!,
+          onSourceRead: (bytes) => {
+            fallbackImageRef.bytes = bytes;
+          },
+          readSource: async () => {
+            if (mediaFile) {
+              return readBoundedMediaFile(mediaFile, 32 * 1024 * 1024);
+            }
+            const handle = await openReadOnlyPreviewHandle(asset.path);
+            try {
+              const st = await handle.stat({ bigint: true });
+              if (!st.isFile()) return null;
+              return await readBoundedMediaFile({ handle, info: st }, 32 * 1024 * 1024);
+            } finally {
+              await handle.close();
+            }
+          },
+        }),
+      );
+      if (preview !== null) {
+        const digest = yield* Digest.Digest;
+        const etagSeed = `${rev}:w=${asset.imagePreview.maxWidth}:q=${asset.imagePreview.quality}:${preview.bytes.byteLength}`;
+        const etagHash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(etagSeed));
+        const etag = `W/"imgp-${etagHash.slice(0, 24)}"`;
+        const previewHeaders: Record<string, string> = {
+          ...headers,
+          "Content-Type": preview.mimeType,
+          ETag: etag,
+          "X-T3-Image-Preview": "1",
+          "X-T3-Image-Width": String(preview.originalWidth),
+          "X-T3-Image-Height": String(preview.originalHeight),
+          Vary: "Accept-Encoding",
+        };
+        if (matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, etag)) {
+          return HttpServerResponse.empty({ status: 304, headers: previewHeaders });
+        }
+        return bytesOrHeadResponse(preview.bytes, previewHeaders, method);
+      }
+    }
+  }
+
+  // On-demand single-page PDF preview (?pdf-page=N&preview-only=1) for fast mobile first-page render.
+  if (
+    asset.pdfPagePreview &&
+    !asset.download &&
+    !hasRangeRequest &&
+    !isAudioOrVideo &&
+    contentTypeLower === "application/pdf"
+  ) {
+    const statInfo = mediaInfo ?? (yield* getPathBigIntStat());
+    const rev = statInfo ? mediaFileRevision(statInfo) : null;
+    const sizeInfo = statInfo ? Number(statInfo.size) : 0;
+    if (rev !== null && Number.isSafeInteger(sizeInfo) && sizeInfo > 0) {
+      const outcome = yield* Effect.promise(() =>
+        getOrCreatePdfPagePreview({
+          cacheKey: `${asset.path}:${rev}`,
+          page: asset.pdfPagePreview!.page,
+          sourceSize: sizeInfo,
+          withSource: async (fn) => {
+            if (mediaFile) {
+              return fn(pdfByteSourceFromHandle(mediaFile.handle, sizeInfo));
+            }
+            const handle = await openReadOnlyPreviewHandle(asset.path);
+            try {
+              const st = await handle.stat({ bigint: true });
+              if (!st.isFile())
+                return { kind: "unavailable" as const } as Awaited<ReturnType<typeof fn>>;
+              return await fn(pdfByteSourceFromHandle(handle, Number(st.size)));
+            } finally {
+              await handle.close();
+            }
+          },
+        }),
+      );
+      if (outcome.kind === "page") {
+        const digest = yield* Digest.Digest;
+        const etagSeed = `${rev}:pdfp=${outcome.page}:${outcome.bytes.byteLength}`;
+        const etagHash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(etagSeed));
+        const etag = `W/"pdfp-${etagHash.slice(0, 24)}"`;
+        const previewHeaders: Record<string, string> = {
+          ...headers,
+          "Content-Type": "application/pdf",
+          ETag: etag,
+          "X-T3-Pdf-Preview": "page",
+          "X-T3-Pdf-Page": String(outcome.page),
+          "X-T3-Pdf-Page-Count": String(outcome.pageCount),
+          Vary: "Accept-Encoding",
+        };
+        if (matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, etag)) {
+          return HttpServerResponse.empty({ status: 304, headers: previewHeaders });
+        }
+        return bytesOrHeadResponse(outcome.bytes, previewHeaders, method);
+      }
+      if (outcome.kind === "full") {
+        headers["X-T3-Pdf-Preview"] = "full";
+        if (outcome.pageCount !== undefined) {
+          headers["X-T3-Pdf-Page-Count"] = String(outcome.pageCount);
+        }
+      } else if (asset.pdfPagePreview.previewOnly) {
+        return HttpServerResponse.empty({
+          status: 204,
+          headers: {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-T3-Pdf-Preview": "unavailable",
+          },
+        });
+      } else {
+        headers["X-T3-Pdf-Preview"] = "fallback";
+      }
+    }
+  }
   if (
     isFilePreview &&
     !isFilePreviewHtml &&
@@ -380,14 +554,17 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       );
     }
   }
-  let fileInfo: FileSystem.File.Info | undefined;
+  let fileSize: bigint | undefined = mediaInfo?.size ?? cachedPathStat?.size;
   if (!isMedia && !isFilePreview) {
-    if (mediaInfo) {
-      headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
-      headers.ETag = weakFileEtag(mediaInfo.size, mediaInfo.mtimeMs);
+    const statInfo = mediaInfo ?? (cachedPathStat !== undefined ? cachedPathStat : undefined);
+    if (statInfo) {
+      fileSize = statInfo.size;
+      headers["Last-Modified"] = statInfo.mtime.toUTCString();
+      headers.ETag = weakFileEtag(statInfo.size, statInfo.mtimeMs);
     } else {
       const fs = yield* FileSystem.FileSystem;
-      fileInfo = yield* fs.stat(asset.path);
+      const fileInfo = yield* fs.stat(asset.path);
+      fileSize = fileInfo.size;
       const modifiedAt = Option.getOrUndefined(fileInfo.mtime);
       if (modifiedAt !== undefined) {
         headers["Last-Modified"] = modifiedAt.toUTCString();
@@ -410,12 +587,13 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     // If-Range requires a matching validator. A full response is safe when we cannot validate it.
     if (method === "GET" && rangeHeader && ifRangeHeader === undefined) {
       const fs = yield* FileSystem.FileSystem;
-      const info = mediaInfo ?? fileInfo ?? (yield* fs.stat(asset.path));
-      const range = assetByteRange(rangeHeader, info.size);
+      const resolvedSize = fileSize ?? (yield* fs.stat(asset.path)).size;
+      fileSize = resolvedSize;
+      const range = assetByteRange(rangeHeader, resolvedSize);
       if (range?._tag === "Unsatisfiable") {
         return HttpServerResponse.empty({
           status: 416,
-          headers: { ...headers, "Content-Range": `bytes */${info.size}` },
+          headers: { ...headers, "Content-Range": `bytes */${resolvedSize}` },
         });
       }
       if (range?._tag === "Range") {
@@ -432,6 +610,33 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (method === "HEAD" || size === 0n) {
       return HttpServerResponse.stream(Stream.empty, { status, headers });
     }
+    // Native players and pdf.js probe small ranges (64-256 KiB for moov/xref/pages). Skip stream setup for a single read.
+    if (status === 206 && size <= 262144n && Number.isSafeInteger(Number(offset + size))) {
+      const bytes = yield* Effect.promise(() =>
+        readMediaBytes(mediaFile, Number(offset), Number(size)).catch(() => null),
+      );
+      if (bytes && bytes.length === Number(size)) {
+        return HttpServerResponse.uint8Array(bytes, { status, headers });
+      }
+    }
+    if (
+      !isAudioOrVideo &&
+      status === 200 &&
+      size <= BigInt(DIRECT_ASSET_READ_MAX_BYTES) &&
+      Number.isSafeInteger(Number(size))
+    ) {
+      const numericSize = Number(size);
+      const cachedFallback = fallbackImageRef.bytes;
+      if (cachedFallback !== null && cachedFallback.byteLength === numericSize) {
+        return HttpServerResponse.uint8Array(cachedFallback, { status, headers });
+      }
+      const bytes = yield* Effect.promise(() =>
+        readMediaBytes(mediaFile, 0, numericSize).catch(() => null),
+      );
+      if (bytes && bytes.length === numericSize) {
+        return HttpServerResponse.uint8Array(bytes, { status, headers });
+      }
+    }
     const body = streamMediaFile(mediaFile, offset, size);
     if (!body) {
       return HttpServerResponse.text("File is too large to preview.", { status: 413 });
@@ -440,6 +645,70 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       status,
       headers,
     });
+  }
+  // Small audio/video attachment probes (64-256 KiB moov/metadata) avoid stream setup overhead too.
+  if (
+    isAudioOrVideo &&
+    status === 206 &&
+    bytesToRead !== undefined &&
+    bytesToRead <= 262144n &&
+    Number.isSafeInteger(Number(offset + bytesToRead))
+  ) {
+    const size = Number(bytesToRead);
+    const bytes = yield* Effect.promise(() =>
+      readPreviewRange(asset.path, Number(offset), size).catch(() => null),
+    );
+    if (bytes?.length === size) return HttpServerResponse.uint8Array(bytes, { status, headers });
+  }
+  // Small PDF range chunks (e.g. pdf.js 64 KiB ranges) avoid stream setup overhead with a direct read.
+  if (
+    status === 206 &&
+    bytesToRead !== undefined &&
+    bytesToRead <= 262144n &&
+    Number.isSafeInteger(Number(offset + bytesToRead)) &&
+    contentTypeLower === "application/pdf"
+  ) {
+    const size = Number(bytesToRead);
+    const bytes = yield* Effect.promise(() =>
+      readPreviewRange(asset.path, Number(offset), size).catch(() => null),
+    );
+    if (bytes?.length === size) return HttpServerResponse.uint8Array(bytes, { status, headers });
+  }
+  // Local text previews request a bounded prefix to avoid the compression middleware.
+  if (
+    status === 206 &&
+    offset === 0n &&
+    bytesToRead !== undefined &&
+    bytesToRead <= BigInt(FILE_TEXT_PREVIEW_MAX_BYTES + 1) &&
+    contentTypeLower.startsWith("text/")
+  ) {
+    const size = Number(bytesToRead);
+    const bytes = yield* Effect.promise(() =>
+      readPreviewPrefix(asset.path, size).catch(() => null),
+    );
+    if (bytes?.length === size) return HttpServerResponse.uint8Array(bytes, { status, headers });
+  }
+  // Bounded non-range file/image GETs reuse preview fallback bytes or complete in a single read
+  // instead of streaming 64 KiB chunks through Effect Stream + libuv.
+  if (
+    method === "GET" &&
+    status === 200 &&
+    !isAudioOrVideo &&
+    fileSize !== undefined &&
+    fileSize > 0n &&
+    fileSize <= BigInt(DIRECT_ASSET_READ_MAX_BYTES)
+  ) {
+    const numericSize = Number(fileSize);
+    const cachedFallback = fallbackImageRef.bytes;
+    if (cachedFallback !== null && cachedFallback.byteLength === numericSize) {
+      return HttpServerResponse.uint8Array(cachedFallback, { status, headers });
+    }
+    const bytes = yield* Effect.promise(() =>
+      readPreviewRange(asset.path, 0, numericSize).catch(() => null),
+    );
+    if (bytes?.length === numericSize) {
+      return HttpServerResponse.uint8Array(bytes, { status, headers });
+    }
   }
   const response = yield* HttpServerResponse.file(asset.path, {
     status,
@@ -723,14 +992,34 @@ export const layerAssetRoute = HttpRouter.add(
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
+    const imagePreview = parseImagePreviewRequest(url.value.searchParams);
+    const pdfPagePreview = parsePdfPagePreviewRequest(url.value.searchParams);
     if (asset.kind === "bytes") {
       const digest = yield* Digest.Digest;
       const hash = yield* digest.digestHex(Digest.sha256, asset.bytes);
-      const etag = `W/"b-${hash.slice(0, 32)}"`;
+      const preview =
+        imagePreview && !request.headers.range
+          ? yield* Effect.promise(() =>
+              getOrCreateImagePreview({
+                cacheKey: `bytes:${hash}`,
+                mimeType: asset.mimeType,
+                sourceSize: asset.bytes.byteLength,
+                request: imagePreview,
+                readSource: async () => asset.bytes,
+              }),
+            )
+          : null;
+      const servedBytes = preview ? preview.bytes : asset.bytes;
+      const servedMime = preview ? preview.mimeType : asset.mimeType;
+      const etag = preview
+        ? `W/"bp-${hash.slice(0, 24)}-${imagePreview!.maxWidth}-${imagePreview!.quality}"`
+        : `W/"b-${hash.slice(0, 32)}"`;
       const headers = {
         "cache-control": "private, max-age=3600",
+        "timing-allow-origin": "*",
         "x-content-type-options": "nosniff",
         etag,
+        ...(preview ? { "x-t3-image-preview": "1" } : {}),
       };
       if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
         return HttpServerResponse.empty({
@@ -739,10 +1028,10 @@ export const layerAssetRoute = HttpRouter.add(
         });
       }
       return bytesOrHeadResponse(
-        asset.bytes,
+        servedBytes,
         headers,
         request.method === "HEAD" ? "HEAD" : "GET",
-        asset.mimeType,
+        servedMime,
       );
     }
     if (asset.kind === "source-control-media") {
@@ -764,7 +1053,12 @@ export const layerAssetRoute = HttpRouter.add(
       );
     }
     return yield* assetFileResponse(
-      { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
+      {
+        ...asset,
+        forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
+        ...(imagePreview ? { imagePreview } : {}),
+        ...(pdfPagePreview ? { pdfPagePreview } : {}),
+      },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",

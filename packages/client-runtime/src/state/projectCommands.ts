@@ -107,8 +107,8 @@ export function createProjectEnvironmentAtoms<R, E>(
   const readFile = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:projects:read-file",
     tag: WS_METHODS.projectsReadFile,
-    // A file can change outside this client, so reopening it reads it again. The idle TTL only
-    // keeps the last contents on screen while that read runs.
+    // A file can change outside this client, so reopening it revalidates. Conditional `ifRevision`
+    // avoids re-sending unchanged bytes, while the idle TTL keeps cached contents visible meanwhile.
     staleTimeMs: 0,
     idleTtlMs: FILE_CACHE_IDLE_TTL_MS,
     onAnswer: (target, _value, registry): Effect.Effect<void> =>
@@ -120,12 +120,32 @@ export function createProjectEnvironmentAtoms<R, E>(
         if (overlay?.saved && overlay.confirmingQuery === readFile(target))
           registry.set(atom, null);
       }),
-    execute: (input) =>
-      fileMetadata.seedAfterRead(request(WS_METHODS.projectsReadFile, input), (result, isCurrent) =>
-        result.exists === false
-          ? Effect.void
-          : fileMetadata.rememberFile(input.cwd, result, isCurrent),
-      ),
+    execute: (input, _emit, previous) => {
+      const prev = Option.getOrUndefined(previous);
+      const ifRevision =
+        prev !== undefined && prev.exists !== false && prev.partialHead !== true
+          ? prev.fileRevision
+          : undefined;
+      return fileMetadata.seedAfterRead(
+        Effect.gen(function* () {
+          if (ifRevision !== undefined) {
+            const checked = yield* request(WS_METHODS.projectsReadFile, {
+              ...input,
+              ifRevision,
+            });
+            if (checked.notModified === true && prev !== undefined) {
+              return prev;
+            }
+            return checked;
+          }
+          return yield* request(WS_METHODS.projectsReadFile, input);
+        }),
+        (result, isCurrent) =>
+          result.exists === false
+            ? Effect.void
+            : fileMetadata.rememberFile(input.cwd, result, isCurrent),
+      );
+    },
   });
   const projectConcurrency = {
     mode: "serial" as const,

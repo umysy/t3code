@@ -72,6 +72,7 @@ vi.mock("../features/read-aloud/playback", () => ({
     stop: vi.fn(),
   },
 }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
 vi.mock("expo-audio", () => ({
   AudioModule: { setAudioSessionOwner: audio.setSessionOwner },
   useAudioPlayer: () => audio.player,
@@ -157,15 +158,19 @@ vi.mock("./videoAudioSession", () => ({
   useMediaAudioSessionHold() {},
   useFullscreenVideoOpen: () => false,
 }));
-vi.mock("../state/assets", () => ({
-  useRefreshAssetUrl: () => audio.refresh,
-  useRefreshAssetUrlSuccess: () => async () => {
+vi.mock("../state/assets", () => {
+  const resolve = async () => {
     const url = await audio.refresh();
     return url === null ? null : { url };
-  },
-  useAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
-  assetEnvironment: {},
-}));
+  };
+  return {
+    useRefreshAssetUrl: () => audio.refresh,
+    useRefreshAssetUrlSuccess: () => resolve,
+    useResolveAssetUrlSuccess: () => resolve,
+    useAssetUrlState: () => ({ _tag: "Success", url: "https://example.com/clip.mp4" }),
+    assetEnvironment: {},
+  };
+});
 vi.mock("../features/threads/ThreadMarkdownVideo", async (importOriginal) => {
   const { createContext } = await import("react");
   const actual = await importOriginal<typeof import("../features/threads/ThreadMarkdownVideo")>();

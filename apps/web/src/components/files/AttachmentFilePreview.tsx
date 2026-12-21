@@ -4,7 +4,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
+import {
+  readFilePreviewResponse,
+  sharedFilePreviewTextCache,
+  shouldRequestTextPreviewRange,
+} from "@t3tools/client-runtime/file-preview";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -33,7 +37,8 @@ import { createPortal } from "react-dom";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 
-import { useAssetUrlRefresh } from "~/assets/assetUrls";
+import { peekReusableAssetUrl, useAssetUrlRefresh } from "~/assets/assetUrls";
+import { usePreparedConnection } from "~/state/session";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { Button } from "~/components/ui/button";
@@ -43,6 +48,7 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { cn } from "~/lib/utils";
+import { prepareVideoFirstFrame } from "~/lib/videoFirstFrame";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
@@ -151,6 +157,7 @@ export function AttachmentFilePreview(props: {
           : delimiter
             ? "table"
             : null;
+  const assetEnvironmentId = props.asset?.environmentId;
   const attachmentId =
     props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
   const gt = useGT();
@@ -202,6 +209,11 @@ export function AttachmentFilePreview(props: {
       ? resource
       : { ...resource, disposition: "attachment" as const }
     : null;
+  const preparedConnection = usePreparedConnection(
+    props.file ? null : (props.asset?.environmentId ?? null),
+  );
+  const httpBaseUrl =
+    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
   const refresh = useAssetUrlRefresh(
     props.file ? null : (props.asset?.environmentId ?? null),
     props.file ? null : resource,
@@ -214,7 +226,13 @@ export function AttachmentFilePreview(props: {
   const [renderedPreferred, setRendered] = useState(true);
   const rendered = renderedPreferred && props.sourceOnly !== true;
   const [revision, setRevision] = useState(0);
-  const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(null);
+  const textCacheKey =
+    !props.file && resource?._tag === "attachment" && props.asset
+      ? `${props.asset.environmentId}:attachment:${resource.attachmentId}`
+      : null;
+  const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(() =>
+    textCacheKey !== null ? (sharedFilePreviewTextCache.get(textCacheKey) ?? null) : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [contentError, setContentError] = useState<string | null>(null);
   const copyContents = useRef<(() => Promise<string>) | null>(null);
@@ -248,14 +266,21 @@ export function AttachmentFilePreview(props: {
   useEffect(() => {
     if (props.file) return;
     let cancelled = false;
-    // oxlint-disable-next-line react/set-state-in-effect -- A new preview request clears its previous URL and error.
-    setRemoteUrl(null);
-    setError(null);
-    void refresh()
+    const cachedUrl =
+      revision === 0
+        ? peekReusableAssetUrl(props.asset?.environmentId ?? null, resource, httpBaseUrl)
+        : null;
+    if (cachedUrl === null) {
+      // oxlint-disable-next-line react/set-state-in-effect -- A new preview request clears its previous URL and error.
+      setRemoteUrl(null);
+      setError(null);
+    }
+    void (cachedUrl !== null ? Promise.resolve(cachedUrl) : refresh())
       .then((url) => {
         if (cancelled) return;
         if (!url) throw new Error(m(msg("Reconnect to the environment and try again.")));
         authorizedAt.current = Date.now();
+        setError(null);
         setRemoteUrl(url);
       })
       .catch((cause: unknown) => {
@@ -265,8 +290,8 @@ export function AttachmentFilePreview(props: {
     return () => {
       cancelled = true;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reauthorize the remote file.
-  }, [props.file, refresh, revision]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reauthorize the remote file; resource fields stay stable across refresh identity.
+  }, [props.file, refresh, revision, httpBaseUrl]);
   const url = props.file ? (localUrl?.file === props.file ? localUrl.url : null) : remoteUrl;
   const streamsText =
     kind === "text" &&
@@ -277,6 +302,22 @@ export function AttachmentFilePreview(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the file's text from its URL or Blob stream and aborts the request on cleanup
   useEffect(() => {
     if (!needsText || streamsText || !url) return;
+    if (revision === 0 && textCacheKey !== null) {
+      const cached = sharedFilePreviewTextCache.get(textCacheKey);
+      if (cached !== undefined) {
+        let cancelled = false;
+        void Promise.resolve(cached).then((entry) => {
+          if (cancelled) return;
+          setContent(entry);
+          setContentError(null);
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
+    } else if (revision > 0 && textCacheKey !== null) {
+      sharedFilePreviewTextCache.delete(textCacheKey);
+    }
     const controller = new AbortController();
     // oxlint-disable-next-line react/set-state-in-effect -- A new external resource must clear the previous response before loading.
     setContent(null);
@@ -293,23 +334,49 @@ export function AttachmentFilePreview(props: {
           return;
         }
       }
+      const requestStartedAt = performance.now();
       const response = file
         ? { ok: true, body: file.stream() }
         : await fetch(url, {
             signal: controller.signal,
-            ...(props.sizeBytes > 0
+            ...(isClientHost || shouldRequestTextPreviewRange(props.sizeBytes, url)
               ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
               : {}),
             cache: revision === 0 ? "default" : "reload",
           });
-      const result = await readFilePreviewResponse(response, controller.signal);
-      if (!controller.signal.aborted) setContent(result);
+      const result = await readFilePreviewResponse(response, controller.signal, {
+        onPartial: (partial) => {
+          if (!controller.signal.aborted) setContent(partial);
+        },
+        ...(file
+          ? {}
+          : {
+              transferUrl: url,
+              environmentId: assetEnvironmentId,
+              requestStartedAt,
+            }),
+      });
+      if (!controller.signal.aborted) {
+        if (textCacheKey !== null) sharedFilePreviewTextCache.set(textCacheKey, result);
+        setContent(result);
+      }
     })().catch((cause: unknown) => {
       if (!controller.signal.aborted)
         setContentError(thrownErrorMessage(cause, m) ?? m(msg("Could not load this file.")));
     });
     return () => controller.abort();
-  }, [url, needsText, streamsText, revision, props.sizeBytes, props.file, refresh]);
+  }, [
+    url,
+    needsText,
+    streamsText,
+    revision,
+    props.sizeBytes,
+    props.file,
+    refresh,
+    textCacheKey,
+    isClientHost,
+    assetEnvironmentId,
+  ]);
   const failure = error ?? (needsText ? contentError : null);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
@@ -462,9 +529,11 @@ export function AttachmentFilePreview(props: {
       <video
         controls
         playsInline
+        preload="metadata"
         src={url}
         aria-label={props.name}
         className="max-h-full max-w-full"
+        onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
         onError={() => setError(gt`Unable to load video.`)}
       />
     </div>
@@ -474,6 +543,8 @@ export function AttachmentFilePreview(props: {
       src={url}
       name={props.name}
       mimeType={props.mimeType}
+      environmentId={props.asset?.environmentId}
+      sizeBytes={props.sizeBytes > 0 ? props.sizeBytes : undefined}
       isLocalFile={isLocalFile}
       onError={setError}
     />

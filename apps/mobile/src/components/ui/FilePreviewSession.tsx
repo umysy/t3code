@@ -16,7 +16,16 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { m } from "../../i18n/messages";
-import { refreshAssetUrl } from "../../state/assets";
+import {
+  isMutableAssetResource,
+  refreshAssetUrl,
+  resolveAssetUrl,
+  resolveAssetUrlSuccess,
+} from "../../state/assets";
+import {
+  pdfPreviewCacheIdentityForResource,
+  type PdfPreviewCacheIdentity,
+} from "../../lib/pdfPreview";
 import {
   filePreviewGallery,
   filePreviewKey,
@@ -63,6 +72,7 @@ function remotePreviewFailureMessage(error: unknown): string {
 
 interface ResolvedPreviewUri {
   readonly uri: string;
+  readonly cacheIdentity?: PdfPreviewCacheIdentity | null;
   readonly dispose?: () => void;
 }
 
@@ -79,24 +89,52 @@ async function resolvePreviewUri(
       });
     });
   }
-  // Refresh expired URLs before handing them to Quick Look or ACTION_VIEW, which retain them.
-  const url = await refreshAssetUrl(item.environmentId, item.resource, signal)
-    .then((value) => {
+  // Mutable host PDFs/documents must re-sign on every new open so same-path disk replacements
+  // mint a fresh signature and fileRevision instead of serving stale cached bytes.
+  // Immutable attachments and gallery images continue to reuse session-current URLs.
+  const forceRefresh = item.kind !== "image" && isMutableAssetResource(item.resource);
+  const resolveResult = async (): Promise<{
+    readonly url: string;
+    readonly fileRevision?: string;
+  }> => {
+    if (typeof resolveAssetUrlSuccess === "function") {
+      const value = await resolveAssetUrlSuccess(
+        item.environmentId,
+        item.resource,
+        signal,
+        forceRefresh ? { forceRefresh: true } : undefined,
+      );
       if (!value) throw new Error(m(msg("Reconnect to this environment and try again.")));
       return value;
-    })
-    .catch((error: unknown) => {
+    }
+    const resolveUrl = forceRefresh ? refreshAssetUrl : (resolveAssetUrl ?? refreshAssetUrl);
+    const value = await resolveUrl(item.environmentId, item.resource, signal);
+    if (!value) throw new Error(m(msg("Reconnect to this environment and try again.")));
+    return { url: value };
+  };
+  const resolved: { readonly url: string; readonly fileRevision?: string } =
+    await resolveResult().catch((error: unknown) => {
       // The server cannot fetch this host (an older release, or the host turned off), so the
       // inline image loaded it directly; the preview does the same.
       if (item.resource._tag === SOURCE_CONTROL_MEDIA_ASSET && isUnproxiedMediaError(error)) {
-        return item.resource.url;
+        return { url: item.resource.url };
       }
       throw new PreviewResolutionError({
         cause: error,
         fallbackMessage: remotePreviewFailureMessage(error),
       });
     });
-  return { uri: url + (item.srcFragment ?? "") };
+  return {
+    uri: resolved.url + (item.srcFragment ?? ""),
+    cacheIdentity:
+      item.kind === "pdf"
+        ? pdfPreviewCacheIdentityForResource(
+            item.environmentId,
+            item.resource,
+            resolved.fileRevision,
+          )
+        : null,
+  };
 }
 
 // Shares from the unresolved item so remote URLs refresh and draft files take their own lease.
@@ -130,6 +168,9 @@ function ResolvedFilePreview(
   const [uris, setUris] = useState<readonly (string | null | undefined)[]>(() =>
     items.map((item) => ("uri" in item ? item.uri : undefined)),
   );
+  const [cacheIdentities, setCacheIdentities] = useState<
+    readonly (PdfPreviewCacheIdentity | null | undefined)[]
+  >(() => items.map(() => undefined));
   const onResolutionError = useEffectEvent((error: PreviewResolutionError) => {
     if (props.onOpenError) props.onOpenError(error.cause);
     else Dialog.alert(gt`Could not open preview`, error.fallbackMessage);
@@ -140,15 +181,25 @@ function ResolvedFilePreview(
   useEffect(() => {
     const controller = new AbortController();
     const leases: (() => void)[] = [];
-    const settle = (index: number, uri: string | null) =>
+    const settle = (
+      index: number,
+      uri: string | null,
+      cacheIdentity?: PdfPreviewCacheIdentity | null,
+    ) => {
       setUris((current) => current.map((value, at) => (at === index ? uri : value)));
+      if (cacheIdentity !== undefined) {
+        setCacheIdentities((current) =>
+          current.map((value, at) => (at === index ? cacheIdentity : value)),
+        );
+      }
+    };
     items.forEach((item, index) => {
       if ("uri" in item) return;
       void resolvePreviewUri(item, controller.signal).then(
         (resolved) => {
           if (controller.signal.aborted) return resolved?.dispose?.();
           if (resolved?.dispose) leases.push(resolved.dispose);
-          settle(index, resolved?.uri ?? null);
+          settle(index, resolved?.uri ?? null, resolved?.cacheIdentity ?? null);
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
@@ -191,6 +242,7 @@ function ResolvedFilePreview(
     );
   }
   const uri = uris[selectedIndex];
+  const cacheIdentity = cacheIdentities[selectedIndex] ?? null;
   if (!uri) return null;
   const onOpenError = (error: unknown) => {
     if (props.onOpenError) return props.onOpenError(error);
@@ -224,12 +276,21 @@ function ResolvedFilePreview(
     selected.kind === "pdf" ? (selected.actionsSource ?? pdfActionsSource(selected)) : undefined;
   return (
     <Viewer
-      source={{
-        ...selected,
-        kind: selected.kind,
-        uri,
-        ...(actionsSource ? { actionsSource } : {}),
-      }}
+      source={
+        selected.kind === "pdf"
+          ? {
+              ...selected,
+              kind: "pdf",
+              uri,
+              ...(actionsSource ? { actionsSource } : {}),
+              ...(cacheIdentity ? { cacheIdentity } : {}),
+            }
+          : {
+              ...selected,
+              kind: "document",
+              uri,
+            }
+      }
       onRequestClose={props.onRequestClose}
       onOpenError={onOpenError}
       onAttachFile={props.onAttachFile}

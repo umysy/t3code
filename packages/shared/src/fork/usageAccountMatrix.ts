@@ -12,6 +12,7 @@ import {
   mergeLimitAccountOrigins,
   redactUsageEmails,
   remainingPercent,
+  usageWindowMatchesModel,
   type LimitAccount,
   type LimitAccountPoolTarget,
 } from "../usageLimits.ts";
@@ -142,6 +143,7 @@ export interface ComposerFiveHourQuota {
   readonly windowKind: ServerProviderUsageWindow["kind"];
   readonly windowLabel: string;
   readonly remainingPercent: number;
+  readonly weeklyRemainingPercent?: number;
   readonly resetsAt: string | undefined;
   readonly severity: QuotaSeverity;
   readonly idlestAccount:
@@ -224,34 +226,32 @@ function antigravityWindowPool(window: ServerProviderUsageWindow): {
   return { id: window.id, label: window.label };
 }
 
-function selectFiveHourWindow(
-  windows: readonly ServerProviderUsageWindow[],
-): ServerProviderUsageWindow | null {
-  return (
-    windows.find((w) => w.kind === "session") ??
-    windows.find(
-      (w) => w.kind !== "weekly" && w.kind !== "monthly" && w.windowDurationMins === 300,
-    ) ??
-    null
-  );
+function quotaPeriod(window: ServerProviderUsageWindow) {
+  const minutes = window.windowDurationMins;
+  if (minutes === undefined) {
+    if (window.kind !== "session") return window.kind;
+    return window.id === "five_hour" || /\b5[- ]?h(?:our)?s?\b/i.test(window.label)
+      ? "session"
+      : "other";
+  }
+  if (minutes === 300) return "session";
+  if (minutes === 10_080) return "weekly";
+  return window.kind === "monthly" ? "monthly" : "other";
 }
 
-function selectSevenDayWindow(
-  windows: readonly ServerProviderUsageWindow[],
-  fiveHour: ServerProviderUsageWindow | null,
-): ServerProviderUsageWindow | null {
-  return (
-    windows.find((w) => w.kind === "weekly" && !w.modelIds?.length && w.id !== fiveHour?.id) ??
-    windows.find((w) => w.kind === "weekly" && w.id !== fiveHour?.id) ??
-    windows.find(
-      (w) =>
-        w.kind !== "session" &&
-        w.kind !== "monthly" &&
-        w.id !== fiveHour?.id &&
-        w.windowDurationMins === 10_080,
-    ) ??
-    null
-  );
+function selectQuotaPeriods(windows: readonly ServerProviderUsageWindow[]) {
+  const fiveHour = windows.find((w) => quotaPeriod(w) === "session") ?? null;
+  const sevenDay =
+    windows.find((w) => quotaPeriod(w) === "weekly" && !w.modelIds?.length) ??
+    windows.find((w) => quotaPeriod(w) === "weekly") ??
+    null;
+  // Full buckets can be rolling refresh placeholders. Keep the original readings in details.
+  const untouched =
+    fiveHour?.usedPercent === 0 &&
+    sevenDay?.usedPercent === 0 &&
+    !!fiveHour.resetsAt &&
+    !!sevenDay.resetsAt;
+  return { fiveHour: untouched ? null : fiveHour, sevenDay };
 }
 
 function selectNextReset(
@@ -259,8 +259,13 @@ function selectNextReset(
   nowMs: number,
 ): MatrixQuotaPool["nextReset"] {
   let soonest: MatrixQuotaPool["nextReset"] = null;
+  const { fiveHour, sevenDay } = selectQuotaPeriods(windows);
   for (const w of windows) {
-    if (!w.resetsAt) continue;
+    if (
+      !w.resetsAt ||
+      (!fiveHour && sevenDay && quotaPeriod(w) === "session" && w.usedPercent === 0)
+    )
+      continue;
     const atMs = Date.parse(w.resetsAt);
     if (!Number.isFinite(atMs) || atMs <= nowMs) continue;
     if (soonest === null || atMs < soonest.atMs) {
@@ -271,7 +276,17 @@ function selectNextReset(
 }
 
 export function measuredWindows(account: LimitAccount, nowMs: number) {
-  return account.limits.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > nowMs);
+  return account.limits.windows.filter(
+    (w) =>
+      (w.windowDurationMins === undefined || w.windowDurationMins > 0) &&
+      !(
+        account.driver === "antigravity" &&
+        quotaPeriod(w) === "session" &&
+        w.usedPercent === 0 &&
+        !w.resetsAt
+      ) &&
+      (!w.resetsAt || Date.parse(w.resetsAt) > nowMs),
+  );
 }
 
 export function summarizeAccountQuota(account: LimitAccount, nowMs: number): AccountQuotaSummary {
@@ -305,8 +320,7 @@ export function summarizeAccountQuota(account: LimitAccount, nowMs: number): Acc
     return {
       pools: orderedIds.map((id) => {
         const entry = grouped.get(id)!;
-        const fiveHour = selectFiveHourWindow(entry.windows);
-        const sevenDay = selectSevenDayWindow(entry.windows, fiveHour);
+        const { fiveHour, sevenDay } = selectQuotaPeriods(entry.windows);
         const fallbackWindow =
           fiveHour === null && sevenDay === null ? (entry.windows[0] ?? null) : null;
         return {
@@ -320,8 +334,7 @@ export function summarizeAccountQuota(account: LimitAccount, nowMs: number): Acc
       }),
     };
   }
-  const fiveHour = selectFiveHourWindow(windows);
-  const sevenDay = selectSevenDayWindow(windows, fiveHour);
+  const { fiveHour, sevenDay } = selectQuotaPeriods(windows);
   const fallbackWindow = fiveHour === null && sevenDay === null ? (windows[0] ?? null) : null;
   return {
     pools: [
@@ -859,36 +872,40 @@ export function antigravityModelBucketMatches(windowId: string, model: string): 
   );
 }
 
-function selectComposerWindow(
+function selectComposerWindows(
   account: LimitAccount,
   activeModel: string | undefined,
-): ServerProviderUsageWindow | undefined {
-  const all = account.limits.windows;
-  if (all.length === 0) return undefined;
-
-  let scoped: readonly ServerProviderUsageWindow[] = all;
-  if (activeModel) {
-    const byModelId = all.filter((window) => window.modelIds?.includes(activeModel));
-    if (byModelId.length > 0) {
-      scoped = byModelId;
-    } else if (account.driver === "antigravity") {
-      // Another bucket's quota says nothing about this model, so show none rather than borrow it.
-      scoped = all.filter((window) => antigravityModelBucketMatches(window.id, activeModel));
-    }
-  }
-
-  return (
-    scoped.find((window) => window.kind === "session") ??
-    scoped.find((window) => window.windowDurationMins === 300) ??
-    scoped.find((window) => window.kind === "other") ??
-    scoped.find((window) => window.kind === "weekly") ??
-    scoped[0]
+  nowMs: number,
+) {
+  const scoped = measuredWindows(account, nowMs).filter(
+    (window) =>
+      !activeModel ||
+      (usageWindowMatchesModel(window, account.driver, activeModel) &&
+        (account.driver !== "antigravity" ||
+          antigravityModelBucketMatches(window.id, activeModel))),
   );
+  const { fiveHour, sevenDay } = selectQuotaPeriods(scoped);
+  const window = fiveHour ?? sevenDay ?? scoped[0];
+  if (!window) return [];
+  const weekly =
+    fiveHour &&
+    sevenDay &&
+    (account.driver !== "antigravity" ||
+      antigravityWindowPool(fiveHour).id === antigravityWindowPool(sevenDay).id)
+      ? sevenDay
+      : undefined;
+  return [{ account, window, weekly }];
 }
 
 function composerWindowShortLabel(window: ServerProviderUsageWindow): string {
-  if (window.kind === "session" || window.windowDurationMins === 300) return "5h";
-  if (window.kind === "weekly" || window.windowDurationMins === 10_080) return "7d";
+  if (quotaPeriod(window) === "session") return "5h";
+  if (quotaPeriod(window) === "weekly") return "7d";
+  const mins = window.windowDurationMins;
+  if (mins) {
+    if (mins % 1440 === 0) return `${mins / 1440}d`;
+    if (mins % 60 === 0) return `${mins / 60}h`;
+    return `${mins}m`;
+  }
   if (window.kind === "monthly") return "30d";
   return "Quota";
 }
@@ -932,16 +949,9 @@ export function selectComposerFiveHourQuota(
     : matchingDriver;
   const candidates = deduplicateUsageAccounts(envScoped);
 
-  const withWindow = candidates
-    .map((account) => ({ account, window: selectComposerWindow(account, options?.model) }))
-    .filter(
-      (
-        entry,
-      ): entry is {
-        readonly account: LimitAccount;
-        readonly window: ServerProviderUsageWindow;
-      } => entry.window !== undefined,
-    );
+  const withWindow = candidates.flatMap((account) =>
+    selectComposerWindows(account, options?.model, nowMs),
+  );
   if (withWindow.length === 0) return null;
 
   const instanceId = options?.instanceId;
@@ -952,13 +962,16 @@ export function selectComposerFiveHourQuota(
   const activeEntry =
     selected ?? withWindow.find((entry) => entry.account.current === true) ?? withWindow[0]!;
   const activeRemaining = remainingPercent(activeEntry.window);
+  const weeklyRemainingPercent = activeEntry.weekly
+    ? remainingPercent(activeEntry.weekly)
+    : undefined;
 
   let idlestSummary: ComposerFiveHourQuota["idlestAccount"];
   const comparable = withWindow.filter(
     ({ window }) =>
-      window.kind === activeEntry.window.kind &&
+      quotaPeriod(window) === quotaPeriod(activeEntry.window) &&
       window.windowDurationMins === activeEntry.window.windowDurationMins &&
-      (window.kind !== "other" || window.id === activeEntry.window.id),
+      (quotaPeriod(window) !== "other" || window.id === activeEntry.window.id),
   );
   if (comparable.length > 1) {
     const idlestEntry = comparable.sort(
@@ -977,11 +990,12 @@ export function selectComposerFiveHourQuota(
     driver: activeDriver,
     accountKey: activeEntry.account.key,
     accountLabel: accountDisplayLabel(activeEntry.account),
-    windowKind: activeEntry.window.kind,
+    windowKind: quotaPeriod(activeEntry.window),
     windowLabel: composerWindowShortLabel(activeEntry.window),
     remainingPercent: activeRemaining,
+    ...(weeklyRemainingPercent === undefined ? {} : { weeklyRemainingPercent }),
     resetsAt: activeEntry.window.resetsAt,
-    severity: getComposerQuotaSeverity(activeRemaining),
+    severity: getComposerQuotaSeverity(Math.min(activeRemaining, weeklyRemainingPercent ?? 100)),
     idlestAccount: idlestSummary,
   };
 }

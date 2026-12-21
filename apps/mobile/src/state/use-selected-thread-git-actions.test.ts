@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   results: [] as { type: string; description?: string }[],
   afterGitAction: undefined as (() => void) | undefined,
   statusRefreshes: 0,
+  useBranchesCalls: 0,
   readRefs: vi.fn(),
   cachedRefs: [] as VcsListRefsResult["refs"],
 }));
@@ -52,10 +53,13 @@ vi.mock("./use-selected-thread-worktree", () => ({
   }),
 }));
 vi.mock("./queries", () => ({
-  useBranches: () => ({ data: { refs: state.cachedRefs }, refresh: () => {} }),
+  useBranches: () => {
+    state.useBranchesCalls += 1;
+    return { data: { refs: state.cachedRefs }, refresh: () => {} };
+  },
 }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: (command: unknown) => command }));
-vi.mock("./atom-registry", () => ({ appAtomRegistry: {} }));
+vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
 vi.mock("./use-remote-environment-registry", () => ({
   environmentConnectedAtom: () => null,
   setPendingConnectionError: () => {},
@@ -148,6 +152,12 @@ describe("thread Git mutation permissions", () => {
     state.results = [];
     state.afterGitAction = undefined;
     state.statusRefreshes = 0;
+    state.useBranchesCalls = 0;
+  });
+
+  it("does not eagerly subscribe to branch listings when mounted on thread open", () => {
+    useSelectedThreadGitActions();
+    expect(state.useBranchesCalls).toBe(0);
   });
 
   it.each([false, true])(

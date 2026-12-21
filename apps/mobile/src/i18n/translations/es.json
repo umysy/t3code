@@ -14174,7 +14174,6 @@
   "e0ba31a8b02bd1a8": "Activar",
   "3f540ba4dcf8ee6f": "No se pudo cargar la configuración de rotación de cuentas.",
   "2dccc81f27883cf1": "No se pudo actualizar la configuración de rotación de cuentas.",
-  "70b6a318cf36c417": ["Cuota de 5 horas: ", ["remaining"], "% restante. Abrir límites de uso"],
   "a98bcc99ff195b8b": ["5h ", ["remaining"], "% · reinicia ", ["duration"]],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "d3d24642b6a01962": ["Mejor ", ["remaining"], "%"],
@@ -14228,5 +14227,14 @@
   "b801a211784b5ec2": "Primer mensaje visible",
   "3bcde1a965e2abdb": "Conversación sincronizada",
   "6497e74d636bbfa6": "CMA puede leer los datos de la cuenta como máximo una vez por minuto",
-  "f7b1f0b5dd969469": "OpenAI está al máximo de capacidad para este modelo en este momento. Vuelve a intentarlo en breve o elige otro modelo."
+  "f7b1f0b5dd969469": "OpenAI está al máximo de capacidad para este modelo en este momento. Vuelve a intentarlo en breve o elige otro modelo.",
+  "396e9bd8ee4eefd7": "Inicia sesión en Codex y verifica la cuenta seleccionada.",
+  "ac0720d1218674f6": "Comprueba el ejecutable, el directorio de inicio y el proxy de Codex.",
+  "2c6c223b89561090": "Las cuentas o la rotación no coinciden. Revísalas antes de cambiar.",
+  "03f9c86ba176f6c3": "Comprueba la instalación y los permisos de Codex y CMA.",
+  "905369387d37071d": "Error al cambiar. Comprueba el modo actual e inténtalo de nuevo.",
+  "292fd068cf521691": "Esperando a que finalicen las tareas activas de Codex.",
+  "78fbef1292d8b1aa": "Interrumpir tareas y cambiar ahora",
+  "deac3ea8d60804a3": "Desactivar",
+  "4a28b56ab348075e": "Activar"
 }

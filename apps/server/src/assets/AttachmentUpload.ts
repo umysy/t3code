@@ -32,6 +32,7 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as ServerConfig from "../config.ts";
 import { inferImageExtension } from "../imageMime.ts";
+import { scheduleImagePreviewPrewarm } from "./imagePreview.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
 export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
@@ -302,6 +303,9 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     }
     const documents = yield* DocumentText.DocumentText;
     yield* documents.ensure(finalPath);
+    if (claims.type === "image") {
+      scheduleImagePreviewPrewarm({ filePath: finalPath, mimeType: claims.mimeType });
+    }
     return { ok: true } satisfies StoreAttachmentUploadResult;
   }).pipe(
     Effect.scoped,

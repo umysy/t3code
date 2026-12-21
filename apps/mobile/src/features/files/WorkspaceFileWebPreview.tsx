@@ -12,7 +12,7 @@ import { PdfPreview } from "../../components/PdfPreview";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { useHardwareBack } from "../../lib/backHandler";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
-import { isPdfPreviewUri } from "../../lib/pdfPreview";
+import { isPdfPreviewUri } from "../../lib/pdfPreviewUrl";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 

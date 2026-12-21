@@ -15263,7 +15263,6 @@
   "e0ba31a8b02bd1a8": "Włącz",
   "3f540ba4dcf8ee6f": "Nie udało się wczytać ustawień rotacji kont.",
   "2dccc81f27883cf1": "Nie udało się zaktualizować ustawień rotacji kont.",
-  "70b6a318cf36c417": ["Limit 5-godzinny: pozostało ", ["remaining"], "%. Otwórz limity użycia"],
   "a98bcc99ff195b8b": ["5h ", ["remaining"], "% · reset ", ["duration"]],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "d3d24642b6a01962": ["Najlepsze ", ["remaining"], "%"],
@@ -15321,5 +15320,14 @@
   "b801a211784b5ec2": "Wyświetlenie pierwszej wiadomości",
   "3bcde1a965e2abdb": "Zsynchronizowano wątek",
   "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę",
-  "f7b1f0b5dd969469": "OpenAI osiągnęło obecnie limit obciążenia dla tego modelu. Spróbuj ponownie za chwilę lub wybierz inny model."
+  "f7b1f0b5dd969469": "OpenAI osiągnęło obecnie limit obciążenia dla tego modelu. Spróbuj ponownie za chwilę lub wybierz inny model.",
+  "396e9bd8ee4eefd7": "Zaloguj się do Codex i sprawdź wybrane konto.",
+  "ac0720d1218674f6": "Sprawdź plik wykonywalny, katalog domowy i ustawienia proxy Codex.",
+  "2c6c223b89561090": "Konta lub ustawienia rotacji różnią się. Sprawdź je przed zmianą.",
+  "03f9c86ba176f6c3": "Sprawdź instalację i uprawnienia Codex oraz CMA.",
+  "905369387d37071d": "Zmiana nie powiodła się. Sprawdź bieżący tryb i spróbuj ponownie.",
+  "292fd068cf521691": "Oczekiwanie na zakończenie aktywnych zadań Codex.",
+  "78fbef1292d8b1aa": "Przerwij zadania i przełącz teraz",
+  "deac3ea8d60804a3": "Wyłącz",
+  "4a28b56ab348075e": "Włącz"
 }

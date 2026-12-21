@@ -80,13 +80,10 @@ export const antigravityCredentialFingerprint = Effect.fn(
   return bytes ? Hex.encode(new Uint8Array(bytes)) : undefined;
 });
 
-const WINDOWS: Record<
-  string,
-  { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
-> = {
+const WINDOWS = {
   "5h": { kind: "session", label: "5-hour", mins: 5 * 60 },
   weekly: { kind: "weekly", label: "Weekly", mins: 7 * 24 * 60 },
-};
+} as const;
 
 /** Maps `agy usage --json` output; groups such as Gemini and Claude/GPT are metered apart. */
 function antigravityUsageOutputToLimits(
@@ -107,7 +104,14 @@ function antigravityUsageOutputToLimits(
     for (const bucket of group.buckets ?? []) {
       const fraction = bucket.remaining_fraction;
       if (fraction === undefined || !Number.isFinite(fraction)) continue;
-      const window = WINDOWS[bucket.window ?? ""];
+      const period =
+        bucket.window?.trim().toLowerCase() || bucket.id.toLowerCase().split("-").at(-1);
+      const window =
+        period === "7d" || period === "weekly"
+          ? WINDOWS.weekly
+          : period === "5h"
+            ? WINDOWS["5h"]
+            : undefined;
       const reset = DateTime.make(bucket.reset_time ?? "");
       // An untouched bucket reports the Unix epoch: its window has not started.
       const resetsAt =
@@ -183,16 +187,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       }
     }
     const executable = yield* input.executable;
-    if (
-      executable.version !== null &&
-      compareSemverVersions(executable.version, ANTIGRAVITY_USAGE_MIN_VERSION) < 0
-    ) {
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: UPDATE_MESSAGE,
-      });
-    }
     const credentialFingerprint = yield* fs.readFileString(tokenPath).pipe(
       Effect.flatMap(antigravityCredentialFingerprint),
       Effect.orElseSucceed(() => undefined),
@@ -240,8 +234,12 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         message: SIGN_IN_MESSAGE,
       });
     }
-    // An unversioned custom or PATH executable has no known version until it rejects the subcommand.
-    if (/unexpected argument "usage"/.test(stderr.text)) {
+    // A launcher can retain stale version metadata after an in-place upgrade.
+    if (
+      /unexpected argument "usage"/.test(stderr.text) &&
+      (executable.version === null ||
+        compareSemverVersions(executable.version, ANTIGRAVITY_USAGE_MIN_VERSION) < 0)
+    ) {
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",

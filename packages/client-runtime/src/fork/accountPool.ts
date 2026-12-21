@@ -1,6 +1,7 @@
 import {
   WS_METHODS,
   type AccountPoolState,
+  type CmaModeInput,
   type EnvironmentId,
   type ProviderDriverKind,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ type AccountPoolAction =
   | { readonly kind: "pin"; readonly accountKey: AccountKey }
   | { readonly kind: "unpin"; readonly accountKey: AccountKey }
   | { readonly kind: "exclude"; readonly accountKey: AccountKey; readonly excluded: boolean }
+  | { readonly kind: "mode"; readonly input: CmaModeInput }
   | { readonly kind: "rotation"; readonly enabled: boolean };
 
 export interface AccountPoolView {
@@ -35,6 +37,7 @@ export interface AccountPoolView {
   readonly canPin: boolean;
   readonly canUnpin: boolean;
   readonly canExclude: boolean;
+  readonly canSetMode: boolean;
   readonly canSetRotation: boolean;
 }
 
@@ -61,6 +64,10 @@ export function createAccountPoolEnvironment<R, E>(
   const setExcluded = createEnvironmentRpcCommand(runtime, {
     label: "fork:account-pool:exclude",
     tag: WS_METHODS.forkAccountPoolSetExcluded,
+  });
+  const setMode = createEnvironmentRpcCommand(runtime, {
+    label: "fork:account-pool:mode",
+    tag: WS_METHODS.forkAccountPoolSetCmaMode,
   });
   const setRotation = createEnvironmentRpcCommand(runtime, {
     label: "fork:account-pool:rotation",
@@ -105,6 +112,7 @@ export function createAccountPoolEnvironment<R, E>(
           canPin: get(pin.permissionAtom(environmentId)),
           canUnpin: get(unpin.permissionAtom(environmentId)),
           canExclude: get(setExcluded.permissionAtom(environmentId)),
+          canSetMode: get(setMode.permissionAtom(environmentId)),
           canSetRotation: get(setRotation.permissionAtom(environmentId)),
         });
       }
@@ -113,6 +121,9 @@ export function createAccountPoolEnvironment<R, E>(
   });
 
   return {
+    environment(environmentId: EnvironmentId) {
+      return viewByKey(JSON.stringify(["codex", [[environmentId, { label: "", hasCma: false }]]]));
+    },
     view(accounts: readonly LimitAccount[], driverKind: ProviderDriverKind) {
       const environments = getAccountPoolEnvironments(accounts);
       return viewByKey(JSON.stringify([driverKind, [...environments.entries()]]));
@@ -140,36 +151,38 @@ export function createAccountPoolEnvironment<R, E>(
       const unmount = registry.mount(status);
       registry.set(status, { pending: action, failed: false });
       const options = { reportFailure: false };
-      const result = await (action.kind === "pin"
-        ? runAtomCommand(
-            registry,
-            pin,
-            { environmentId, input: { driverKind, accountKey: action.accountKey } },
-            options,
-          )
-        : action.kind === "unpin"
+      const result = await (action.kind === "mode"
+        ? runAtomCommand(registry, setMode, { environmentId, input: action.input }, options)
+        : action.kind === "pin"
           ? runAtomCommand(
               registry,
-              unpin,
-              { environmentId, input: { driverKind, expectedAccountKey: action.accountKey } },
+              pin,
+              { environmentId, input: { driverKind, accountKey: action.accountKey } },
               options,
             )
-          : action.kind === "exclude"
+          : action.kind === "unpin"
             ? runAtomCommand(
                 registry,
-                setExcluded,
-                {
-                  environmentId,
-                  input: { driverKind, accountKey: action.accountKey, excluded: action.excluded },
-                },
+                unpin,
+                { environmentId, input: { driverKind, expectedAccountKey: action.accountKey } },
                 options,
               )
-            : runAtomCommand(
-                registry,
-                setRotation,
-                { environmentId, input: { enabled: action.enabled } },
-                options,
-              ));
+            : action.kind === "exclude"
+              ? runAtomCommand(
+                  registry,
+                  setExcluded,
+                  {
+                    environmentId,
+                    input: { driverKind, accountKey: action.accountKey, excluded: action.excluded },
+                  },
+                  options,
+                )
+              : runAtomCommand(
+                  registry,
+                  setRotation,
+                  { environmentId, input: { enabled: action.enabled } },
+                  options,
+                ));
       registry.refresh(stateQuery);
       registry.set(status, { pending: null, failed: result._tag === "Failure" });
       unmount();

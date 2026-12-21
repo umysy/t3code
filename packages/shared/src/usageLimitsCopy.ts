@@ -7,6 +7,7 @@ import type {
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { compareSemverVersions, parseSemver } from "./semver.ts";
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
@@ -101,7 +102,19 @@ export function collectLimitNotices(
       ) {
         continue;
       }
-      const notice = limits ? limitsNotice(limits, resolve) : null;
+      // Older remote servers can keep an upgrade notice after the CLI has already changed.
+      const staleUpgrade =
+        provider.driver === "antigravity" &&
+        limits?.unavailable?.reason === "unsupported" &&
+        limits.unavailable.message === "Update Antigravity to 1.5.22 or newer to see limits." &&
+        provider.version &&
+        parseSemver(provider.version) &&
+        compareSemverVersions(provider.version, "1.5.22") >= 0;
+      const notice = staleUpgrade
+        ? resolve(msg("Could not read limits."))
+        : limits
+          ? limitsNotice(limits, resolve)
+          : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }

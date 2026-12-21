@@ -152,12 +152,12 @@ const labelEmail = (record: JsonRecord): string | undefined => {
   return email && !email.includes("***") ? email : undefined;
 };
 
-const quotaWindowLabel = (key: "primary" | "secondary", windowMinutes: number | undefined) => {
+const quotaWindowLabel = (windowMinutes: number | undefined) => {
   if (windowMinutes !== undefined && windowMinutes > 0) {
     if (windowMinutes % 1_440 === 0) return `${windowMinutes / 1_440}-day`;
     if (windowMinutes % 60 === 0) return `${windowMinutes / 60}-hour`;
   }
-  return key === "primary" ? "5-hour" : "7-day";
+  return "Quota";
 };
 
 const accountIdentity = (record: JsonRecord, index: number): string =>
@@ -251,7 +251,7 @@ const quotaWindow = (
   const resetsAt = isoFromMillis(resetAtMs);
   return {
     id: key,
-    label: quotaWindowLabel(key, windowMinutes),
+    label: quotaWindowLabel(windowMinutes),
     usedPercent,
     ...(windowMinutes !== undefined ? { windowMinutes } : {}),
     ...(resetsAt ? { resetsAt } : {}),

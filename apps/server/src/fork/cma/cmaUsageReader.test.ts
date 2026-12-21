@@ -158,7 +158,7 @@ describe("CMA usage reader", () => {
     expect(accounts[1]).toMatchObject({ id: "acct-b", enabled: false, quota: { windows: [] } });
     expect(accounts[2]).toMatchObject({
       id: "acct-c",
-      quota: { windows: [{ id: "primary", usedPercent: 99, label: "5-hour" }] },
+      quota: { windows: [{ id: "primary", usedPercent: 99, label: "Quota" }] },
     });
   });
 

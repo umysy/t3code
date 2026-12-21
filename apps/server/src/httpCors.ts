@@ -12,7 +12,14 @@ export const browserApiCorsAllowedHeaders = [
   "if-modified-since",
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
-export const browserApiCorsExposedHeaders = ["etag"] as const;
+export const browserApiCorsExposedHeaders = [
+  "etag",
+  "content-range",
+  "x-t3-image-preview",
+  "x-t3-pdf-preview",
+  "x-t3-pdf-page",
+  "x-t3-pdf-page-count",
+] as const;
 
 export const DESKTOP_RENDERER_ORIGINS = ["t3code://app", "t3code-dev://app"] as const;
 

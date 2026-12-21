@@ -1,8 +1,16 @@
+import { resolveAssetUrlSuccess } from "../../state/assets";
 import { previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { useImageTransfer } from "../../lib/useImageTransfer";
+import { buildImagePreviewUrl } from "@t3tools/client-runtime/file-preview";
+import {
+  nearbyMediaRows,
+  DEFAULT_MAX_SINGLE_ENTRY_BYTES,
+  createDirectionalMediaPrefetcher,
+} from "@t3tools/client-runtime/image-preview-cache";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
@@ -91,6 +99,7 @@ import {
   type ChatAttachment,
   type ChatFileAttachment,
   type ChatImageAttachment,
+  type ChatImageInlinePreview,
   type EnvironmentId,
   isThreadMoveMessage,
   type MessageId,
@@ -151,6 +160,7 @@ import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -185,7 +195,9 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { useFilePreviewGallery, FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
-import { assetImageSource } from "../../lib/assetImageSource";
+import { assetImageCacheKey, assetImageSource } from "../../lib/assetImageSource";
+import { isListScrolling, subscribeScrollIdle } from "../../lib/list-scroll-activity";
+import { prefetchScopedImage } from "../../lib/prefetchScopedImage";
 import {
   filePreviewSourceIdentifier,
   remoteAttachmentImageSource,
@@ -332,7 +344,12 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
+import {
+  assetEnvironment,
+  peekReusableAssetUrl,
+  useAssetUrl,
+  useRefreshAssetUrl,
+} from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import {
   environmentSession,
@@ -682,22 +699,32 @@ function AssistantShareButton(props: {
 }
 
 function MessageImage(props: {
+  readonly transferUri?: string | null;
+  readonly environmentId?: EnvironmentId;
   readonly source: ComponentPropsWithRef<typeof ExpoImage>["source"];
   readonly className: string;
   readonly maxWidth?: number;
   readonly height?: number;
   readonly accessibilityLabel: string;
   readonly handoff?: SentImageHandoff;
+  readonly tinyPreview?: ChatImageInlinePreview;
+  readonly sending?: boolean;
   readonly onPress: () => void;
   readonly onLoad?: (size: { readonly width: number; readonly height: number }) => void;
   readonly onError?: () => void;
 }) {
+  const gt = useGT();
+  const transfer = useImageTransfer(props.transferUri ?? null, props.environmentId);
   const imageStyle = useResolveClassNames(props.className);
   const [loadedSize, setSize] = useState<{ width: number; height: number } | null>(null);
-  // Until it loads, assume a handed-off image is a photo larger than the bubble's caps.
+  // Prefer decoded size, then server-supplied tiny preview dimensions, then handoff aspect ratio.
   const size =
     loadedSize ??
-    (props.handoff ? { width: props.handoff.aspectRatio * 4096, height: 4096 } : null);
+    (props.tinyPreview
+      ? { width: props.tinyPreview.width, height: props.tinyPreview.height }
+      : props.handoff
+        ? { width: props.handoff.aspectRatio * 4096, height: 4096 }
+        : null);
   const contentFit = props.maxWidth === undefined ? "cover" : "contain";
   const displaySize =
     props.maxWidth !== undefined && size !== null
@@ -707,6 +734,11 @@ function MessageImage(props: {
           availableWidth: props.maxWidth,
         })
       : null;
+  const placeholder = props.handoff
+    ? { uri: props.handoff.uri }
+    : props.tinyPreview
+      ? { uri: props.tinyPreview.dataUrl }
+      : undefined;
   return (
     <ZoomableImagePressable
       accessibilityRole="imagebutton"
@@ -714,7 +746,7 @@ function MessageImage(props: {
       onPress={props.onPress}
       style={[
         imageStyle,
-        { overflow: "hidden" },
+        { overflow: "hidden", position: "relative" },
         props.maxWidth !== undefined
           ? (displaySize ?? {
               width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH),
@@ -730,14 +762,26 @@ function MessageImage(props: {
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
         contentFit={contentFit}
-        placeholder={props.handoff ? { uri: props.handoff.uri } : undefined}
+        placeholder={placeholder}
         placeholderContentFit={contentFit}
+        transition={props.handoff ? 0 : props.tinyPreview ? 120 : 0}
+        onLoadStart={transfer.reset}
+        onProgress={transfer.onProgress}
         onLoad={(event) => {
+          transfer.onLoad(event);
           if (props.maxWidth !== undefined) setSize(event.source);
           props.onLoad?.(event.source);
         }}
         onError={props.onError}
       />
+      {props.sending === true ? (
+        <View
+          pointerEvents="none"
+          className="absolute right-2 bottom-2 rounded-full bg-black/70 px-2 py-0.5"
+        >
+          <Text className="text-[11px] font-t3-medium text-white">{gt`Sending…`}</Text>
+        </View>
+      ) : null}
     </ZoomableImagePressable>
   );
 }
@@ -747,6 +791,9 @@ function MessageAttachmentImage(props: {
   readonly attachmentId: string;
   readonly name: string;
   readonly mimeType: string;
+  readonly sizeBytes?: number;
+  readonly tinyPreview?: ChatImageInlinePreview;
+  readonly sending?: boolean;
   readonly className: string;
   readonly maxWidth?: number;
   readonly height?: number;
@@ -756,19 +803,51 @@ function MessageAttachmentImage(props: {
 }) {
   const gt = useGT();
   const withGallery = useFilePreviewGallery();
+  const mediaVisible = useContext(ThreadMediaVisibleContext);
   const previewSource = remoteAttachmentImageSource(props.environmentId, props.attachmentId, props);
   const { resource } = previewSource;
   const sourceIdentifier = filePreviewSourceIdentifier(previewSource);
-  const uri = useAssetUrl(props.environmentId, resource);
+  // Defer remote URL minting/fetching when off-screen unless handed off from a local send.
+  const shouldFetchRemote = mediaVisible || props.handoff !== undefined;
+  const uri = useAssetUrl(props.environmentId, shouldFetchRemote ? resource : null);
   const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
   const retriedImage = useRef(false);
+  const [previewFailedUri, setPreviewFailedUri] = useState<string | null>(null);
   const { handoff } = props;
+  const resolvePreviewUri = () =>
+    uri !== null
+      ? buildImagePreviewUrl(uri, {
+          maxWidth: 640,
+          name: props.name,
+          mimeType: props.mimeType,
+          environmentId: props.environmentId,
+          sizeBytes: props.sizeBytes,
+        })
+      : null;
+  const [previewChoice, setPreviewChoice] = useState(() => ({
+    uri,
+    previewUri: resolvePreviewUri(),
+  }));
+  if (previewChoice.uri !== uri) {
+    setPreviewChoice({ uri, previewUri: resolvePreviewUri() });
+  }
+  const previewUri = previewChoice.previewUri;
+  const usingPreview =
+    uri !== null && previewUri !== null && previewUri !== uri && previewFailedUri !== uri;
   const source =
     uri !== null
-      ? assetImageSource(props.environmentId, resource, uri)
+      ? assetImageSource(
+          props.environmentId,
+          resource,
+          usingPreview ? previewUri : uri,
+          undefined,
+          { variant: usingPreview ? "p640" : "orig" },
+        )
       : handoff !== undefined
         ? { uri: handoff.uri }
-        : null;
+        : props.tinyPreview !== undefined
+          ? { uri: props.tinyPreview.dataUrl }
+          : null;
 
   if (source === null) {
     return (
@@ -791,12 +870,16 @@ function MessageAttachmentImage(props: {
     <PresentationSource identifier={sourceIdentifier}>
       <MessageImage
         key={props.attachmentId}
+        transferUri={uri !== null ? (usingPreview ? previewUri : uri) : null}
+        environmentId={props.environmentId}
         source={source}
         className={props.className}
         maxWidth={props.maxWidth}
         height={props.height}
         accessibilityLabel={gt`Open ${{ name: props.name }}`}
         {...handoffProps(handoff)}
+        {...(props.tinyPreview ? { tinyPreview: props.tinyPreview } : {})}
+        {...(props.sending === true ? { sending: true } : {})}
         onPress={() => props.onPressPreview(withGallery({ ...previewSource, sourceIdentifier }))}
         onLoad={(size) => {
           retriedImage.current = false;
@@ -804,6 +887,10 @@ function MessageAttachmentImage(props: {
             props.onImageLoad?.({ uri: handoff.uri, aspectRatio: size.width / size.height });
         }}
         onError={() => {
+          if (usingPreview && uri !== null) {
+            setPreviewFailedUri(uri);
+            return;
+          }
           if (retriedImage.current) return;
           retriedImage.current = true;
           void refreshAssetUrl();
@@ -1075,6 +1162,8 @@ function UserMessageMedia(props: {
               attachmentId={attachment.uploadedAttachmentId}
               name={attachment.name}
               mimeType={attachment.mimeType}
+              sizeBytes={attachment.sizeBytes}
+              sending
               {...imageProps(index)}
               {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
               onImageLoad={(loaded) => rememberSentImage(props.messageId, index, loaded)}
@@ -1089,7 +1178,13 @@ function UserMessageMedia(props: {
               uploaded={
                 attachment.uploadedAttachmentId === undefined
                   ? null
-                  : { ...attachment, type: "file", id: attachment.uploadedAttachmentId }
+                  : {
+                      name: attachment.name,
+                      mimeType: attachment.mimeType,
+                      sizeBytes: attachment.sizeBytes,
+                      type: "file",
+                      id: attachment.uploadedAttachmentId,
+                    }
               }
               onPlaybackStart={props.onPlaybackStart}
             />
@@ -1112,6 +1207,10 @@ function UserMessageMedia(props: {
           attachmentId={attachment.id}
           name={attachment.name}
           mimeType={attachment.mimeType}
+          sizeBytes={attachment.sizeBytes}
+          {...(attachment.type === "image" && attachment.preview
+            ? { tinyPreview: attachment.preview }
+            : {})}
           {...imageProps(props.pendingAttachments.length + index)}
           {...handoffProps(sentImageHandoff(props.messageId, index))}
           onPressPreview={props.onPressPreview}
@@ -1202,6 +1301,7 @@ function PendingMessageImage(props: {
       className={props.className}
       maxWidth={props.maxWidth}
       height={props.height}
+      sending
       accessibilityLabel={gt`Open ${{ name: attachment.name }}`}
       {...handoffProps(handoff)}
       onLoad={(size) => {
@@ -2669,6 +2769,8 @@ function renderFeedEntry(
                         attachmentId={attachment.uploadedAttachmentId}
                         name={attachment.name}
                         mimeType={attachment.mimeType}
+                        sizeBytes={attachment.sizeBytes}
+                        sending
                         className="h-[140px] w-[180px] rounded-[14px]"
                         onPressPreview={props.onPressPreview}
                       />
@@ -2677,6 +2779,8 @@ function renderFeedEntry(
                         key={attachment.id}
                         accessibilityRole="imagebutton"
                         accessibilityLabel={m(msg`Open ${{ name: attachment.name }}`)}
+                        className="relative overflow-hidden rounded-[14px]"
+                        style={{ width: 180, height: 140 }}
                         onPress={() => {
                           const source = composerImageGallery([attachment])[0];
                           if (source)
@@ -2693,6 +2797,14 @@ function renderFeedEntry(
                           source={{ uri: attachment.previewUri }}
                           style={{ width: 180, height: 140, borderRadius: 14 }}
                         />
+                        <View
+                          pointerEvents="none"
+                          className="absolute right-2 bottom-2 rounded-full bg-black/70 px-2 py-0.5"
+                        >
+                          <Text className="text-[11px] font-t3-medium text-white">
+                            {m(msg("Sending…"))}
+                          </Text>
+                        </View>
                       </Pressable>
                     ) : (
                       <MessageAttachmentUnknown key={attachment.id} name={attachment.name} />
@@ -2711,6 +2823,10 @@ function renderFeedEntry(
                             attachmentId={attachment.id}
                             name={attachment.name}
                             mimeType={attachment.mimeType}
+                            sizeBytes={attachment.sizeBytes}
+                            {...(attachment.type === "image" && attachment.preview
+                              ? { tinyPreview: attachment.preview }
+                              : {})}
                             className={
                               inlineAttachmentIds.size
                                 ? "h-24 w-24 rounded-[14px] bg-user-bubble-foreground/15"
@@ -3374,9 +3490,11 @@ function DisclosureRow(props: {
   );
 }
 
-// A thread switch remounts the feed. Starting from the last split pane's size lays rows out once,
-// instead of at width 0 and again when the new feed's own layout reports the same width.
+// A thread switch remounts the feed. Starting from the last viewport size lays rows out once,
+// instead of waiting for native onLayout to report the same viewport again.
 let lastSplitViewport: { windowWidth: number; width: number; height: number } | null = null;
+let lastCompactViewport: { windowWidth: number; windowHeight: number; height: number } | null =
+  null;
 
 /** Tells mobile:metrics' probe the commit that first showed this thread's rows. */
 function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: string }) {
@@ -3433,7 +3551,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const workRowCopyRef = useRef<WorkRowCopyCoordinator | null>(null);
   const headerMaterialVisibleRef = useRef(false);
-  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const { appearance } = useAppearancePreferences();
   const workRowSizing = deriveThreadWorkLogSizing({
     baseFontSize: appearance.baseFontSize,
@@ -3444,12 +3562,22 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [initialSplitViewport] = useState(() =>
     splitLayout && lastSplitViewport?.windowWidth === windowWidth ? lastSplitViewport : null,
   );
+  const [initialCompactHeight] = useState(() =>
+    !splitLayout
+      ? lastCompactViewport?.windowWidth === windowWidth &&
+        lastCompactViewport?.windowHeight === windowHeight
+        ? lastCompactViewport.height
+        : Math.round(windowHeight)
+      : 0,
+  );
   const [measuredViewportWidth, setViewportWidth] = useState(() =>
     splitLayout ? (initialSplitViewport?.width ?? 0) : windowWidth,
   );
   const viewportWidth =
     settledPaneWidth !== null ? Math.round(settledPaneWidth) : measuredViewportWidth;
-  const [viewportHeight, setViewportHeight] = useState(() => initialSplitViewport?.height ?? 0);
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    splitLayout ? (initialSplitViewport?.height ?? 0) : initialCompactHeight,
+  );
   const [disclosureLayout, setDisclosureLayout] = useState<DisclosureLayout | null>(null);
   const disclosureMotionRef = useRef<DisclosureLayout | null>(null);
   const disclosureMotionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3790,6 +3918,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         typeof mediaPath === "string" &&
         readEnvironmentScope(props.environmentId, AuthFilesystemReadScope)
       ) {
+        if (media.kind === "video" && resource !== null) {
+          void resolveAssetUrlSuccess(props.environmentId, resource, request.signal).catch(
+            () => undefined,
+          );
+        }
         void executeAtomQuery(
           appAtomRegistry,
           projectEnvironment.fileMetadata({
@@ -4162,7 +4295,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
+  const loadedListKeyRef = useRef<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
+  const landedListKeyRef = useRef<string | null>(null);
   // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
@@ -4172,21 +4307,34 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (showingContent) recordThreadTiming(feedThreadKey, "visible");
   }, [feedThreadKey, showingContent]);
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markLanded = () => {
+    if (landingFallback.current !== null) {
+      clearTimeout(landingFallback.current);
+      landingFallback.current = null;
+    }
+    landedListKeyRef.current = feedThreadKey;
+    setLandedListKey(feedThreadKey);
+  };
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
+    const fitsViewport = state.contentLength <= state.scrollLength && state.scroll <= 1;
     if (
       settling &&
       ready &&
-      (state.distanceFromEnd <= 24 || !state.isFollowingEnd || props.jumpToMessageId)
+      (fitsViewport ||
+        state.distanceFromEnd <= 24 ||
+        !state.isFollowingEnd ||
+        props.jumpToMessageId)
     ) {
-      setLandedListKey(feedThreadKey);
+      markLanded();
     }
     // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
     // user leaving the end; only a scroll away stops end following.
     onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
   };
-  const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
+  const handleMetricsChange = () =>
+    reportMetrics(loadedListKeyRef.current === feedThreadKey || loadedListKey === feedThreadKey);
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
@@ -4355,6 +4503,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const nextWidth = Math.round(event.nativeEvent.layout.width);
     const nextHeight = Math.round(event.nativeEvent.layout.height);
     if (splitLayout) lastSplitViewport = { windowWidth, width: nextWidth, height: nextHeight };
+    else lastCompactViewport = { windowWidth, windowHeight, height: nextHeight };
     setViewportWidth((current) => (Math.abs(current - nextWidth) > 1 ? nextWidth : current));
     setViewportHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
@@ -5044,6 +5193,99 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     </DisclosureRow>
   );
 
+  const imagePrefetcherRef = useRef<ReturnType<typeof createDirectionalMediaPrefetcher> | null>(
+    null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels directional image prefetches when switching threads or unmounting
+  useEffect(() => {
+    if (!feedThreadKey || !props.environmentId) return;
+    const prefetcher = createDirectionalMediaPrefetcher({
+      maxAhead: 2,
+      maxBehind: 1,
+      maxConcurrency: 1,
+      idleDelayMs: 120,
+      isForegroundBusy: isListScrolling,
+    });
+    const unsubscribeIdle = subscribeScrollIdle(() => {
+      prefetcher.resume();
+    });
+    imagePrefetcherRef.current = prefetcher;
+    return () => {
+      unsubscribeIdle();
+      imagePrefetcherRef.current = null;
+      prefetcher.cancelAll();
+    };
+  }, [feedThreadKey, props.environmentId]);
+
+  const handleViewableItemsChanged = (info: {
+    readonly viewableItems: ReadonlyArray<{ readonly index?: number | null }>;
+  }) => {
+    const prefetcher = imagePrefetcherRef.current;
+    const envId = props.environmentId;
+    if (!prefetcher || !envId) return;
+    let firstVisible = Number.POSITIVE_INFINITY;
+    let lastVisible = -1;
+    for (const token of info.viewableItems) {
+      if (typeof token.index === "number" && token.index >= 0) {
+        if (token.index < firstVisible) firstVisible = token.index;
+        if (token.index > lastVisible) lastVisible = token.index;
+      }
+    }
+    if (lastVisible < 0) return prefetcher.cancelAll();
+
+    const targets: Array<{ readonly key: string; readonly index: number }> = [];
+    const targetByKey = new Map<
+      string,
+      { readonly url: string; readonly name: string; readonly mimeType: string }
+    >();
+    for (const idx of nearbyMediaRows(groupedFeed.length, firstVisible, lastVisible)) {
+      const entry = groupedFeed[idx];
+      if (!entry || entry.type !== "message" || entry.message.role !== "user") continue;
+      for (const attachment of entry.message.attachments) {
+        if (!isImageAttachment(attachment)) continue;
+        const resource = remoteAttachmentImageSource(envId, attachment.id, attachment).resource;
+        const signed = peekReusableAssetUrl(envId, resource);
+        if (!signed) continue;
+        const chosenUrl = buildImagePreviewUrl(signed, {
+          maxWidth: 640,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          environmentId: envId,
+          sizeBytes: attachment.sizeBytes,
+        });
+        if (chosenUrl === signed && attachment.sizeBytes > DEFAULT_MAX_SINGLE_ENTRY_BYTES) continue;
+        const key = assetImageCacheKey(envId, resource, undefined, {
+          variant: chosenUrl !== signed ? "p640" : "orig",
+        });
+        if (!key || targetByKey.has(key)) continue;
+        targets.push({ key, index: idx });
+        targetByKey.set(key, {
+          url: chosenUrl,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+        });
+      }
+    }
+
+    prefetcher.updateViewport({
+      items: targets,
+      firstVisibleIndex: firstVisible,
+      lastVisibleIndex: lastVisible,
+      prefetch: async (item, signal) => {
+        const target = targetByKey.get(item.key);
+        if (!target) return;
+        await prefetchScopedImage({
+          url: target.url,
+          cacheKey: item.key,
+          name: target.name,
+          mimeType: target.mimeType,
+          environmentId: envId,
+          signal,
+        });
+      },
+    });
+  };
+
   if (props.contentPresentation.kind === "unavailable" && props.queuedMessages.length === 0) {
     return (
       <View style={{ flex: 1, marginLeft: contentLeftInset, marginRight: contentRightInset }}>
@@ -5094,6 +5336,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             extraData={listExtraData}
             renderItem={renderItem}
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
+            onViewableItemsChanged={handleViewableItemsChanged}
             keyExtractor={(entry) => entry.id}
             getItemType={(entry) => {
               // Same container as the live fold that replaces it.
@@ -5137,12 +5380,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 }
               : { initialScrollAtEnd: true })}
             onReady={() => {
+              loadedListKeyRef.current = feedThreadKey;
               setLoadedListKey(feedThreadKey);
               // A feed that opens at a row has no way to travel to its end, so it has landed.
-              if (resumeScroll) setLandedListKey(feedThreadKey);
+              if (resumeScroll) markLanded();
               reportMetrics(true);
+              if (landedListKeyRef.current === feedThreadKey) return;
               // Never leave the feed hidden if end following stalls short of the end.
-              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 120);
+              if (landingFallback.current !== null) clearTimeout(landingFallback.current);
+              landingFallback.current = setTimeout(() => {
+                landingFallback.current = null;
+                landedListKeyRef.current = feedThreadKey;
+                setLandedListKey(feedThreadKey);
+              }, 120);
             }}
             onLayout={handleMetricsChange}
             onMetricsChange={({ headerSize }) => {

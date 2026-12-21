@@ -13005,16 +13005,6 @@
   ],
   "e91952ce5869d80c": "now",
   "216ab7514aea1d61": "Start without an agent",
-  "b089e0792d542bed": [
-    "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "privacy policy"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "See the",
     " ",
@@ -18994,7 +18984,6 @@
   ],
   "f21837892a7c1322": "See your agents, import projects, and set up your phone.",
   "4caaafb5bd6e5556": "Legal",
-  "3f03f3e80b3c8c28": "How we handle your data, including the pseudonymous product usage data T3 Code collects.",
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Notices for dependencies, assets, and optional tools used by T3 Code.",
   "e39a57514be028e9": "Review",
@@ -23172,10 +23161,8 @@
   "688280f8a1e75025": "Turn off",
   "3f540ba4dcf8ee6f": "Could not load account rotation settings.",
   "2dccc81f27883cf1": "Could not update account rotation settings.",
-  "70b6a318cf36c417": ["5-hour quota: ", ["remaining"], "% left. Open usage limits"],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": [["remaining"], "% left · resets ", ["time"]],
-  "259a7be5d0298290": ["Most available: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Renews today",
   "15c1adc9778f078f": [
     [
@@ -23224,5 +23211,24 @@
   "9d07ed44f7aa75ea": "Too many requests. Wait briefly before retrying.",
   "69ca198d523ba0ce": "Connection interrupted. Check the last response before retrying.",
   "6497e74d636bbfa6": "CMA can read account data at most once a minute",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model.",
+  "396e9bd8ee4eefd7": "Sign in to Codex and verify the selected account.",
+  "ac0720d1218674f6": "Check the Codex binary, home and proxy settings.",
+  "2c6c223b89561090": "The accounts or rotation settings do not match. Review them before switching.",
+  "03f9c86ba176f6c3": "Check the Codex and CMA installations and permissions.",
+  "905369387d37071d": "Switch failed. Check the current mode and try again.",
+  "292fd068cf521691": "Waiting for active Codex tasks to finish.",
+  "78fbef1292d8b1aa": "Interrupt tasks and switch now",
+  "423bf0fb5c489b8d": "Confirm",
+  "03d93c697ad1a520": "Could not load office trusted devices",
+  "f459c51c0c240c3a": "Could not add trusted device",
+  "70bd0700e694a737": "Could not remove trusted device",
+  "b4f5edc07fe44a0d": "Office trusted devices",
+  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
+  "795f6b613f378165": "Remove",
+  "1c7b4ed9004389ed": "Device key thumbprint",
+  "f8d39062af4419b9": "Device label (optional)",
+  "6f2a23797f300fd3": "Loading trusted devices…",
+  "b869c38d23e399d4": "No trusted devices added yet.",
+  "da544f4e9f22555d": "Add device"
 }

@@ -42,6 +42,7 @@ import {
   enrichedModelReference,
   enrichedLinkVariantPattern,
 } from "../lib/enrichedLinkPresentation";
+import { extractMarkdownLinkUrls } from "../lib/markdownLinks";
 
 function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
@@ -289,14 +290,28 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
     };
   }, [props.markdown, fileEmbedLabel]);
-  const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
+  const initialLinkUrls = useMemo(
+    () => [...new Set([...extractMarkdownLinkUrls(markdown), ...fileHrefs])],
+    [markdown, fileHrefs],
+  );
+  const [nativeLinkUrls, setNativeLinkUrls] = useState<{
+    readonly markdown: string;
+    readonly urls: ReadonlyArray<string>;
+  } | null>(null);
+  const parsedLinkUrls =
+    nativeLinkUrls !== null && nativeLinkUrls.markdown === markdown
+      ? nativeLinkUrls.urls
+      : initialLinkUrls;
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
-    setParsedLinkUrls((previous) =>
-      previous.length === urls.length && previous.every((url, index) => url === urls[index])
-        ? previous
-        : urls,
-    );
+    setNativeLinkUrls((previous) => {
+      const current =
+        previous !== null && previous.markdown === markdown ? previous.urls : initialLinkUrls;
+      if (current.length === urls.length && current.every((url, index) => url === urls[index])) {
+        return previous;
+      }
+      return { markdown, urls };
+    });
   };
   const textLinkRegex = useMemo(
     () => enrichedTextLinkRegex(props.skills, props.models),

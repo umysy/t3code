@@ -110,7 +110,7 @@ import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
-import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
+import { BrowserDocumentFrame, isPdfPreviewFile, preloadPdfViewer } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
@@ -270,7 +270,13 @@ function WorkspaceImagePreview(props: {
   return assetUrl._tag === "Success" && imageUrl !== null ? (
     <MediaActions source={actionsSource}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PreviewImage key={imageUrl} src={imageUrl} name={props.alt} isLocalFile={isLocalFile} />
+        <PreviewImage
+          key={imageUrl}
+          src={imageUrl}
+          name={props.alt}
+          environmentId={props.environmentId}
+          isLocalFile={isLocalFile}
+        />
       </div>
     </MediaActions>
   ) : (
@@ -330,6 +336,10 @@ export function WorkspaceBrowserPreview(props: {
   const messages = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const pdf = isPdfPreviewFile(props.absolutePath);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- warms the lazy PdfViewer chunk and PDF.js worker while assets.createUrl RPC is in flight
+  useEffect(() => {
+    if (pdf) preloadPdfViewer();
+  }, [pdf]);
   const resource = workspaceAssetResource({
     kind: pdf ? "media-file" : "workspace-file",
     threadRef: props.threadRef,
@@ -2193,7 +2203,11 @@ function FilePreviewPanelContent({
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                  file.data.truncated ||
+                  file.data.partialHead === true ||
+                  file.data.readOnly === true ||
+                  isHostFile ||
+                  !canWriteFiles
                 }
                 onPendingChange={handlePendingChange}
               />
@@ -2206,6 +2220,7 @@ function FilePreviewPanelContent({
                 delimiter={tableDelimiter}
               />
             ) : file.data.truncated ||
+              file.data.partialHead === true ||
               file.data.readOnly === true ||
               isHostFile ||
               !canWriteFiles ? (

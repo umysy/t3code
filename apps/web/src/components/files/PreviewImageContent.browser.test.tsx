@@ -1,3 +1,5 @@
+import { sharedTransferSpeedEstimator } from "@t3tools/client-runtime/transfer-speed";
+import { EnvironmentId } from "@t3tools/contracts";
 import { lazy, Suspense } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
@@ -33,6 +35,52 @@ it("fits the image inside a pane with a fractional width", async () => {
     expect(width).toBeGreaterThan(499.5);
     expect(width).toBeLessThanOrEqual(500.5);
   });
+});
+
+it("attributes a loaded workspace image to its environment exactly once", async () => {
+  const session = cdp();
+  const src = "https://image.example.test/api/assets/test/large.png";
+  const environmentId = EnvironmentId.make("workspace-images");
+  const fulfill = ({ requestId }: { requestId: string }) => {
+    void session.send("Fetch.fulfillRequest", {
+      requestId,
+      responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "image/png" }],
+      body: png(100, 100).split(",")[1]!,
+    });
+  };
+  session.on("Fetch.requestPaused", fulfill);
+  await session.send("Fetch.enable", { patterns: [{ urlPattern: src }] });
+  try {
+    const original = performance.getEntriesByName.bind(performance);
+    using _timing = vi.spyOn(performance, "getEntriesByName").mockImplementation((name, type) =>
+      name === src
+        ? [
+            {
+              name,
+              startTime: 12,
+              requestStart: 13,
+              responseStart: 75,
+              responseEnd: 275,
+              transferSize: 500300,
+              encodedBodySize: 500000,
+            } as PerformanceResourceTiming,
+          ]
+        : original(name, type),
+    );
+    await using screen = await render(
+      <PreviewImageContent src={src} environmentId={environmentId} name="large.png" />,
+    );
+    await vi.waitFor(() => expect(screen.container.querySelector("img")?.naturalWidth).toBe(100));
+    await vi.waitFor(() =>
+      expect(sharedTransferSpeedEstimator.getSnapshot(src, environmentId).sampleCount).toBe(1),
+    );
+    expect(sharedTransferSpeedEstimator.getSnapshot(src).sampleCount).toBe(0);
+  } finally {
+    sharedTransferSpeedEstimator.resetEnvironment(environmentId);
+    session.off("Fetch.requestPaused", fulfill);
+    await session.send("Fetch.disable");
+  }
 });
 
 it("cancels the pending image request when the preview closes", async () => {

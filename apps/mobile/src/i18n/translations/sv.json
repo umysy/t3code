@@ -14028,7 +14028,6 @@
   "e0ba31a8b02bd1a8": "Slå på",
   "3f540ba4dcf8ee6f": "Det gick inte att läsa in inställningarna för kontorotation.",
   "2dccc81f27883cf1": "Det gick inte att uppdatera inställningarna för kontorotation.",
-  "70b6a318cf36c417": ["5-timmarskvot: ", ["remaining"], "% kvar. Öppna användningsgränser"],
   "a98bcc99ff195b8b": ["5h ", ["remaining"], "% · återställs ", ["duration"]],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "d3d24642b6a01962": ["Ledig ", ["remaining"], "%"],
@@ -14082,5 +14081,14 @@
   "b801a211784b5ec2": "Första meddelandet visas",
   "3bcde1a965e2abdb": "Tråden synkroniserad",
   "6497e74d636bbfa6": "CMA kan läsa kontodata högst en gång i minuten",
-  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell."
+  "f7b1f0b5dd969469": "OpenAI har nått kapacitetsgränsen för den här modellen just nu. Försök igen om en stund eller välj en annan modell.",
+  "396e9bd8ee4eefd7": "Logga in i Codex och kontrollera det valda kontot.",
+  "ac0720d1218674f6": "Kontrollera körbar fil, hemkatalog och proxyinställningar för Codex.",
+  "2c6c223b89561090": "Konton eller rotationsinställningar stämmer inte överens. Kontrollera dem före bytet.",
+  "03f9c86ba176f6c3": "Kontrollera installation och behörigheter för Codex och CMA.",
+  "905369387d37071d": "Bytet misslyckades. Kontrollera aktuellt läge och försök igen.",
+  "292fd068cf521691": "Väntar på att aktiva Codex-uppgifter ska slutföras.",
+  "78fbef1292d8b1aa": "Avbryt uppgifter och byt nu",
+  "deac3ea8d60804a3": "Inaktivera",
+  "4a28b56ab348075e": "Aktivera"
 }

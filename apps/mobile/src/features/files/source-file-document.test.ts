@@ -18,3 +18,11 @@ it("preserves source whitespace and markup as literal selectable text", () => {
   expect(page.body.textContent).toBe("\n\tlead\n<script>alert(1)</script> &amp; > 😀\u00a0end\n");
   expect(page.getElementById("L2")?.textContent).toBe("\tlead");
 });
+
+it("lazily serializes and caches native source rows only when read", () => {
+  const doc = prepareSourceFileDocument("alpha\r\nbeta");
+  expect(doc.lines).toEqual(["alpha", "beta"]);
+  const first = doc.rowsJson;
+  expect(JSON.parse(first)).toHaveLength(2);
+  expect(doc.rowsJson).toBe(first);
+});

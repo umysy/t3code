@@ -161,6 +161,37 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           contents: "export const answer = 42;\n",
           byteLength: 26,
           truncated: false,
+          fileRevision: expect.any(String),
+        });
+
+        // Conditional revalidation skips re-reading unchanged bytes and re-reads after edits.
+        const unchanged = yield* workspaceFileSystem.readFile({
+          cwd,
+          relativePath: "src/index.ts",
+          ifRevision: result.fileRevision,
+        });
+        expect(unchanged).toEqual({
+          relativePath: "src/index.ts",
+          contents: "",
+          byteLength: 26,
+          truncated: false,
+          fileRevision: result.fileRevision,
+          notModified: true,
+        });
+
+        // Progressive head read returns a bounded valid UTF-8 prefix without altering byteLength.
+        const head = yield* workspaceFileSystem.readFile({
+          cwd,
+          relativePath: "src/index.ts",
+          maxBytes: 12,
+        });
+        expect(head).toEqual({
+          relativePath: "src/index.ts",
+          contents: "export const",
+          byteLength: 26,
+          truncated: false,
+          partialHead: true,
+          fileRevision: result.fileRevision,
         });
 
         const bomContents = "\uFEFFexport const answer = 42;\n";
@@ -204,6 +235,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           contents: "# Report\n",
           byteLength: 9,
           truncated: false,
+          fileRevision: expect.any(String),
         });
 
         for (const relativePath of whitespaceFilePaths) {
@@ -235,6 +267,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             contents: "# Notes\n",
             byteLength: 8,
             truncated: false,
+            fileRevision: expect.any(String),
           });
         }),
     );

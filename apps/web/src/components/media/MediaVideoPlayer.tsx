@@ -176,7 +176,9 @@ export function MediaVideoPlayer({
           controls={!onOpen}
           muted={onOpen ? true : undefined}
           playsInline
-          preload={preload === "metadata" || preloaded ? "metadata" : "none"}
+          preload={
+            autoPlay && !onOpen ? "auto" : preload === "metadata" || preloaded ? "metadata" : "none"
+          }
           className={cn(
             "aspect-video max-h-full w-full bg-black object-contain",
             onOpen && "pointer-events-none",

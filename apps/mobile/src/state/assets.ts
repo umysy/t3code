@@ -2,12 +2,14 @@ import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
+  ASSET_URL_REUSE_MIN_TTL_MS,
   assetUrlStateFromResult,
   blockedAssetUrlState,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
+  resolveReusableAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
@@ -126,6 +128,152 @@ export function useRefreshAssetUrlSuccess(
 }
 
 /**
+ * Tracks the connection session generation under which an asset atom's value was last
+ * observed so a cached URL from before a reconnect is never reused after reconnect.
+ */
+const verifiedAssetGenerations = new WeakMap<
+  object,
+  { readonly generation: number; readonly baseUrl: string }
+>();
+
+function readCurrentSessionGeneration(environmentId: EnvironmentId): number | null {
+  const atom = environmentCatalog.sessionGenerationAtom(environmentId);
+  if (atom === null || atom === undefined) return null;
+  return appAtomRegistry.get(atom);
+}
+
+function peekReusableAssetStateForBaseUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  httpBaseUrl: string,
+) {
+  const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
+  const current = appAtomRegistry.get(atom);
+  const reusable = resolveReusableAssetUrl(
+    current,
+    httpBaseUrl,
+    Date.now(),
+    ASSET_URL_REUSE_MIN_TTL_MS,
+  );
+  if (reusable === null) return null;
+  const generation = readCurrentSessionGeneration(environmentId);
+  if (generation !== null) {
+    const verified = verifiedAssetGenerations.get(current);
+    if (
+      verified !== undefined &&
+      (verified.generation !== generation || verified.baseUrl !== httpBaseUrl)
+    ) {
+      return null;
+    }
+    if (verified === undefined) {
+      verifiedAssetGenerations.set(current, { generation, baseUrl: httpBaseUrl });
+    }
+  }
+  return reusable;
+}
+
+/** Host filesystem paths can change on disk at any time under the same path. */
+export function isMutableAssetResource(resource: AssetResource): boolean {
+  return (
+    resource._tag === "media-file" ||
+    resource._tag === "workspace-file" ||
+    resource._tag === "draft-workspace-file"
+  );
+}
+
+function peekReusableAssetState(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+): Extract<AssetUrlState, { readonly _tag: "Success" }> | null {
+  const connection = appAtomRegistry.get(
+    environmentSession.preparedConnectionValueAtom(environmentId),
+  );
+  if (connection._tag === "None") return null;
+  return peekReusableAssetStateForBaseUrl(environmentId, resource, connection.value.httpBaseUrl);
+}
+
+/** Non-subscribing peek for an already-authorized session-current asset URL. */
+export function peekReusableAssetUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+): string | null {
+  return peekReusableAssetState(environmentId, resource)?.url ?? null;
+}
+
+/**
+ * Reuses an already-minted valid URL for the current connection session when available,
+ * avoiding a redundant WebSocket round-trip on preview open or playback start.
+ * Falls back to minting on cache miss, near-expiry, reconnect, or `forceRefresh`.
+ */
+export async function resolveAssetUrlSuccess(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  signal?: AbortSignal,
+  options?: { readonly forceRefresh?: boolean },
+): Promise<Extract<AssetUrlState, { readonly _tag: "Success" }> | null> {
+  const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
+  const initialConnection = appAtomRegistry.get(connectionAtom);
+  if (initialConnection._tag === "None") return null;
+  if (options?.forceRefresh !== true) {
+    const cached = peekReusableAssetStateForBaseUrl(
+      environmentId,
+      resource,
+      initialConnection.value.httpBaseUrl,
+    );
+    if (cached !== null) return cached;
+  }
+  const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
+  const generationBefore = readCurrentSessionGeneration(environmentId);
+  const result = await executeAtomQuery(appAtomRegistry, atom, {
+    label: atom.label?.[0] ?? "asset url",
+    refresh: options?.forceRefresh === true,
+    reportFailure: false,
+    ...(signal ? { signal } : {}),
+  });
+  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  // A route or session can change while the query runs; resolve against the connection now current.
+  const connection = appAtomRegistry.get(connectionAtom);
+  if (connection._tag === "None") return null;
+  const generationAfter = readCurrentSessionGeneration(environmentId);
+  if (
+    generationBefore !== null &&
+    generationAfter !== null &&
+    generationBefore !== generationAfter
+  ) {
+    return null;
+  }
+  if (generationAfter !== null) {
+    verifiedAssetGenerations.set(result, {
+      generation: generationAfter,
+      baseUrl: connection.value.httpBaseUrl,
+    });
+  }
+  const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
+  return state._tag === "Success" ? state : null;
+}
+
+export async function resolveAssetUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  signal?: AbortSignal,
+  options?: { readonly forceRefresh?: boolean },
+): Promise<string | null> {
+  return (await resolveAssetUrlSuccess(environmentId, resource, signal, options))?.url ?? null;
+}
+
+/** Reuses a valid session-current URL first, minting fresh only on miss, expiry, or forceRefresh. */
+export function useResolveAssetUrlSuccess(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+) {
+  const connection = usePreparedConnection(environmentId);
+  return async (options?: { readonly forceRefresh?: boolean }) => {
+    if (environmentId === null || resource === null || connection._tag === "None") return null;
+    return resolveAssetUrlSuccess(environmentId, resource, undefined, options).catch(() => null);
+  };
+}
+
+/**
  * {@link useRefreshAssetUrl} for async tasks that resolve several resources at once. Resolves
  * null without a connection and rejects with the server's error when it refuses the URL.
  */
@@ -134,21 +282,7 @@ export async function refreshAssetUrl(
   resource: AssetResource,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
-  if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
-  const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
-  const result = await executeAtomQuery(appAtomRegistry, atom, {
-    label: atom.label?.[0] ?? "asset url",
-    refresh: true,
-    reportFailure: false,
-    ...(signal ? { signal } : {}),
-  });
-  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  // A route can change while the query runs; resolve against the connection now current.
-  const connection = appAtomRegistry.get(connectionAtom);
-  if (connection._tag === "None") return null;
-  const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
-  return state._tag === "Success" ? state.url : null;
+  return resolveAssetUrl(environmentId, resource, signal, { forceRefresh: true });
 }
 
 export interface AuthorizedAssetUrl {
@@ -180,7 +314,9 @@ const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
       try: async (signal) =>
         key.environmentId === null
           ? null
-          : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null),
+          : await resolveAssetUrl(key.environmentId, key.resource, signal, {
+              forceRefresh: key.revision > 0,
+            }).catch(() => null),
       catch: (cause) =>
         new AssetUrlUnavailableError({
           message: errorDisplayMessage(cause, m) ?? m(msg("The attachment is unavailable.")),

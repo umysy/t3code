@@ -53,6 +53,7 @@ function testPdf(
     },
     { box: "0 0 612 792", rotate: 90, text: "BT /F1 24 Tf 30 700 Td (Budget and risks) Tj ET" },
   ],
+  paddingBytes = 0,
 ) {
   const fonts = 3 + pages.length * 2;
   const objects = [
@@ -65,6 +66,9 @@ function testPdf(
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
   ];
+  if (paddingBytes) {
+    objects.push(`<< /Length ${paddingBytes} >>\nstream\n${" ".repeat(paddingBytes)}\nendstream`);
+  }
   let source = "%PDF-1.4\n";
   const offsets: number[] = [];
   for (const [index, object] of objects.entries()) {
@@ -337,5 +341,134 @@ it("keeps the point under a pinch in place when the parent stores each view chan
     expect(Math.abs(pointY() - y)).toBeLessThan(3);
   } finally {
     URL.revokeObjectURL(url);
+  }
+});
+
+it("streams a remote PDF via HTTP 206 range requests and reuses cached chunks on reopen", async () => {
+  const url = "https://files.example.test/ranged.pdf";
+  let transferred = 0;
+  const blob = testPdf(
+    [
+      { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (First Page) Tj ET" },
+      {
+        box: "0 0 612 792",
+        rotate: 0,
+        text: "BT /F1 24 Tf 30 700 Td (Second Page) Tj ET",
+      },
+    ],
+    6_000_000,
+  );
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let noStore = false;
+  const rangeCalls: string[] = [];
+  const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_input, init) => {
+    const rangeHeader = new Headers(init?.headers).get("range");
+    expect(rangeHeader).toMatch(/^bytes=\d+-\d+$/);
+    rangeCalls.push(rangeHeader!);
+    const [, startStr, endStr] = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader!)!;
+    const start = Number(startStr);
+    const end = Math.min(Number(endStr), bytes.byteLength - 1);
+    const slice = bytes.slice(start, end + 1);
+    transferred += slice.length;
+    return new Response(slice, {
+      status: 206,
+      headers: {
+        "content-type": "application/pdf",
+        "accept-ranges": "bytes",
+        "content-length": String(slice.byteLength),
+        "cache-control": noStore ? "private, no-store" : "private, max-age=120",
+        etag: '"v1"',
+        "content-range": `bytes ${start}-${end}/${bytes.byteLength}`,
+      },
+    });
+  });
+  const renewedUrl = "https://files.example.test/ranged-renewed.pdf";
+  const originalFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    input === url || input === renewedUrl ? fetchMock(input, init) : originalFetch(input, init),
+  );
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:600px";
+    await using screen = await render(<PdfViewer src={url} title="Ranged PDF" />, { container });
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+    const expectFirstPage = () =>
+      vi.waitFor(
+        () => {
+          const canvas = screen.container.querySelector<HTMLCanvasElement>(
+            'canvas[aria-label="Page 1"]',
+          )!;
+          expect(canvas).toBeVisible();
+          expect(canvas.width, rangeCalls.join(", ")).toBeGreaterThan(300);
+          expect(
+            canvas.parentElement?.querySelector("[data-pdf-text-layer]")?.textContent,
+          ).toContain("First Page");
+          const pixels = canvas
+            .getContext("2d")!
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+          expect(pixels.some((value, i) => i % 4 === 0 && value < 128)).toBe(true);
+        },
+        { timeout: 10000 },
+      );
+    await expectFirstPage();
+    expect(transferred).toBeLessThan(bytes.length / 5);
+    expect(rangeCalls.length).toBeGreaterThanOrEqual(2);
+    const callsAfterColdOpen = fetchMock.mock.calls.length;
+
+    // Repeat open with the same URL reuses cached range chunks with zero additional fetches.
+    await screen.rerender(<PdfViewer key="repeat" src={url} title="Ranged PDF" />);
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+    await expectFirstPage();
+    expect(fetchMock).toHaveBeenCalledTimes(callsAfterColdOpen);
+
+    // A renewed signed URL sharing the same credential-free positionKey also reuses cached chunks.
+    await screen.rerender(
+      <PdfViewer
+        key="scoped-cold"
+        src={url}
+        positionKey="env-1:pdf:ranged:rev1"
+        title="Ranged PDF"
+      />,
+    );
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+    await expectFirstPage();
+    const callsAfterScopedCold = fetchMock.mock.calls.length;
+    await screen.rerender(
+      <PdfViewer
+        key="scoped-renewed"
+        src={renewedUrl}
+        positionKey="env-1:pdf:ranged:rev1"
+        title="Ranged PDF"
+      />,
+    );
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+    await expectFirstPage();
+    expect(fetchMock).toHaveBeenCalledTimes(callsAfterScopedCold);
+
+    const { loadPdfSource } = await import("./pdfDocument");
+    noStore = true;
+    const signal = new AbortController().signal;
+    await loadPdfSource(url, signal, bytes.length, { cache: "reload" });
+    await loadPdfSource(url, signal, bytes.length);
+    expect(fetchMock).toHaveBeenCalledTimes(callsAfterScopedCold + 2);
+    // Earlier servers allow Range requests but hide Content-Range from cross-origin clients.
+    fetchMock
+      .mockResolvedValueOnce(new Response(bytes.slice(0, 64), { status: 206 }))
+      .mockResolvedValueOnce(new Response(bytes));
+    const legacy = await loadPdfSource(url, signal, bytes.length, { cache: "reload" });
+    expect(legacy).toBeInstanceOf(ArrayBuffer);
+    expect((legacy as ArrayBuffer).byteLength).toBe(bytes.length);
+    expect(new Headers(fetchMock.mock.lastCall?.[1]?.headers).has("range")).toBe(false);
+    fetchMock.mockResolvedValueOnce(
+      new Response(bytes.slice(0, 42), {
+        status: 206,
+        headers: { "content-range": "bytes 0-100/110" },
+      }),
+    );
+    await expect(
+      loadPdfSource(url, signal, bytes.length, { cache: "reload" }),
+    ).rejects.toMatchObject({ code: "document-unavailable" });
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

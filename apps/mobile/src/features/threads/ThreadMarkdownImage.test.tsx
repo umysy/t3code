@@ -1,3 +1,5 @@
+import { sharedTransferSpeedEstimator } from "@t3tools/client-runtime/transfer-speed";
+import { EnvironmentId } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +11,8 @@ type Transform = [{ translateX: number }, { translateY: number }, { scale: numbe
 
 const harness = vi.hoisted(() => ({
   failImage: () => {},
-  loadImage: (_event: { source: { width: number; height: number } }) => {},
+  progress: (_event: { loaded: number; total: number }) => {},
+  loadImage: (_event: { cacheType?: string; source: { width: number; height: number } }) => {},
   Passthrough: ({ children }: { children?: unknown }) => children,
   pressable: {} as HandlerProps,
   gestures: {} as Record<string, GestureHandlers>,
@@ -71,8 +74,10 @@ vi.mock("react-native-reanimated", async () => {
 vi.mock("expo-image", () => ({
   Image: (props: {
     onError: () => void;
+    onProgress?: (event: { loaded: number; total: number }) => void;
     onLoad: (event: { source: { width: number; height: number } }) => void;
   }) => {
+    harness.progress = props.onProgress ?? (() => {});
     harness.failImage = props.onError;
     harness.loadImage = props.onLoad;
     return <img alt="" />;
@@ -91,6 +96,43 @@ vi.mock("../../components/ui/NativePresentation", () => ({
 vi.mock("../../state/mediaActions", () => ({ useMediaActions: () => ({ actions: [] }) }));
 vi.mock("../../state/assets", () => ({ useAssetUrlState: vi.fn() }));
 import { MarkdownImageAvailableWidthContext, ThreadMarkdownImageView } from "./ThreadMarkdownImage";
+
+it("learns from native download progress only when the image was fetched over the network", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  const environmentId = EnvironmentId.make("mobile-image");
+  const uri = "https://images.example.test/api/assets/token/photo.png";
+  const source = { width: 1600, height: 900 };
+  try {
+    await act(async () =>
+      root.render(
+        <ThreadMarkdownImageView
+          uri={uri}
+          sourceKey="test:photo"
+          environmentId={environmentId}
+          unavailable={false}
+          alt={null}
+          onPressPreview={() => {}}
+        />,
+      ),
+    );
+    let clock = 1000;
+    using _time = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    for (const cacheType of ["disk", "none"]) {
+      harness.progress({ loaded: 8192, total: 500000 });
+      clock += 180;
+      harness.progress({ loaded: 500000, total: 500000 });
+      await act(async () => harness.loadImage({ cacheType, source }));
+      expect(sharedTransferSpeedEstimator.getSnapshot(uri, environmentId).mode).toBe(
+        cacheType === "disk" ? "unknown" : "preview",
+      );
+    }
+    expect(sharedTransferSpeedEstimator.getSnapshot(uri, environmentId).sampleCount).toBe(1);
+  } finally {
+    sharedTransferSpeedEstimator.resetEnvironment(environmentId);
+    await act(async () => root.unmount());
+  }
+});
 
 it("keeps the frame size when the same image reports a different decoded width", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

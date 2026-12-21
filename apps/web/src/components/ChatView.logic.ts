@@ -1608,6 +1608,7 @@ export function optimisticMessageAttachments(
           mimeType: attachment.mimeType,
           sizeBytes: attachment.sizeBytes,
           previewUrl: attachment.previewUrl,
+          sending: true,
           ...(attachment.source ? { source: attachment.source } : {}),
         }
       : {

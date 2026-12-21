@@ -14208,7 +14208,6 @@
   "e0ba31a8b02bd1a8": "Einschalten",
   "3f540ba4dcf8ee6f": "Die Einstellungen für die Kontorotation konnten nicht geladen werden.",
   "2dccc81f27883cf1": "Die Einstellungen für die Kontorotation konnten nicht aktualisiert werden.",
-  "70b6a318cf36c417": ["5-Stunden-Kontingent: ", ["remaining"], "% übrig. Nutzungslimits öffnen"],
   "a98bcc99ff195b8b": ["5h ", ["remaining"], "% · Reset in ", ["duration"]],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "d3d24642b6a01962": ["Frei ", ["remaining"], "%"],
@@ -14262,5 +14261,14 @@
   "b801a211784b5ec2": "Erste Nachricht sichtbar",
   "3bcde1a965e2abdb": "Thread synchronisiert",
   "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen",
-  "f7b1f0b5dd969469": "OpenAI hat für dieses Modell derzeit keine Kapazitäten frei. Versuche es gleich noch einmal oder wähle ein anderes Modell."
+  "f7b1f0b5dd969469": "OpenAI hat für dieses Modell derzeit keine Kapazitäten frei. Versuche es gleich noch einmal oder wähle ein anderes Modell.",
+  "396e9bd8ee4eefd7": "Melde dich bei Codex an und prüfe das ausgewählte Konto.",
+  "ac0720d1218674f6": "Prüfe Programmdatei, Stammverzeichnis und Proxy-Einstellungen von Codex.",
+  "2c6c223b89561090": "Konten oder Rotation stimmen nicht überein. Prüfe sie vor dem Wechsel.",
+  "03f9c86ba176f6c3": "Prüfe Installation und Berechtigungen von Codex und CMA.",
+  "905369387d37071d": "Wechsel fehlgeschlagen. Prüfe den aktuellen Modus und versuche es erneut.",
+  "292fd068cf521691": "Warten auf den Abschluss laufender Codex-Aufgaben.",
+  "78fbef1292d8b1aa": "Aufgaben abbrechen und jetzt wechseln",
+  "deac3ea8d60804a3": "Deaktivieren",
+  "4a28b56ab348075e": "Aktivieren"
 }

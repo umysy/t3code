@@ -24,6 +24,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { mediaFileRevision } from "../assets/MediaFile.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
@@ -461,7 +462,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (handle === null) return absentResult;
           const stat = yield* Effect.tryPromise({
-            try: () => handle.stat(),
+            try: () => handle.stat({ bigint: true }),
             catch: (cause) =>
               new WorkspaceFileSystemOperationError({
                 workspaceRoot: input.cwd,
@@ -480,7 +481,25 @@ export const make = Effect.gen(function* () {
             });
           }
 
-          const bytesToRead = Math.min(stat.size, PROJECT_READ_FILE_MAX_BYTES);
+          const fileRevision = mediaFileRevision(stat);
+          const totalSize = Number(stat.size);
+          if (input.ifRevision !== undefined && input.ifRevision === fileRevision) {
+            return {
+              relativePath: target.relativePath,
+              contents: "",
+              byteLength: totalSize,
+              truncated: totalSize > PROJECT_READ_FILE_MAX_BYTES,
+              fileRevision,
+              notModified: true,
+              ...(target.outsideRoot ? { readOnly: true } : {}),
+            };
+          }
+
+          const requestedCap =
+            input.maxBytes !== undefined
+              ? Math.min(input.maxBytes, PROJECT_READ_FILE_MAX_BYTES)
+              : PROJECT_READ_FILE_MAX_BYTES;
+          const bytesToRead = Math.min(totalSize, requestedCap);
           const buffer = Buffer.alloc(bytesToRead);
           let offset = 0;
           while (offset < bytesToRead) {
@@ -500,7 +519,9 @@ export const make = Effect.gen(function* () {
             offset += bytesRead;
           }
           const fileBytes = buffer.subarray(0, offset);
-          const truncated = stat.size > PROJECT_READ_FILE_MAX_BYTES;
+          const truncated = totalSize > PROJECT_READ_FILE_MAX_BYTES;
+          const partialHead =
+            totalSize > requestedCap && requestedCap < PROJECT_READ_FILE_MAX_BYTES;
           const binaryFileError = () =>
             new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
@@ -512,14 +533,18 @@ export const make = Effect.gen(function* () {
           // Streaming decode drops a character the byte limit split, instead of rejecting it.
           const contents = yield* Effect.try({
             try: () =>
-              new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
+              new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, {
+                stream: truncated || partialHead,
+              }),
             catch: binaryFileError,
           });
           return {
             relativePath: target.relativePath,
             contents,
-            byteLength: truncated ? stat.size : offset,
+            byteLength: truncated || partialHead ? totalSize : offset,
             truncated,
+            fileRevision,
+            ...(partialHead ? { partialHead: true } : {}),
             ...(target.outsideRoot ? { readOnly: true } : {}),
           };
         }),

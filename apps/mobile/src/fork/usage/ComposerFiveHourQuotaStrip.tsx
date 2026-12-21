@@ -42,7 +42,7 @@ function stripToneClasses(severity: QuotaSeverity): {
   };
 }
 
-/** Fork: compact 5-hour quota strip above the mobile composer; taps open Usage → Limits. */
+/** Opens Usage → Limits from the mobile composer. */
 export function ComposerFiveHourQuotaStrip({
   driver,
   environmentId,
@@ -67,6 +67,8 @@ export function ComposerFiveHourQuotaStrip({
     { instanceId, model },
   );
   if (!quota) return null;
+  const weekly = quota.weeklyRemainingPercent;
+  const weeklyLabel = weekly === undefined ? "" : ` · ${gt`7d`} ${weekly}%`;
 
   const resetMs = quota.resetsAt ? Date.parse(quota.resetsAt) - now : Number.NaN;
   const resetDuration = Number.isFinite(resetMs) && resetMs > 0 ? formatDuration(resetMs, m) : null;
@@ -79,7 +81,7 @@ export function ComposerFiveHourQuotaStrip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
+      accessibilityLabel={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}${weeklyLabel}`}
       onPress={() => {
         Keyboard.dismiss();
         openSettings(navigation, "SettingsUsage");
@@ -89,13 +91,15 @@ export function ComposerFiveHourQuotaStrip({
       <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
         <View className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} />
         <Text numberOfLines={1} className={`text-xs font-t3-medium tabular-nums ${tone.text}`}>
+          {driver === "antigravity" && quota.windowKind === "session" ? "↻ " : null}
           {quota.windowKind === "session"
-            ? resetDuration
+            ? resetDuration && weekly === undefined
               ? gt`5h ${{ remaining: quota.remainingPercent }}% · resets ${{ duration: resetDuration }}`
               : gt`5h ${{ remaining: quota.remainingPercent }}%`
             : resetDuration
               ? `${quota.windowLabel} ${quota.remainingPercent}% · ${resetDuration}`
               : `${quota.windowLabel} ${quota.remainingPercent}%`}
+          {weeklyLabel}
         </Text>
       </View>
       <View className="shrink-0 flex-row items-center gap-1">

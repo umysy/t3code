@@ -1,3 +1,4 @@
+import { CmaSettings } from "../../fork/usage/AccountPoolControls";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -1158,6 +1159,7 @@ export function EnvironmentProviderSettings({
         </SettingsGroup>
       </SettingsSection>
 
+      <CmaSettings environmentId={environmentId} label={environmentLabel} readOnly={readOnly} />
       <UsageProviderSettings
         key={environmentId}
         environmentId={environmentId}

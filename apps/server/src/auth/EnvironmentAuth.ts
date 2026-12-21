@@ -6,12 +6,14 @@ import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthAccessTokenResult,
+  type AuthAddOfficeTrustedDeviceInput,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthConnectDevice,
   type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
+  type AuthOfficeTrustedDevice,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
   type AuthSessionId,
@@ -45,6 +47,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import * as OfficeAccess from "./OfficeAccess.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -59,6 +62,12 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+
+export const OFFICE_SESSION_SUBJECT = OfficeAccess.OFFICE_SESSION_SUBJECT;
+export const ServerAuthOfficeTrustedAdminRequiredError =
+  OfficeAccess.OfficeTrustedAdminRequiredError;
+export type ServerAuthOfficeTrustedAdminRequiredError =
+  OfficeAccess.OfficeTrustedAdminRequiredError;
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -518,6 +527,7 @@ export class EnvironmentAuth extends Context.Service<
       credential: string,
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       {
         readonly response: AuthBrowserSessionResult;
@@ -537,6 +547,7 @@ export class EnvironmentAuth extends Context.Service<
           void,
           ServerAuthInvalidCredentialError | ServerAuthInternalError
         >;
+        readonly request?: HttpServerRequest.HttpServerRequest;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -549,6 +560,7 @@ export class EnvironmentAuth extends Context.Service<
       accessToken: string,
       proofKeyThumbprint: string,
       consumeProof: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       AuthAccessTokenResult,
       ServerAuthInvalidCredentialError | ServerAuthInternalError
@@ -596,6 +608,26 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly listOfficeTrustedDevices: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+    ) => Effect.Effect<
+      ReadonlyArray<AuthOfficeTrustedDevice>,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
+    readonly addOfficeTrustedDevice: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+      input: AuthAddOfficeTrustedDeviceInput,
+    ) => Effect.Effect<
+      AuthOfficeTrustedDevice,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
+    readonly removeOfficeTrustedDevice: (
+      caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+      proofKeyThumbprint: string,
+    ) => Effect.Effect<
+      boolean,
+      ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
+    >;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput,
       /** Only a proof from this key redeems the code. */
@@ -642,6 +674,8 @@ export class EnvironmentAuth extends Context.Service<
     readonly authenticateHttpRequest: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
+    readonly claimOfficeSocket: (session: AuthenticatedSession) => Effect.Effect<boolean>;
+    readonly closeOfficeSocket: (session: AuthenticatedSession) => Effect.Effect<void>;
     readonly authenticateWebSocketUpgrade: (
       request: HttpServerRequest.HttpServerRequest,
       use: AuthWebSocketTicketUse,
@@ -864,6 +898,10 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  const officeAccess = yield* OfficeAccess.makeOfficeAccess(secretStore);
+
+  const claimOfficeSocket = officeAccess.claimOfficeSocket;
+  const closeOfficeSocket = officeAccess.closeOfficeSocket;
 
   const authenticateToken = (
     token: string,
@@ -935,6 +973,14 @@ export const make = Effect.gen(function* () {
       );
     }
     return authenticateToken(credential.token).pipe(
+      Effect.tap(
+        Effect.fnUntraced(function* (session) {
+          const allowed = yield* officeAccess
+            .isSessionAllowedForRequest(request, session)
+            .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+          if (!allowed) return yield* new ServerAuthInvalidCredentialError({});
+        }),
+      ),
       Effect.flatMap((session) => {
         if (session.proofKeyThumbprint) {
           if (!dpopToken || dpopToken !== credential.token) {
@@ -968,27 +1014,34 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
-    authenticateRequest(request).pipe(
+  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) => {
+    const auth = officeAccess.isOfficeRequest(request)
+      ? { ...descriptor, officeSessionRequired: true as const }
+      : descriptor;
+    return authenticateRequest(request).pipe(
       Effect.map(
         (session) =>
           ({
             authenticated: true,
-            auth: descriptor,
+            auth,
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             sessionId: session.sessionId,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
+            ...(officeAccess.canManageOfficeTrustedDevices(session)
+              ? { canManageOfficeTrustedDevices: true as const }
+              : {}),
           }) satisfies AuthSessionState,
       ),
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
           authenticated: false,
-          auth: descriptor,
+          auth,
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
     );
+  };
 
   // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
   // at once would open two requests with one code, and a revoke landing between an exchange
@@ -1015,7 +1068,39 @@ export const make = Effect.gen(function* () {
 
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
-  )(function* (credential, requestMetadata, previousSessionToken) {
+  )(function* (credential, requestMetadata, previousSessionToken, request) {
+    if (request !== undefined && officeAccess.isOfficeRequest(request)) {
+      const now = yield* DateTime.now;
+      if (
+        !ManagedLimits.allowsRemoteClients(managedPolicy) ||
+        !officeAccess.verifyOfficeRequestCode(request, credential, now.epochMilliseconds)
+      ) {
+        return yield* new ServerAuthInvalidCredentialError({});
+      }
+      const session = yield* sessions
+        .issue({
+          method: "browser-session-cookie",
+          subject: OFFICE_SESSION_SUBJECT,
+          ttl: OfficeAccess.OFFICE_SESSION_TTL,
+          client: { ...requestMetadata, label: "Office desktop" },
+          scopes: OfficeAccess.OFFICE_SESSION_SCOPES,
+        })
+        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
+      officeAccess.registerOfficeSession(
+        session.sessionId,
+        session.expiresAt.epochMilliseconds,
+        now.epochMilliseconds,
+      );
+      return {
+        response: {
+          authenticated: true,
+          ...authScopeResponse(session.scopes),
+          sessionMethod: session.method,
+          expiresAt: DateTime.toUtc(session.expiresAt),
+        } satisfies AuthBrowserSessionResult,
+        sessionToken: session.token,
+      };
+    }
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
@@ -1155,7 +1240,13 @@ export const make = Effect.gen(function* () {
 
   const renewAccessToken: EnvironmentAuth["Service"]["renewAccessToken"] = Effect.fn(
     "EnvironmentAuth.renewAccessToken",
-  )(function* (accessToken, proofKeyThumbprint, consumeProof) {
+  )(function* (accessToken, proofKeyThumbprint, consumeProof, request) {
+    const allowed = yield* officeAccess
+      .isTokenExchangeAllowedForRequest(request, proofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+    if (!allowed) {
+      return yield* new ServerAuthInvalidCredentialError({});
+    }
     const session = yield* sessions
       .renew(accessToken, {
         proofKeyThumbprint,
@@ -1176,71 +1267,81 @@ export const make = Effect.gen(function* () {
   const exchangeBootstrapCredentialForAccessToken: EnvironmentAuth["Service"]["exchangeBootstrapCredentialForAccessToken"] =
     (credential, requestedScopes, requestMetadata, input) => {
       const exchangeSince = (revocationsAtStart: number) =>
-        resolveBootstrapGrant(credential, {
-          ...input,
-          requestMetadata,
-          ...(requestedScopes !== undefined ? { requestedScopes } : {}),
-        }).pipe(
-          // Every T3 Connect key that gets in is remembered, so turning approval on later
-          // keeps the devices already in use and lists them for review.
-          Effect.tap((grant) =>
-            grant.subject === CLOUD_CONNECT_SUBJECT && input?.proofKeyThumbprint
-              ? bootstrapCredentials
-                  .trustConnectDevice(input.proofKeyThumbprint, requestMetadata)
-                  .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })))
-              : Effect.void,
-          ),
-          Effect.flatMap((grant) =>
-            Effect.gen(function* () {
-              const grantedScopes =
-                requestedScopes === undefined
-                  ? grant.scopes
-                  : [...new Set(requestedScopes)].filter((scope) => grant.scopes.includes(scope));
-              if (grantedScopes.length === 0) {
-                return yield* new ServerAuthScopeNotGrantedError({});
-              }
-              // Only plain pairing links renew. T3 Connect, CLI, desktop and peer sessions keep
-              // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
-              const renewable =
-                input?.proofKeyThumbprint !== undefined &&
-                grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
-              if (renewable && input?.consumeProof !== undefined) {
-                yield* input.consumeProof;
-              }
-              const issue = sessions
-                .issue({
-                  method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
-                  subject: grant.subject,
-                  scopes: grantedScopes,
-                  ...(input?.proofKeyThumbprint
-                    ? {
-                        proofKeyThumbprint: input.proofKeyThumbprint,
-                        ttl: renewable ? RENEWABLE_ACCESS_TOKEN_TTL : Duration.hours(1),
-                      }
-                    : {}),
-                  ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
-                  replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
-                  client: {
-                    ...requestMetadata,
-                    ...(grant.label ? { label: grant.label } : {}),
-                  },
-                })
-                .pipe(
-                  Effect.mapError(
-                    (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
-                  ),
-                );
-              // A proof-key exchange holds the lock from before it spends its credential.
-              return yield* input?.proofKeyThumbprint
-                ? issue
-                : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
-            }),
-          ),
-          Effect.flatMap(toAccessTokenResult),
-          (exchange) =>
-            input?.proofKeyThumbprint ? connectTrustLock.withPermits(1)(exchange) : exchange,
-        );
+        officeAccess
+          .isTokenExchangeAllowedForRequest(input?.request, input?.proofKeyThumbprint)
+          .pipe(
+            Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+            Effect.filterOrFail(
+              (allowed) => allowed,
+              () => new ServerAuthInvalidCredentialError({}),
+            ),
+            Effect.andThen(
+              resolveBootstrapGrant(credential, {
+                ...input,
+                requestMetadata,
+                ...(requestedScopes !== undefined ? { requestedScopes } : {}),
+              }),
+            ),
+            // Every T3 Connect key that gets in is remembered, so turning approval on later
+            // keeps the devices already in use and lists them for review.
+            Effect.tap((grant) =>
+              grant.subject === CLOUD_CONNECT_SUBJECT && input?.proofKeyThumbprint
+                ? bootstrapCredentials
+                    .trustConnectDevice(input.proofKeyThumbprint, requestMetadata)
+                    .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })))
+                : Effect.void,
+            ),
+            Effect.flatMap((grant) =>
+              Effect.gen(function* () {
+                const grantedScopes =
+                  requestedScopes === undefined
+                    ? grant.scopes
+                    : [...new Set(requestedScopes)].filter((scope) => grant.scopes.includes(scope));
+                if (grantedScopes.length === 0) {
+                  return yield* new ServerAuthScopeNotGrantedError({});
+                }
+                // Only plain pairing links renew. T3 Connect, CLI, desktop and peer sessions keep
+                // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
+                const renewable =
+                  input?.proofKeyThumbprint !== undefined &&
+                  grant.method === "one-time-token" &&
+                  grant.subject === PAIRING_LINK_SUBJECT;
+                if (renewable && input?.consumeProof !== undefined) {
+                  yield* input.consumeProof;
+                }
+                const issue = sessions
+                  .issue({
+                    method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
+                    subject: grant.subject,
+                    scopes: grantedScopes,
+                    ...(input?.proofKeyThumbprint
+                      ? {
+                          proofKeyThumbprint: input.proofKeyThumbprint,
+                          ttl: renewable ? RENEWABLE_ACCESS_TOKEN_TTL : Duration.hours(1),
+                        }
+                      : {}),
+                    ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
+                    replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
+                    client: {
+                      ...requestMetadata,
+                      ...(grant.label ? { label: grant.label } : {}),
+                    },
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                    ),
+                  );
+                // A proof-key exchange holds the lock from before it spends its credential.
+                return yield* input?.proofKeyThumbprint
+                  ? issue
+                  : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
+              }),
+            ),
+            Effect.flatMap(toAccessTokenResult),
+            (exchange) =>
+              input?.proofKeyThumbprint ? connectTrustLock.withPermits(1)(exchange) : exchange,
+          );
       return Ref.get(otherSessionRevocations).pipe(
         Effect.flatMap(exchangeSince),
         Effect.withSpan("EnvironmentAuth.exchangeBootstrapCredentialForAccessToken"),
@@ -1415,6 +1516,27 @@ export const make = Effect.gen(function* () {
         (device) => normalizeVerificationCode(device.verificationCode) === wanted,
       );
     });
+
+  const isOfficeTrustedAdminRequiredError = Schema.is(OfficeAccess.OfficeTrustedAdminRequiredError);
+  const mapOfficeTrustedError = (cause: unknown) =>
+    isOfficeTrustedAdminRequiredError(cause) ? cause : new ServerAuthConnectDevicesError({ cause });
+
+  const listOfficeTrustedDevices: EnvironmentAuth["Service"]["listOfficeTrustedDevices"] = (
+    caller,
+  ) => officeAccess.listTrustedDevices(caller).pipe(Effect.mapError(mapOfficeTrustedError));
+
+  const addOfficeTrustedDevice: EnvironmentAuth["Service"]["addOfficeTrustedDevice"] = (
+    caller,
+    input,
+  ) => officeAccess.addTrustedDevice(caller, input).pipe(Effect.mapError(mapOfficeTrustedError));
+
+  const removeOfficeTrustedDevice: EnvironmentAuth["Service"]["removeOfficeTrustedDevice"] = (
+    caller,
+    proofKeyThumbprint,
+  ) =>
+    officeAccess
+      .removeTrustedDevice(caller, proofKeyThumbprint)
+      .pipe(Effect.mapError(mapOfficeTrustedError));
 
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
     sessions
@@ -1635,6 +1757,15 @@ export const make = Effect.gen(function* () {
           const session = yield* sessions
             .verifyWebSocketToken(websocketTicket)
             .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+          if (session.subject === OFFICE_SESSION_SUBJECT) {
+            return yield* new ServerAuthInvalidCredentialError({});
+          }
+          const allowed = yield* officeAccess
+            .isSessionAllowedForRequest(request, session)
+            .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+          if (!allowed) {
+            return yield* new ServerAuthInvalidCredentialError({});
+          }
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
               diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,
@@ -1821,6 +1952,9 @@ export const make = Effect.gen(function* () {
     listConnectDevices,
     revokeConnectDevice,
     connectDevicesShowingCode,
+    listOfficeTrustedDevices,
+    addOfficeTrustedDevice,
+    removeOfficeTrustedDevice,
     issuePairingCredential,
     issueStartupPairingCredential,
     listPairingLinks,
@@ -1833,6 +1967,8 @@ export const make = Effect.gen(function* () {
     revokeClientSession,
     revokeOtherClientSessions,
     authenticateHttpRequest,
+    claimOfficeSocket,
+    closeOfficeSocket,
     authenticateWebSocketUpgrade,
     issueWebSocketTicket,
     issueStartupPairingUrl,

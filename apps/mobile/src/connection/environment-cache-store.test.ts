@@ -311,6 +311,7 @@ describe("mobile SQLite environment cache store", () => {
       expect(Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toBe(loaded);
       yield* store.saveThread(ENVIRONMENT_ID, loaded);
       expect(memory.schemaVersions.get(id)).toBe(COMPACT_THREAD_CACHE_SCHEMA_VERSION);
+      expect(Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toBe(loaded);
       expect(Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toEqual(
         snapshot,
       );

@@ -327,6 +327,37 @@ const linkAlso = (a: Effect.Success<ReturnType<typeof makeA>>, url: string, labe
   FROM peer_environment_links WHERE environment_id = ${box.environmentId}
 `;
 
+it.effect("lists a remote peer that answers after four seconds as reachable", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const started = yield* Deferred.make<void>();
+      const lookup = Promise.withResolvers<typeof LOOPBACK>();
+      const a = yield* makeA(laptop).pipe(
+        Effect.provideService(PeerNameLookup.Resolver, {
+          concurrent: 1,
+          lookup: () => {
+            Deferred.doneUnsafe(started, Effect.void);
+            return lookup.promise;
+          },
+        }),
+      );
+      const pairing = yield* b.auth.issuePairingCredential();
+      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+      yield* a.sql`
+        UPDATE peer_environment_links SET urls_json = ${JSON.stringify([underName(b, "box.tailnet.ts.net")])}
+        WHERE environment_id = ${box.environmentId}
+      `;
+
+      const listing = yield* a.links.list.pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust(Duration.seconds(4));
+      lookup.resolve(LOOPBACK);
+      expect((yield* Fiber.join(listing)).map((link) => link.status)).toEqual(["reachable"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("reaches a peer saved under a host name while other peers' names do not resolve", () =>
   Effect.scoped(
     Effect.gen(function* () {

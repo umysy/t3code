@@ -1,7 +1,11 @@
 import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useMemo } from "react";
 
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import {
+  useAssetUrlState,
+  useRefreshAssetUrl,
+  useResolveAssetUrlSuccess,
+} from "../../state/assets";
 import {
   isAbsolutePath,
   isAudioPreviewFile,
@@ -42,5 +46,8 @@ export function useWorkspaceFileAssetUrlState(props: {
   }, [absolutePath, relativePath, props.threadId, draftCwd]);
   const state = useAssetUrlState(props.environmentId, resource);
   const refresh = useRefreshAssetUrl(props.environmentId, resource);
-  return { ...state, resource, refresh };
+  const resolveSuccess = useResolveAssetUrlSuccess(props.environmentId, resource);
+  const resolve = async (options?: { readonly forceRefresh?: boolean }) =>
+    (await resolveSuccess(options))?.url ?? null;
+  return { ...state, resource, refresh, resolve };
 }

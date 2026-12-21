@@ -1,5 +1,8 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import { buildImagePreviewUrl } from "@t3tools/client-runtime/file-preview";
+import { observeImageResourceTiming } from "@t3tools/client-runtime/transfer-speed";
 import { useGT } from "gt-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MaximizeIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -13,9 +16,11 @@ import { previewErrorText } from "./previewFailureMessages";
 export default function PreviewImageContent(props: {
   readonly src: string;
   readonly name: string;
-  readonly mimeType?: string;
-  readonly onError?: (message: string) => void;
-  readonly isLocalFile?: boolean;
+  readonly mimeType?: string | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly sizeBytes?: number | undefined;
+  readonly onError?: ((message: string) => void) | undefined;
+  readonly isLocalFile?: boolean | undefined;
 }) {
   const gt = useGT();
   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
@@ -23,11 +28,67 @@ export default function PreviewImageContent(props: {
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
   const [loadAnyway, setLoadAnyway] = useState(false);
   const allowLargeFile = props.isLocalFile === true || loadAnyway || props.src.startsWith("blob:");
+  const resolvePreviewCandidate = () =>
+    props.isLocalFile === true
+      ? props.src
+      : buildImagePreviewUrl(props.src, {
+          maxWidth: 1280,
+          name: props.name,
+          mimeType: props.mimeType,
+          environmentId: props.environmentId,
+          sizeBytes: props.sizeBytes,
+        });
+  // Freeze the chosen variant per src so passive speed updates on load never re-fetch this image.
+  const [previewChoice, setPreviewChoice] = useState(() => ({
+    src: props.src,
+    isLocalFile: props.isLocalFile === true,
+    candidate: resolvePreviewCandidate(),
+  }));
+  if (
+    previewChoice.src !== props.src ||
+    previewChoice.isLocalFile !== (props.isLocalFile === true)
+  ) {
+    setPreviewChoice({
+      src: props.src,
+      isLocalFile: props.isLocalFile === true,
+      candidate: resolvePreviewCandidate(),
+    });
+  }
+  const previewCandidate = previewChoice.candidate;
+  const hasPreviewVariant = previewCandidate !== props.src;
+  const [fullLoadedForSrc, setFullLoadedForSrc] = useState<string | null>(null);
+  const [previewFailedForSrc, setPreviewFailedForSrc] = useState<string | null>(null);
+  const usePreview =
+    hasPreviewVariant && fullLoadedForSrc !== props.src && previewFailedForSrc !== props.src;
+  const displaySrc = usePreview ? previewCandidate : props.src;
   const [expanded, setExpanded] = useState(false);
   const [natural, setNatural] = useState({ width: 0, height: 0, src: props.src });
   const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+
+  // Load the full-resolution original only on demand (e.g. zoom >= 100%); clicking the image
+  // opens ExpandedImageDialog with props.src, and Save/Copy always use props.src.
+  // Avoiding an unconditional background full download prevents double downloads on slow links.
+  const shouldLoadFull = usePreview && viewport !== null && zoom !== null && zoom >= 1;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the full-resolution image off-screen when zoomed in and cancels on unmount
+  useEffect(() => {
+    if (!shouldLoadFull) return;
+    let cancelled = false;
+    const loader = new Image();
+    loader.onload = () => {
+      observeImageResourceTiming(loader.currentSrc || props.src, {
+        environmentId: props.environmentId,
+      });
+      if (!cancelled) setFullLoadedForSrc(props.src);
+    };
+    loader.src = props.src;
+    return () => {
+      cancelled = true;
+      loader.onload = null;
+      cancelDetachedImage(loader);
+    };
+  }, [shouldLoadFull, props.src, props.environmentId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Measure the image viewport before paint and observe resizes to keep fit-to-view scaling accurate.
   useLayoutEffect(() => {
     if (error) return;
@@ -127,28 +188,35 @@ export default function PreviewImageContent(props: {
           >
             <AttachmentImage
               ref={cancelDetachedImage}
+              environmentId={props.environmentId}
               name={props.name}
               mimeType={props.mimeType}
-              // A discarded render never mounts, so it cannot cancel a download it started.
-              src={viewport ? props.src : undefined}
+              isLocalFile={props.isLocalFile}
+              // Wait for viewport layout so a render discarded by Suspense before commit never
+              // leaks an uncanceled image fetch; the 0x0 box prevents painting before fit scale.
+              src={viewport ? displaySrc : undefined}
               allowLargeFile={allowLargeFile}
               alt={props.name}
               className="block max-w-none"
               // A cached image has its natural size before onLoad runs, so it stays at 0x0 until the
               // fit scale is known instead of painting at full size for a frame.
               style={
-                natural.width
+                natural.width && viewport
                   ? { width: natural.width * scale, height: natural.height * scale }
                   : { width: 0, height: 0 }
               }
-              onLoad={(event) =>
+              onLoad={(event) => {
                 setNatural({
                   width: event.currentTarget.naturalWidth,
                   height: event.currentTarget.naturalHeight,
-                  src: event.currentTarget.currentSrc,
-                })
-              }
+                  src: props.src,
+                });
+              }}
               onError={() => {
+                if (usePreview) {
+                  setPreviewFailedForSrc(props.src);
+                  return;
+                }
                 const message = gt`Unable to load image.`;
                 setError(message);
                 props.onError?.(message);

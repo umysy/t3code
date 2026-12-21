@@ -44,6 +44,7 @@ export interface ThreadTerminalGroup {
 
 export interface ChatImageAttachment extends ContractChatImageAttachment {
   readonly previewUrl?: string;
+  readonly sending?: boolean;
 }
 
 export interface ChatFileAttachment extends ContractChatFileAttachment {

@@ -37,6 +37,8 @@ import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { resetTransferSpeedEnvironment } from "../transferSpeed.ts";
+import { sharedCrossSessionImageCache } from "../imagePreviewCache.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
   connectionRouteId,
@@ -1627,6 +1629,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     );
     const connectedAt = yield* Clock.currentTimeMillis;
+    if (nextGeneration > 1) {
+      resetTransferSpeedEnvironment(target.environmentId);
+    }
     generation = nextGeneration;
     yield* Ref.set(activeLease, Option.some(connectedLease));
     yield* setLease(prepared, Option.some(connectedLease.prepared));
@@ -1831,6 +1836,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         latestFailure = error;
       }
       if (error._tag === "ConnectionBlockedError") {
+        void sharedCrossSessionImageCache.clearEnvironment(target.environmentId);
         const blockedIntent = yield* Ref.get(intent);
         yield* setState({
           desired: blockedIntent.desired,
@@ -1937,7 +1943,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }).pipe(
       Effect.flatMap((changed) =>
         changed
-          ? (network === "offline" ? Effect.void : forgetSilentRoutes).pipe(
+          ? Effect.sync(() => resetTransferSpeedEnvironment(target.environmentId)).pipe(
+              Effect.andThen(network === "offline" ? Effect.void : forgetSilentRoutes),
               Effect.andThen(clearPendingWakeupReason),
               Effect.andThen(signal({ _tag: "NetworkChanged", network })),
             )
@@ -1956,6 +1963,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
       Stream.runForEach((reason) =>
         Effect.gen(function* () {
+          if (reason === "network-changed") {
+            resetTransferSpeedEnvironment(target.environmentId);
+          }
           // A mobile app switch can hide a network change even after a brief suspension.
           const checkRoutes =
             reason === "network-changed" ||

@@ -52,7 +52,7 @@ import {
   StoredOrchestrationThreadSnapshot,
 } from "../platform/orchestrationCache.ts";
 import * as RpcSession from "../rpc/session.ts";
-import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { onThreadRequestsResolved, type ThreadRequestsResolved } from "./threadRequests.ts";
 import { MAX_AUTO_CONTINUE_HISTORY_PAGES } from "./threadHistoryMerge.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -718,6 +718,39 @@ describe("EnvironmentThreads", () => {
         expect(settled.status).toBe(status);
         expect(yield* Ref.get(harness.loaderCalls)).toBe(after);
       }),
+  );
+
+  it.effect("revalidates a restored projection even when its cursor did not change", () =>
+    Effect.gen(function* () {
+      const original = v2MessageRow("Old body", 0);
+      const saved = yield* Deferred.make<OrchestrationV2ThreadDetailSnapshot>();
+      const harness = yield* makeHarness({
+        saveThread: (_, value) => Deferred.succeed(saved, value).pipe(Effect.asVoid),
+        cached: { ...BASE_PROJECTION, turnItems: [original.item], visibleTurnItems: [original] },
+        socketSnapshots: true,
+        completionMarker: true,
+      });
+      const updated = v2MessageRow("Updated body", 0);
+      const restored = {
+        ...BASE_PROJECTION,
+        turnItems: [updated.item],
+        visibleTurnItems: [updated],
+      };
+      yield* Queue.offer(harness.inputs, snapshot(restored, CACHED_SNAPSHOT_SEQUENCE));
+      yield* Queue.offer(harness.inputs, synchronized());
+      const live = yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+      expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
+      expect(Option.getOrThrow(live.data).visibleTurnItems[0]?.item).toMatchObject({
+        text: "Updated body",
+      });
+      yield* TestClock.adjust("500 millis");
+      const written = yield* Deferred.await(saved);
+      expect(written.projection.visibleTurnItems[0]?.item).toMatchObject({ text: "Updated body" });
+      yield* harness.replaceSession;
+      yield* awaitSubscriptionCount(harness, 2);
+      expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      expect(yield* Ref.get(harness.loaderCalls)).toBe(0);
+    }),
   );
 
   it.effect("resumes a warm cache via afterSequence without an HTTP fetch", () =>

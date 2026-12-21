@@ -43,11 +43,14 @@ const PROJECT = {
 
 const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   const metadataRequests: string[][] = [];
+  const readRequests: Array<{ maxBytes?: number; ifRevision?: string }> = [];
   const file = { byteLength: 5 };
   const readResponse = {
     wait: Effect.void as Effect.Effect<void, ProjectReadFileError>,
     missing: false,
     contents: "old",
+    fileRevision: undefined as string | undefined,
+    partialHeadContents: undefined as string | undefined,
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new BearerConnectionTarget({
@@ -59,10 +62,39 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
       Option.some({
         client: {
           [WS_METHODS.projectsEnsureScratch]: () => Effect.succeed({ projectId: PROJECT_ID }),
-          [WS_METHODS.projectsReadFile]: () =>
+          [WS_METHODS.projectsReadFile]: (input: { maxBytes?: number; ifRevision?: string }) =>
             Effect.gen(function* () {
+              readRequests.push({
+                ...(input.maxBytes === undefined ? {} : { maxBytes: input.maxBytes }),
+                ...(input.ifRevision === undefined ? {} : { ifRevision: input.ifRevision }),
+              });
               const byteLength = file.byteLength;
               yield* readResponse.wait;
+              if (
+                readResponse.fileRevision !== undefined &&
+                input.ifRevision === readResponse.fileRevision
+              ) {
+                return decodeReadFileResult({
+                  relativePath: "foo",
+                  byteLength,
+                  contents: "",
+                  truncated: false,
+                  fileRevision: readResponse.fileRevision,
+                  notModified: true,
+                });
+              }
+              if (input.maxBytes !== undefined && readResponse.partialHeadContents !== undefined) {
+                return decodeReadFileResult({
+                  relativePath: "foo",
+                  byteLength,
+                  contents: readResponse.partialHeadContents,
+                  truncated: false,
+                  partialHead: true,
+                  ...(readResponse.fileRevision !== undefined
+                    ? { fileRevision: readResponse.fileRevision }
+                    : {}),
+                });
+              }
               return decodeReadFileResult(
                 readResponse.missing
                   ? {
@@ -77,6 +109,9 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
                       byteLength,
                       contents: readResponse.contents,
                       truncated: false,
+                      ...(readResponse.fileRevision !== undefined
+                        ? { fileRevision: readResponse.fileRevision }
+                        : {}),
                     },
               );
             }),
@@ -144,7 +179,15 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   const openScratch = Effect.exit(
     commands.openScratch.run(registry, { environmentId: ENVIRONMENT_ID, input: {} }),
   );
-  return { registry, storedProject, openScratch, commands, metadataRequests, readResponse };
+  return {
+    registry,
+    storedProject,
+    openScratch,
+    commands,
+    metadataRequests,
+    readRequests,
+    readResponse,
+  };
 });
 
 describe("readFile", () => {
@@ -175,6 +218,64 @@ describe("readFile", () => {
       h.registry.mount(query);
       expect(yield* readContents).toBe("saved elsewhere");
     }),
+  );
+
+  it.effect(
+    "reads full contents in a single request on cold open and revalidates unchanged files via ifRevision",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        h.readResponse.contents = "full body content";
+        h.readResponse.partialHeadContents = "full";
+        h.readResponse.fileRevision = "rev-1";
+        const query = h.commands.readFile({
+          environmentId: ENVIRONMENT_ID,
+          input: { cwd: "/repo", relativePath: "foo" },
+        });
+        const seen: Array<{ contents: string; partialHead?: boolean; readOnly?: boolean }> = [];
+        const unsubscribe = h.registry.subscribe(
+          query,
+          (result) => {
+            if (AsyncResult.isSuccess(result)) {
+              seen.push({
+                contents: result.value.contents,
+                ...(result.value.readOnly ? { readOnly: true } : {}),
+                ...(result.value.partialHead ? { partialHead: true } : {}),
+              });
+            }
+          },
+          { immediate: true },
+        );
+        const settled = yield* AtomRegistry.getResult(h.registry, query, {
+          suspendOnWaiting: true,
+        });
+        unsubscribe();
+        // Cold open must issue exactly one full read without a serial 8 KiB partialHead request.
+        expect(h.readRequests).toEqual([{}]);
+        expect(seen).toEqual([{ contents: "full body content" }]);
+        expect(settled.contents).toBe("full body content");
+        expect(settled.partialHead).toBeUndefined();
+        expect(settled.readOnly).toBeUndefined();
+
+        // Revalidating an unchanged file sends ifRevision and preserves the exact cached object.
+        h.registry.refresh(query);
+        const revalidated = yield* AtomRegistry.getResult(h.registry, query, {
+          suspendOnWaiting: true,
+        });
+        expect(h.readRequests.at(-1)).toEqual({ ifRevision: "rev-1" });
+        expect(revalidated).toBe(settled);
+
+        // Changing the file on disk invalidates ifRevision and returns fresh contents in one request.
+        h.readResponse.contents = "updated body";
+        h.readResponse.fileRevision = "rev-2";
+        h.registry.refresh(query);
+        const updated = yield* AtomRegistry.getResult(h.registry, query, {
+          suspendOnWaiting: true,
+        });
+        expect(h.readRequests).toHaveLength(3);
+        expect(updated.contents).toBe("updated body");
+        expect(updated.fileRevision).toBe("rev-2");
+      }),
   );
 });
 

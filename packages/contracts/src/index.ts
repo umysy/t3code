@@ -6,6 +6,7 @@ export * from "./composerContextClipboard.ts";
 export * from "./background.ts";
 export * from "./acpRegistry.ts";
 export * from "./auth.ts";
+export * from "./officeAccess.ts";
 export * from "./environment.ts";
 export * from "./environmentHttp.ts";
 export * from "./relayClient.ts";
@@ -74,7 +75,12 @@ export * from "./workflow.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./rpc.ts";
-export { AccountPoolRpcError, type AccountPoolState } from "./fork/accountPool.ts";
+export {
+  AccountPoolRpcError,
+  type AccountPoolState,
+  type CmaModeInput,
+  type CmaState,
+} from "./fork/accountPool.ts";
 export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";
 export * from "./agentFeedback.ts";

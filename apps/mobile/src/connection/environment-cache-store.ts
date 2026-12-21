@@ -1,13 +1,15 @@
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-  decodeStoredThreadSnapshot,
+  makeDecodedThreadCache,
   Persistence,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
   yieldToHostTimer,
 } from "@t3tools/client-runtime/platform";
+import { sharedFilePreviewTextCache } from "@t3tools/client-runtime/file-preview";
+import { sharedCrossSessionImageCache } from "@t3tools/client-runtime/image-preview-cache";
 import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
 import {
   type EnvironmentId,
@@ -141,6 +143,9 @@ function loadDecodedCache<A, B, E>(input: {
   );
 }
 
+const decodedThreadKey = (environmentId: string, threadId: string) =>
+  JSON.stringify([environmentId, threadId]);
+
 export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   const database = yield* MobileDatabase.MobileDatabase;
   attachProjectFaviconDatabase(database);
@@ -153,28 +158,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
     yieldToHost: yieldToScrollIdle,
   });
   const threadWriteOrder = makeThreadCacheWriteOrder();
-  type DecodedThread = Effect.Success<ReturnType<typeof decodeStoredThreadSnapshot>>;
-  const decodedThreads = new Map<string, { raw: string; value: DecodedThread }>();
-  const decodeThread = Effect.fn("MobileEnvironmentCache.decodeThread")(function* (
-    raw: string,
-    key: string,
-  ) {
-    const hit = decodedThreads.get(key);
-    decodedThreads.delete(key);
-    if (hit?.raw === raw) {
-      decodedThreads.set(key, hit);
-      return hit.value;
-    }
-    const value = yield* decodeStoredThreadSnapshot(raw);
-    if (raw.length <= 512 * 1024) {
-      decodedThreads.set(key, { raw, value });
-      if (decodedThreads.size > 8) {
-        const oldest = decodedThreads.keys().next().value;
-        if (oldest !== undefined) decodedThreads.delete(oldest);
-      }
-    }
-    return value;
-  });
+  const { decodeThread, remember, entries: decodedThreads } = makeDecodedThreadCache();
   return Persistence.EnvironmentCacheStore.of({
     loadShell: Effect.fn("MobileEnvironmentCache.loadShell")((environmentId) =>
       loadDecodedCache({
@@ -221,21 +205,21 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           .pipe(Effect.mapError(mapDatabaseError("save-shell")));
       },
     ),
-    loadThread: Effect.fn("MobileEnvironmentCache.loadThread")((environmentId, threadId) =>
-      loadDecodedCache({
+    loadThread: Effect.fn("MobileEnvironmentCache.loadThread")(function* (environmentId, threadId) {
+      return yield* loadDecodedCache({
         database,
         environmentId,
         kind: "thread",
         isCurrent: threadWriteOrder.beginRead(environmentId, threadId),
         cacheKey: threadId,
         operation: "load-thread",
-        decode: (raw) => decodeThread(raw, JSON.stringify([environmentId, threadId])),
+        decode: (raw) => decodeThread(raw, decodedThreadKey(environmentId, threadId)),
         select: (stored) =>
           stored.environmentId === environmentId && stored.threadId === threadId
             ? Option.some(stored.snapshot)
             : Option.none(),
-      }),
-    ),
+      });
+    }),
     saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(function* (environmentId, snapshot) {
       const threadId = snapshot.projection.thread.id;
       const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
@@ -261,9 +245,20 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
             encoded,
           ),
       }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
+      if (isLatest()) {
+        const key = decodedThreadKey(environmentId, threadId);
+        if (Option.isSome(payload))
+          remember(key, payload.value, {
+            schemaVersion: COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+            environmentId,
+            threadId,
+            snapshot,
+          });
+        else decodedThreads.delete(key);
+      }
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
-      decodedThreads.delete(JSON.stringify([environmentId, threadId]));
+      decodedThreads.delete(decodedThreadKey(environmentId, threadId));
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
         .removeCache(environmentId, "thread", threadId)
@@ -342,8 +337,27 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
     ),
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
       decodedThreads.clear();
+      sharedFilePreviewTextCache.clearByPrefix(`${environmentId}:`);
       threadWriteOrder.clearEnvironment(environmentId);
-      return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
+      const clearPlatformImageCache = async () => {
+        await sharedCrossSessionImageCache.clearEnvironment(environmentId);
+        try {
+          const { clearPdfPreviewCacheForEnvironment } = await import("../lib/pdfPreview");
+          await clearPdfPreviewCacheForEnvironment(environmentId);
+        } catch {
+          // Non-native test environments may not load expo modules.
+        }
+        try {
+          const { Image } = await import("expo-image");
+          await Promise.allSettled([Image.clearMemoryCache?.(), Image.clearDiskCache?.()]);
+        } catch {
+          // Non-native test environments may not load expo-image.
+        }
+      };
+      return Effect.promise(clearPlatformImageCache).pipe(
+        Effect.andThen(
+          Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)),
+        ),
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.mapError(mapDatabaseError("clear-environment")),
       );

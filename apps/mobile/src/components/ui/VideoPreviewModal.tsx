@@ -12,7 +12,7 @@ import { usePreviewPresentation, videoPreviewKey } from "../../lib/previewPresen
 import { fullscreenVideoClosed, fullscreenVideoOpened } from "../../lib/videoAudioSession";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import { mediaVideoPreviewUri, type VideoPreviewSource } from "../../lib/videoPreviewSource";
-import { refreshAssetUrl } from "../../state/assets";
+import { refreshAssetUrl, resolveAssetUrl } from "../../state/assets";
 import { usePreparedConnection } from "../../state/session";
 import {
   acquireAudioSession,
@@ -49,12 +49,14 @@ function NativeVideoPreview(props: {
     source.type === "media" && "environmentId" in source ? source.environmentId : null;
   const preparedConnection = usePreparedConnection(environmentId);
   const name = source.type === "media" ? source.name : source.attachment.name;
-  // Mints a fresh URL for each presentation: AVKit retains the URL and offers no retry,
-  // so a cached link that expired while the app was suspended would fail to play.
+  // Reuse a valid session-current URL when available; fall back to refresh on miss/expiry/reconnect.
   const resolvePlaybackUrl = useEffectEvent(async (): Promise<string> => {
     if (source.type !== "media") throw new Error(m(msg("Could not load this video.")));
     if (!("resource" in source)) return source.uri;
-    const url = await refreshAssetUrl(source.environmentId, source.resource).catch(() => null);
+    const url = await (resolveAssetUrl ?? refreshAssetUrl)(
+      source.environmentId,
+      source.resource,
+    ).catch(() => null);
     const playbackUrl = mediaVideoPreviewUri(source, url);
     if (playbackUrl !== null) return playbackUrl;
     throw new Error(

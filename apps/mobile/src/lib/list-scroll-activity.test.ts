@@ -3,9 +3,35 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 
-import { isListScrolling, setListScrolling, waitUntilScrollIdle } from "./list-scroll-activity";
+import {
+  isListScrolling,
+  setListScrolling,
+  subscribeScrollIdle,
+  waitUntilScrollIdle,
+} from "./list-scroll-activity";
 
 describe("list-scroll-activity", () => {
+  it("resumes prefetch after each scroll until the feed unsubscribes", () => {
+    const owner = {};
+    let resumes = 0;
+    const unsubscribe = subscribeScrollIdle(() => {
+      resumes += 1;
+    });
+    try {
+      setListScrolling(true, owner);
+      setListScrolling(false, owner);
+      setListScrolling(true, owner);
+      setListScrolling(false, owner);
+      expect(resumes).toBe(2);
+    } finally {
+      unsubscribe();
+      setListScrolling(false, owner);
+    }
+    setListScrolling(true, owner);
+    setListScrolling(false, owner);
+    expect(resumes).toBe(2);
+  });
+
   it.effect("waits until all active scrollers settle", () =>
     Effect.gen(function* () {
       const ownerA = {};

@@ -1,11 +1,13 @@
 import type { EnvironmentId, ToolActivityIcon } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { createContext, type ReactNode, use } from "react";
+import { createContext, type ReactNode, use, useMemo } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 
-const McpServerIconsCtx = createContext<ReadonlyMap<string, ToolActivityIcon>>(new Map());
+const EMPTY_MCP_SERVER_ICONS: ReadonlyMap<string, ToolActivityIcon> = new Map();
+const McpServerIconsCtx =
+  createContext<ReadonlyMap<string, ToolActivityIcon>>(EMPTY_MCP_SERVER_ICONS);
 
 /**
  * The environment's MCP server icons, fetched once for a whole feed. Tool rows carry only their
@@ -24,12 +26,17 @@ export function McpServerIconsProvider({
   const icons = useEnvironmentQuery(
     gatewayOn ? serverEnvironment.mcpServerIcons({ environmentId, input: {} }) : null,
   ).data?.icons;
-  const byName = new Map(
-    Object.entries(icons ?? {}).map(([name, logoUrl]) => [
-      name.toLowerCase(),
-      { _tag: "themed-logo" as const, logoUrl },
-    ]),
-  );
+  const byName = useMemo(() => {
+    if (!icons) return EMPTY_MCP_SERVER_ICONS;
+    const entries = Object.entries(icons);
+    if (entries.length === 0) return EMPTY_MCP_SERVER_ICONS;
+    return new Map(
+      entries.map(([name, logoUrl]) => [
+        name.toLowerCase(),
+        { _tag: "themed-logo" as const, logoUrl },
+      ]),
+    );
+  }, [icons]);
   return <McpServerIconsCtx value={byName}>{children}</McpServerIconsCtx>;
 }
 

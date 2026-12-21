@@ -48,38 +48,41 @@ function isoFromEpochSeconds(value: number | null | undefined): string | undefin
 
 function kindForDuration(mins: number): ServerProviderUsageWindow["kind"] {
   if (mins >= MONTH_MINS) return "monthly";
-  if (mins >= WEEK_MINS) return "weekly";
-  return "session";
+  if (mins === WEEK_MINS) return "weekly";
+  return mins === SESSION_MINS ? "session" : "other";
 }
 
 function labelForKind(kind: ServerProviderUsageWindow["kind"]): string {
+  if (kind === "other") return "Quota";
   return kind === "session" ? "Session" : kind === "weekly" ? "Weekly" : "Monthly";
 }
 
-/** primary/secondary are positions; without windowDurationMins, paid plans use 5-hour/weekly windows and Free/Go use monthly. */
 function codexRateLimitsToWindows(
   snapshot: CodexRateLimitSnapshot,
 ): ReadonlyArray<ServerProviderUsageWindow> {
   // Keep model-specific limits out of main allowance rows; older CLIs omit limit IDs.
   if (snapshot.limitId && snapshot.limitId !== "codex") return [];
-  const isMonthlyPlan = snapshot.planType === "free" || snapshot.planType === "go";
   const positions = [
-    ["primary", snapshot.primary, isMonthlyPlan ? MONTH_MINS : SESSION_MINS],
-    ["secondary", snapshot.secondary, WEEK_MINS],
+    ["primary", snapshot.primary],
+    ["secondary", snapshot.secondary],
   ] as const;
   const windows: ServerProviderUsageWindow[] = [];
-  for (const [id, window, fallbackMins] of positions) {
+  for (const [id, window] of positions) {
     if (!window || !Number.isFinite(window.usedPercent)) continue;
-    const windowDurationMins =
-      typeof window.windowDurationMins === "number" ? window.windowDurationMins : fallbackMins;
-    const kind = kindForDuration(windowDurationMins);
+    const windowDurationMins = window.windowDurationMins ?? undefined;
+    if (
+      windowDurationMins !== undefined &&
+      (!Number.isFinite(windowDurationMins) || windowDurationMins <= 0)
+    )
+      continue;
+    const kind = windowDurationMins === undefined ? "other" : kindForDuration(windowDurationMins);
     const resetsAt = isoFromEpochSeconds(window.resetsAt);
     windows.push({
       id,
       kind,
       label: labelForKind(kind),
       usedPercent: clampPercent(window.usedPercent),
-      windowDurationMins,
+      ...(windowDurationMins === undefined ? {} : { windowDurationMins }),
       ...(resetsAt ? { resetsAt } : {}),
     });
   }

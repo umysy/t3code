@@ -13947,7 +13947,6 @@
   "e0ba31a8b02bd1a8": "Turn on",
   "3f540ba4dcf8ee6f": "Could not load account rotation settings.",
   "2dccc81f27883cf1": "Could not update account rotation settings.",
-  "70b6a318cf36c417": ["5-hour quota: ", ["remaining"], "% left. Open usage limits"],
   "a98bcc99ff195b8b": ["5h ", ["remaining"], "% · resets ", ["duration"]],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "d3d24642b6a01962": ["Best ", ["remaining"], "%"],
@@ -14001,5 +14000,14 @@
   "b801a211784b5ec2": "First message visible",
   "3bcde1a965e2abdb": "Thread synchronized",
   "6497e74d636bbfa6": "CMA can read account data at most once a minute",
-  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model."
+  "f7b1f0b5dd969469": "OpenAI is at capacity for this model right now. Try again shortly or pick another model.",
+  "396e9bd8ee4eefd7": "Sign in to Codex and verify the selected account.",
+  "ac0720d1218674f6": "Check the Codex binary, home and proxy settings.",
+  "2c6c223b89561090": "The accounts or rotation settings do not match. Review them before switching.",
+  "03f9c86ba176f6c3": "Check the Codex and CMA installations and permissions.",
+  "905369387d37071d": "Switch failed. Check the current mode and try again.",
+  "292fd068cf521691": "Waiting for active Codex tasks to finish.",
+  "78fbef1292d8b1aa": "Interrupt tasks and switch now",
+  "deac3ea8d60804a3": "Disable",
+  "4a28b56ab348075e": "Enable"
 }

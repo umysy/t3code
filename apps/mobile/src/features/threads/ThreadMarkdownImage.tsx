@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { buildImagePreviewUrl } from "@t3tools/client-runtime/file-preview";
 import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Image } from "expo-image";
+import { useImageTransfer } from "../../lib/useImageTransfer";
 import { T, useGT } from "gt-react-native";
 import { createContext, useContext, useId, useState } from "react";
 import { fetch } from "expo/fetch";
@@ -98,6 +100,7 @@ export function ThreadMarkdownImageView(props: {
   readonly sourceKey: string;
   readonly sourceIdentifier?: string;
   readonly cacheKey?: string | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly unavailable: boolean;
   readonly unavailableDetail?: string | undefined;
   readonly alt: string | null;
@@ -202,6 +205,9 @@ export function ThreadMarkdownImageView(props: {
               ) : (
                 <ThreadMarkdownImageRequest
                   uri={props.uri}
+                  name={props.actionsSource?.name ?? props.alt ?? undefined}
+                  mimeType={props.actionsSource?.mimeType}
+                  environmentId={props.environmentId}
                   cacheKey={props.cacheKey}
                   onLoad={(size) =>
                     // Only the first decode counts: later loads report the bitmap
@@ -231,24 +237,61 @@ export function ThreadMarkdownImageView(props: {
 
 function ThreadMarkdownImageRequest(props: {
   readonly uri: string;
+  readonly name?: string | undefined;
+  readonly mimeType?: string | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly cacheKey: string | undefined;
   readonly onLoad: (sourceSize: ImageSize) => void;
   readonly onError: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [previewFailedUri, setPreviewFailedUri] = useState<string | null>(null);
+  const resolvePreviewUri = () =>
+    buildImagePreviewUrl(props.uri, {
+      maxWidth: 960,
+      name: props.name,
+      mimeType: props.mimeType,
+      environmentId: props.environmentId,
+    });
+  const [previewChoice, setPreviewChoice] = useState(() => ({
+    uri: props.uri,
+    previewUri: resolvePreviewUri(),
+  }));
+  if (previewChoice.uri !== props.uri) {
+    setPreviewChoice({ uri: props.uri, previewUri: resolvePreviewUri() });
+  }
+  const previewUri = previewChoice.previewUri;
+  const usingPreview = previewUri !== props.uri && previewFailedUri !== props.uri;
+  const resolvedUri = usingPreview ? previewUri : props.uri;
+  const transfer = useImageTransfer(resolvedUri, props.environmentId);
+  const resolvedCacheKey =
+    props.cacheKey === undefined
+      ? undefined
+      : usingPreview
+        ? `${props.cacheKey}:p960`
+        : props.cacheKey;
 
   return (
     <>
       <Image
-        source={{ uri: props.uri, cacheKey: props.cacheKey }}
+        source={{ uri: resolvedUri, cacheKey: resolvedCacheKey }}
         contentFit="contain"
         cachePolicy="memory-disk"
         accessible={false}
+        onLoadStart={transfer.reset}
+        onProgress={transfer.onProgress}
         onLoad={(event) => {
+          transfer.onLoad(event);
           setLoaded(true);
           props.onLoad(event.source);
         }}
-        onError={props.onError}
+        onError={() => {
+          if (usingPreview) {
+            setPreviewFailedUri(props.uri);
+            return;
+          }
+          props.onError();
+        }}
         style={{ width: "100%", height: "100%", opacity: loaded ? 1 : 0 }}
       />
       {loaded ? null : <ThreadMarkdownImageLoading />}
@@ -312,6 +355,7 @@ export function ThreadMarkdownImage(props: {
   return (
     <ThreadMarkdownImageView
       uri={assetUrl._tag === "Success" ? assetUrl.url + (props.srcFragment ?? "") : null}
+      environmentId={props.environmentId}
       cacheKey={
         assetUrl._tag === "Success"
           ? assetImageCacheKey(props.environmentId, props.resource, assetUrl.fileRevision)

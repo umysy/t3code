@@ -14335,16 +14335,6 @@
   ],
   "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
-  "b089e0792d542bed": [
-    "T3 Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "polityka prywatności"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Zobacz",
     " ",
@@ -20662,7 +20652,6 @@
   ],
   "f21837892a7c1322": "Zobacz swoje agenty, zaimportuj projekty i skonfiguruj telefon.",
   "4caaafb5bd6e5556": "Informacje prawne",
-  "3f03f3e80b3c8c28": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera T3 Code.",
   "839480a750be0623": ["Jak przetwarzamy Twoje dane. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez T3 Code.",
   "e39a57514be028e9": "Przegląd",
@@ -25114,10 +25103,8 @@
   "688280f8a1e75025": "Wyłącz",
   "3f540ba4dcf8ee6f": "Nie udało się wczytać ustawień rotacji kont.",
   "2dccc81f27883cf1": "Nie udało się zaktualizować ustawień rotacji kont.",
-  "70b6a318cf36c417": ["Limit 5-godzinny: pozostało ", ["remaining"], "%. Otwórz limity użycia"],
   "f6ffd69460209af4": ["5h ", ["remaining"], "%"],
   "9b3f4ac614efd076": ["Pozostało ", ["remaining"], "% · reset ", ["time"]],
-  "259a7be5d0298290": ["Najbardziej dostępne: ", ["account"], " (5h ", ["remaining"], "%)"],
   "ccc9ab7606756a70": "Odnawia się dzisiaj",
   "15c1adc9778f078f": [
     [
@@ -25170,5 +25157,24 @@
   "9d07ed44f7aa75ea": "Za dużo żądań. Poczekaj chwilę i spróbuj ponownie.",
   "69ca198d523ba0ce": "Połączenie przerwane. Przed ponowieniem sprawdź ostatnią odpowiedź.",
   "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę",
-  "f7b1f0b5dd969469": "OpenAI osiągnęło obecnie limit obciążenia dla tego modelu. Spróbuj ponownie za chwilę lub wybierz inny model."
+  "f7b1f0b5dd969469": "OpenAI osiągnęło obecnie limit obciążenia dla tego modelu. Spróbuj ponownie za chwilę lub wybierz inny model.",
+  "396e9bd8ee4eefd7": "Zaloguj się do Codex i sprawdź wybrane konto.",
+  "ac0720d1218674f6": "Sprawdź plik wykonywalny, katalog domowy i ustawienia proxy Codex.",
+  "2c6c223b89561090": "Konta lub ustawienia rotacji różnią się. Sprawdź je przed zmianą.",
+  "03f9c86ba176f6c3": "Sprawdź instalację i uprawnienia Codex oraz CMA.",
+  "905369387d37071d": "Zmiana nie powiodła się. Sprawdź bieżący tryb i spróbuj ponownie.",
+  "292fd068cf521691": "Oczekiwanie na zakończenie aktywnych zadań Codex.",
+  "78fbef1292d8b1aa": "Przerwij zadania i przełącz teraz",
+  "423bf0fb5c489b8d": "Potwierdź",
+  "03d93c697ad1a520": "Nie udało się wczytać zaufanych urządzeń biurowych",
+  "f459c51c0c240c3a": "Nie udało się dodać zaufanego urządzenia",
+  "70bd0700e694a737": "Nie udało się usunąć zaufanego urządzenia",
+  "b4f5edc07fe44a0d": "Zaufane urządzenia biurowe",
+  "c8891ec5b5b55676": "Zaufane komputery osobiste i serwery mogą się łączyć przy użyciu standardowej autoryzacji T3 bez wpisywania biurowego kodu weryfikacyjnego.",
+  "795f6b613f378165": "Usuń",
+  "1c7b4ed9004389ed": "Odcisk klucza urządzenia",
+  "f8d39062af4419b9": "Etykieta urządzenia (opcjonalnie)",
+  "6f2a23797f300fd3": "Wczytywanie zaufanych urządzeń…",
+  "b869c38d23e399d4": "Nie dodano jeszcze zaufanych urządzeń.",
+  "da544f4e9f22555d": "Dodaj urządzenie"
 }

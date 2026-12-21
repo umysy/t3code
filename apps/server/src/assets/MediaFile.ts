@@ -25,15 +25,6 @@ class MediaFileReadError extends Schema.TaggedError<MediaFileReadError>()("Media
   }
 }
 
-class MediaFileStatError extends Schema.TaggedError<MediaFileStatError>()("MediaFileStatError", {
-  path: Schema.String,
-  cause: Schema.Defect(),
-}) {
-  override get message(): string {
-    return `Failed to read metadata for media file '${this.path}'.`;
-  }
-}
-
 export interface OpenMediaFile {
   readonly handle: NodeFSP.FileHandle;
   readonly info: NodeFS.BigIntStats;
@@ -102,10 +93,17 @@ export const mediaFileRevision = (info: NodeFS.BigIntStats) =>
   `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
 
 /** Follows links, as serving the path does. Null when nothing can be read there. */
-export const readFileRevision = (filePath: string) =>
+export const readFileBigIntStat = (filePath: string) =>
   Effect.promise(() =>
-    NodeFSP.stat(filePath, { bigint: true }).then(mediaFileRevision, () => null),
+    NodeFSP.stat(filePath, { bigint: true }).then(
+      (st) => (st.isFile() ? st : null),
+      () => null,
+    ),
   );
+
+/** Follows links, as serving the path does. Null when nothing can be read there. */
+export const readFileRevision = (filePath: string) =>
+  Effect.map(readFileBigIntStat(filePath), (st) => (st ? mediaFileRevision(st) : null));
 
 export const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteCount: number) =>
   Effect.tryPromise({
@@ -117,15 +115,52 @@ export const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteC
     catch: (cause) => new MediaFileReadError({ path: filePath, cause }),
   });
 
-export const statMediaFile = Effect.fn("statMediaFile")(function* (
-  filePath: string,
+/** Reads a validated media descriptor into memory up to `maxBytes`; returns null if larger. */
+export async function readBoundedMediaFile(
   file: OpenMediaFile,
-) {
-  return yield* Effect.tryPromise({
-    try: () => file.handle.stat({ bigint: true }),
-    catch: (cause) => new MediaFileStatError({ path: filePath, cause }),
-  });
-});
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const size = Number(file.info.size);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes) return null;
+  return readMediaBytes(file, 0, size);
+}
+
+export async function readMediaBytes(
+  file: Pick<OpenMediaFile, "handle">,
+  start: number,
+  size: number,
+): Promise<Uint8Array> {
+  const buffer = Buffer.allocUnsafe(size);
+  let offset = 0;
+  while (offset < size) {
+    const { bytesRead } = await file.handle.read(buffer, offset, size - offset, start + offset);
+    if (bytesRead <= 0) break;
+    offset += bytesRead;
+  }
+  return offset === size ? buffer : buffer.subarray(0, offset);
+}
+
+/** Opens a path read-only with non-blocking / no-follow flags when available for bounded preview reads. */
+export async function openReadOnlyPreviewHandle(filePath: string): Promise<NodeFSP.FileHandle> {
+  return NodeFSP.open(filePath, NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NONBLOCK ?? 0));
+}
+
+export async function readPreviewRange(
+  filePath: string,
+  start: number,
+  size: number,
+): Promise<Uint8Array> {
+  const handle = await openReadOnlyPreviewHandle(filePath);
+  try {
+    return await readMediaBytes({ handle }, start, size);
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function readPreviewPrefix(filePath: string, size: number): Promise<Uint8Array> {
+  return readPreviewRange(filePath, 0, size);
+}
 
 export const streamMediaFile = (file: OpenMediaFile, offset: bigint, bytesToRead: bigint) => {
   const start = Number(offset);

@@ -47,6 +47,7 @@ import {
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
+import { encodePng } from "./assets/imagePreview.ts";
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
@@ -201,6 +202,9 @@ describe("browser API CORS", () => {
       );
       expect(getResponse.headers.get("access-control-expose-headers")?.toLowerCase()).toContain(
         "etag",
+      );
+      expect(getResponse.headers.get("access-control-expose-headers")?.toLowerCase()).toContain(
+        "content-range",
       );
     } finally {
       await dispose();
@@ -745,6 +749,15 @@ describe("video asset byte ranges", () => {
       expect(image.status).toBe(206);
       expect(image.headers.get("accept-ranges")).toBe("bytes");
       expect(yield* Effect.promise(() => image.text())).toBe("01");
+      const text = yield* assetFileResponse(
+        { path: file, mimeType: "text/plain" },
+        "bytes=0-1048576",
+      );
+      expect(text.body._tag).toBe("Uint8Array");
+      const preview = HttpServerResponse.toWeb(text);
+      expect(preview.status).toBe(206);
+      expect(preview.headers.get("content-range")).toBe("bytes 0-9/10");
+      expect(yield* Effect.promise(() => preview.text())).toBe("0123456789");
       for (const mimeType of ["text/plain", "text/csv", "application/octet-stream"]) {
         for (const [range, expected, status] of [
           ["bytes=2-5", "2345", 206],
@@ -1326,6 +1339,15 @@ describe("asset conditional requests", () => {
       const file = yield* openMediaFile(canonicalPath);
       if (!file) throw new Error("Expected an opened media file");
 
+      const probe = yield* assetFileResponse(
+        { path: canonicalPath, file, mimeType: "video/mp4" },
+        "bytes=6-9",
+      );
+      expect(probe.body._tag).toBe("Uint8Array");
+      const probeResponse = HttpServerResponse.toWeb(probe);
+      expect(probeResponse.headers.get("cache-control")).toBe("private, no-store");
+      expect(probeResponse.headers.get("content-range")).toBe("bytes 6-9/11");
+      expect(yield* Effect.promise(() => probeResponse.text())).toBe("byte");
       for (const asset of [
         { path: canonicalPath, mimeType: "video/mp4" },
         { path: canonicalPath, file, mimeType: "audio/wav" },
@@ -1369,6 +1391,174 @@ describe("asset conditional requests", () => {
       expect(response.headers.get("last-modified")).toBeNull();
       expect(yield* Effect.promise(() => response.text())).toBe("png-without-mtime");
     }).pipe(Effect.provide(layerFileResponse)),
+  );
+
+  it.effect(
+    "serves on-demand image previews with ETag revalidation while keeping original and download paths untouched",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-image-preview-http-" });
+        const filePath = path.join(directory, "photo.png");
+        const w = 1200;
+        const h = 800;
+        const rgba = new Uint8Array(w * h * 4);
+        let seed = 0x13579bdf;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const i = (y * w + x) * 4;
+            const noise = (seed >>> 26) & 0x1f;
+            rgba[i] = Math.min(255, Math.floor((x / w) * 220) + noise);
+            rgba[i + 1] = Math.min(255, Math.floor((y / h) * 220) + noise);
+            rgba[i + 2] = Math.min(255, (((x + y) >>> 2) & 0xc0) + noise);
+            rgba[i + 3] = 255;
+          }
+        }
+        const pngBytes = encodePng(rgba, w, h);
+        yield* fs.writeFile(filePath, pngBytes);
+
+        const preview = HttpServerResponse.toWeb(
+          yield* assetFileResponse({
+            path: filePath,
+            mimeType: "image/png",
+            imagePreview: { maxWidth: 640, quality: 80 },
+          }),
+        );
+        expect(preview.status).toBe(200);
+        expect(preview.headers.get("content-type")).toBe("image/jpeg");
+        expect(preview.headers.get("x-t3-image-preview")).toBe("1");
+        expect(preview.headers.get("cache-control")).toBe("private, max-age=3600");
+        const previewEtag = preview.headers.get("etag");
+        expect(previewEtag).toBeTruthy();
+        const previewBody = new Uint8Array(yield* Effect.promise(() => preview.arrayBuffer()));
+        expect(previewBody.byteLength).toBeLessThan(pngBytes.byteLength * 0.5);
+
+        const notModified = HttpServerResponse.toWeb(
+          yield* assetFileResponse(
+            {
+              path: filePath,
+              mimeType: "image/png",
+              imagePreview: { maxWidth: 640, quality: 80 },
+            },
+            undefined,
+            undefined,
+            "GET",
+            false,
+            { ifNoneMatch: previewEtag ?? undefined },
+          ),
+        );
+        expect(notModified.status).toBe(304);
+
+        const download = HttpServerResponse.toWeb(
+          yield* assetFileResponse({
+            path: filePath,
+            mimeType: "image/png",
+            download: true,
+            imagePreview: { maxWidth: 640, quality: 80 },
+          }),
+        );
+        expect(download.status).toBe(200);
+        expect(download.headers.get("x-t3-image-preview")).toBeNull();
+        const downloadBody = new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()));
+        expect(downloadBody.byteLength).toBe(pngBytes.byteLength);
+      }).pipe(Effect.scoped, Effect.provide(layerFileResponse)),
+  );
+
+  it.effect(
+    "serves on-demand single-page PDF previews and returns 204 unavailable on preview-only encrypted PDFs",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pdf-preview-http-" });
+        const makePdf = (encrypt: boolean) => {
+          const chunks: Buffer[] = [];
+          const offsets: number[] = [0];
+          let pos = 0;
+          const push = (s: string) => {
+            const b = Buffer.from(s, "latin1");
+            chunks.push(b);
+            pos += b.length;
+          };
+          const obj = (id: number, body: string) => {
+            offsets[id] = pos;
+            push(`${id} 0 obj\n${body}\nendobj\n`);
+          };
+          push("%PDF-1.4\n");
+          obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+          obj(2, "<< /Type /Pages /Kids [ 4 0 R 6 0 R ] /Count 2 >>");
+          obj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+          obj(
+            4,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>",
+          );
+          const p1 = "BT /F1 18 Tf 72 720 Td (Hello Page 1) Tj ET\n";
+          obj(5, `<< /Length ${p1.length} >>\nstream\n${p1}\nendstream`);
+          obj(
+            6,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>",
+          );
+          const p2 = `% ${"A".repeat(76)}\n`.repeat(5000);
+          obj(7, `<< /Length ${p2.length} >>\nstream\n${p2}\nendstream`);
+          const xref = pos;
+          push("xref\n0 8\n0000000000 65535 f \n");
+          for (let id = 1; id < 8; id++) {
+            push(`${String(offsets[id]!).padStart(10, "0")} 00000 n \n`);
+          }
+          push(
+            `trailer\n<< /Size 8 /Root 1 0 R${encrypt ? " /Encrypt << /Filter /Standard >>" : ""} >>\nstartxref\n${xref}\n%%EOF\n`,
+          );
+          return Buffer.concat(chunks);
+        };
+
+        const multiPath = path.join(directory, "report.pdf");
+        const encPath = path.join(directory, "secret.pdf");
+        yield* fs.writeFile(multiPath, makePdf(false));
+        yield* fs.writeFile(encPath, makePdf(true));
+
+        const page1 = HttpServerResponse.toWeb(
+          yield* assetFileResponse({
+            path: multiPath,
+            mimeType: "application/pdf",
+            pdfPagePreview: { page: 1, previewOnly: true },
+          }),
+        );
+        expect(page1.status).toBe(200);
+        expect(page1.headers.get("content-type")).toBe("application/pdf");
+        expect(page1.headers.get("x-t3-pdf-preview")).toBe("page");
+        expect(page1.headers.get("x-t3-pdf-page-count")).toBe("2");
+        const page1Bytes = Buffer.from(yield* Effect.promise(() => page1.arrayBuffer()));
+        expect(page1Bytes.byteLength).toBeLessThan(4096);
+        expect(page1Bytes.toString("latin1")).toContain("Hello Page 1");
+
+        const encrypted = HttpServerResponse.toWeb(
+          yield* assetFileResponse({
+            path: encPath,
+            mimeType: "application/pdf",
+            pdfPagePreview: { page: 1, previewOnly: true },
+          }),
+        );
+        expect(encrypted.status).toBe(204);
+        expect(encrypted.headers.get("x-t3-pdf-preview")).toBe("unavailable");
+
+        // Workspace PDFs opened via media-file serve small 206 ranges via direct read instead of streaming.
+        const canonicalMultiPath = yield* fs.realPath(multiPath);
+        const openedPdf = yield* openMediaFile(canonicalMultiPath);
+        if (!openedPdf) throw new Error("Expected opened PDF media file");
+        const pdfRangeRes = yield* assetFileResponse(
+          { path: canonicalMultiPath, file: openedPdf, mimeType: "application/pdf" },
+          "bytes=0-65535",
+        );
+        expect(pdfRangeRes.body._tag).toBe("Uint8Array");
+        const pdfRangeWeb = HttpServerResponse.toWeb(pdfRangeRes);
+        expect(pdfRangeWeb.status).toBe(206);
+        expect(pdfRangeWeb.headers.get("content-range")).toMatch(/^bytes 0-65535\/\d+$/);
+        const pdfRangeBytes = Buffer.from(yield* Effect.promise(() => pdfRangeWeb.arrayBuffer()));
+        expect(pdfRangeBytes.byteLength).toBe(65_536);
+        expect(pdfRangeBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      }).pipe(Effect.scoped, Effect.provide(layerFileResponse)),
   );
 
   it.effect(
@@ -1470,9 +1660,10 @@ describe("asset conditional requests", () => {
 });
 
 describe("assetResponseHeaders", () => {
-  it("sandboxes SVG and other XML assets", () => {
+  it("sandboxes SVG and other XML assets and exposes timing headers for assets", () => {
     expect(assetResponseHeaders("/attachments/user-image.svg")).toMatchObject({
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "Timing-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",
     });
     expect(assetResponseHeaders("/attachments/user-image.SVG")).toHaveProperty(

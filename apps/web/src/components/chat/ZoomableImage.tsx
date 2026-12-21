@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   createContext,
@@ -55,6 +56,7 @@ export function ZoomableImage({
   src,
   name,
   mimeType,
+  environmentId,
   onError,
   overlay,
   ref,
@@ -62,6 +64,7 @@ export function ZoomableImage({
   src: string;
   name: string;
   mimeType?: string | undefined;
+  environmentId?: EnvironmentId | null | undefined;
   onError: () => void;
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   overlay?: ReactNode;
@@ -260,6 +263,7 @@ export function ZoomableImage({
         <AttachmentImage
           name={name}
           mimeType={mimeType}
+          environmentId={environmentId}
           src={src}
           alt={name}
           draggable={false}

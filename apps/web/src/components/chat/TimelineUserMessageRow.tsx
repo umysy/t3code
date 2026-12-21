@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -567,6 +569,7 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
 
 function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const isClientHost = useAtomValue(clientHostEnvironmentAtom(ctx.activeThreadEnvironmentId));
   const gt = useGT();
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
@@ -908,10 +911,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                       : "aspect-[4/3] overflow-hidden rounded-lg border border-border/80",
             )}
           >
-            {image.previewUrl ? (
+            {image.previewUrl || image.preview ? (
               <button
                 type="button"
-                className="block h-full w-full cursor-zoom-in"
+                className="relative block h-full w-full cursor-zoom-in"
                 aria-label={gt`Preview ${{ label: image.name }}`}
                 onClick={() => {
                   const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
@@ -924,6 +927,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                   name={image.name}
                   mimeType={image.mimeType}
                   src={image.previewUrl}
+                  tinyPreview={image.preview}
+                  cacheResourceKey={`attachment:${image.id}`}
+                  deferOffscreen={!image.previewUrl?.startsWith("blob:")}
+                  previewMaxWidth={640}
+                  environmentId={ctx.activeThreadEnvironmentId}
+                  isLocalFile={isClientHost}
+                  sizeBytes={image.sizeBytes}
                   alt={image.name}
                   decoding="async"
                   loading="lazy"
@@ -936,6 +946,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                         : "size-full object-cover",
                   )}
                 />
+                {image.sending === true ? (
+                  <span
+                    data-attachment-sending="true"
+                    className="pointer-events-none absolute right-2 bottom-2 z-20 rounded-full bg-black/70 px-2 py-0.5 text-2xs font-medium text-white"
+                  >
+                    <T>Sending…</T>
+                  </span>
+                ) : null}
               </button>
             ) : (
               <div

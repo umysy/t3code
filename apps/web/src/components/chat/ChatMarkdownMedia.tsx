@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { buildImagePreviewUrl } from "@t3tools/client-runtime/file-preview";
+import { observeImageResourceTiming } from "@t3tools/client-runtime/transfer-speed";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
@@ -12,9 +15,11 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type SyntheticEvent,
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
+import { clientHostEnvironmentAtom } from "../../state/clientHostEnvironment";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "../../markdown-clipboard";
@@ -226,6 +231,8 @@ export function ChatMarkdownImage(props: {
   readonly alt: string;
   readonly copyMarkdown: string | undefined;
   readonly standalone: boolean;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly isLocalFile?: boolean | undefined;
   readonly className?: string | undefined;
   readonly style?: CSSProperties | undefined;
   /** The loading or unavailable frame's size, when it differs from the image's. */
@@ -241,13 +248,43 @@ export function ChatMarkdownImage(props: {
   const m = useMessages();
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [previewFailedSrc, setPreviewFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
+  const resolvePreviewCandidate = () =>
+    src === null || props.isLocalFile === true
+      ? src
+      : buildImagePreviewUrl(src, {
+          maxWidth: 960,
+          name: props.alt,
+          environmentId: props.environmentId,
+        });
+  const [previewChoice, setPreviewChoice] = useState(() => ({
+    src,
+    isLocalFile: props.isLocalFile === true,
+    candidate: resolvePreviewCandidate(),
+  }));
+  if (previewChoice.src !== src || previewChoice.isLocalFile !== (props.isLocalFile === true)) {
+    setPreviewChoice({
+      src,
+      isLocalFile: props.isLocalFile === true,
+      candidate: resolvePreviewCandidate(),
+    });
+  }
+  const previewCandidate = previewChoice.candidate;
+  const usePreview =
+    src !== null &&
+    previewCandidate !== null &&
+    previewCandidate !== src &&
+    previewFailedSrc !== src;
+  const displaySrc = usePreview ? previewCandidate : src;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
-  const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
+  const settled =
+    src !== null && displaySrc !== null && !failed && (!props.standalone || loadedSrc !== null);
   // Cached images are complete before `onLoad` can fire.
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
-    if (image.complete && image.naturalWidth > 0) setLoadedSrc(image.currentSrc || image.src);
+    if (image.complete && image.naturalWidth > 0) setLoadedSrc(src);
+    // Expanded dialog and actions always receive the original `src`, never a downscaled preview.
     markdownImageItems.set(image, {
       src,
       name: props.alt.trim() || "image",
@@ -256,13 +293,20 @@ export function ChatMarkdownImage(props: {
     });
     return cancelDetachedImage(image);
   };
-  const imageEvents = (loadingSrc: string) => ({
-    onLoad: () => {
-      setLoadedSrc(loadingSrc);
+  const imageEvents = (originalSrc: string, activeSrc: string, isPreview: boolean) => ({
+    onLoad: (event: SyntheticEvent<HTMLImageElement>) => {
+      observeImageResourceTiming(event.currentTarget.currentSrc || activeSrc, {
+        environmentId: props.environmentId,
+      });
+      setLoadedSrc(originalSrc);
       setFailedSrc(null);
     },
     onError: () => {
-      setFailedSrc(loadingSrc);
+      if (isPreview) {
+        setPreviewFailedSrc(originalSrc);
+        return;
+      }
+      setFailedSrc(originalSrc);
       setLoadedSrc(null);
     },
   });
@@ -273,7 +317,7 @@ export function ChatMarkdownImage(props: {
         <img
           {...props.imageProps}
           ref={markLoadedIfComplete}
-          src={src}
+          src={displaySrc}
           alt={props.alt}
           data-markdown-copy={props.copyMarkdown}
           decoding="async"
@@ -285,7 +329,7 @@ export function ChatMarkdownImage(props: {
           )}
           style={props.style}
           {...expandableMarkdownImageProps(props.onImageExpand, props.alt, m)}
-          {...imageEvents(src)}
+          {...imageEvents(src, displaySrc, usePreview)}
         />
       </MediaActions>
     );
@@ -327,16 +371,16 @@ export function ChatMarkdownImage(props: {
           <span className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
             <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
           </span>
-        ) : src !== null ? (
+        ) : src !== null && displaySrc !== null ? (
           <img
             ref={markLoadedIfComplete}
-            src={src}
+            src={displaySrc}
             alt={props.alt}
             decoding="async"
             loading="lazy"
             draggable={false}
             className="invisible absolute inset-0 size-full"
-            {...imageEvents(src)}
+            {...imageEvents(src, displaySrc, usePreview)}
           />
         ) : null}
       </span>
@@ -464,6 +508,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
   const gt = useGT();
+  const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const resource = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
@@ -544,6 +589,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       alt={props.alt}
       copyMarkdown={props.copyMarkdown}
       standalone={props.standalone ?? true}
+      environmentId={props.environmentId}
+      isLocalFile={isLocalFile}
       className={cn(
         props.framed === false ? undefined : CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME,
         props.className,

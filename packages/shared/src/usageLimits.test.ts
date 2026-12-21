@@ -127,6 +127,8 @@ describe("new thread model fallback", () => {
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
     ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
+    ["claudeAgent", ["seven_day_opus"], "claude-opus-4", true, undefined, undefined],
+    ["claudeAgent", ["seven_day_opus"], "claude-sonnet-4", false, undefined, undefined],
     ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
     ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
     ["antigravity", ["3p-5h"], "antigravity-default", false, undefined, undefined],
@@ -722,6 +724,37 @@ describe("pools", () => {
       ]),
     );
     expect([...failed.values()]).toEqual(["failed@example.com"]);
+  });
+
+  it("does not recommend an Antigravity version the environment already runs", () => {
+    const message = "Update Antigravity to 1.5.22 or newer to see limits.";
+    const notices = (version: string) =>
+      collectLimitNotices(
+        new Map([
+          [
+            EnvironmentId.make("env-a"),
+            {
+              ...laptop,
+              serverConfig: {
+                providers: [
+                  provider({
+                    driver: ProviderDriverKind.make("antigravity"),
+                    displayName: "Google",
+                    version,
+                    usageLimits: {
+                      checkedAt,
+                      windows: [],
+                      unavailable: { reason: "unsupported", message },
+                    },
+                  }),
+                ],
+              },
+            },
+          ],
+        ]),
+      );
+    expect(notices("1.5.21")).toEqual([`Google: ${message}`]);
+    expect(notices("1.6.1")).toEqual(["Google: Could not read limits."]);
   });
 
   it("pools Codex windows by kind, whichever slot reported them", () => {

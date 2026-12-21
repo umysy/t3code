@@ -4,8 +4,9 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   StoredOrchestrationShellSnapshot,
-  StoredOrchestrationThreadSnapshot,
   decodeOrDiscardOrchestrationCache,
+  makeDecodedThreadCache,
+  COMPACT_THREAD_CACHE_SCHEMA_VERSION,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
@@ -33,6 +34,8 @@ import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
 } from "@t3tools/client-runtime/connection";
+import { sharedFilePreviewTextCache } from "@t3tools/client-runtime/file-preview";
+import { sharedCrossSessionImageCache } from "@t3tools/client-runtime/image-preview-cache";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
 import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -70,8 +73,6 @@ const QUERY_PRUNE_BATCH_BYTES = 1024 * 1024;
 const CATALOG_KEY = "document";
 const StoredShellSnapshot = StoredOrchestrationShellSnapshot;
 const StoredShellSnapshotJson = Schema.fromJsonString(StoredShellSnapshot);
-const StoredThreadSnapshot = StoredOrchestrationThreadSnapshot;
-const StoredThreadSnapshotJson = Schema.fromJsonString(StoredThreadSnapshot);
 const StoredServerConfig = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   environmentId: EnvironmentId,
@@ -93,7 +94,6 @@ const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDoc
 const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
 const decodeStoredShellSnapshot = Schema.decodeUnknownEffect(StoredShellSnapshotJson);
-const decodeStoredThreadSnapshot = Schema.decodeUnknownEffect(StoredThreadSnapshotJson);
 const decodeStoredServerConfig = Schema.decodeUnknownEffect(StoredServerConfigJson);
 const encodeStoredServerConfig = Schema.encodeEffect(StoredServerConfigJson);
 const decodeStoredVcsRefs = Schema.decodeUnknownEffect(StoredVcsRefsJson);
@@ -786,11 +786,15 @@ export const layer = Layer.effectContext(
       yieldToHost: yieldToBrowserTask,
     });
     const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({
-      format: "full",
+      format: "compact",
       yieldToHost: yieldToBrowserTask,
     });
     const threadWriteOrder = makeThreadCacheWriteOrder();
-
+    const {
+      decodeThread,
+      remember,
+      entries: decodedThreads,
+    } = makeDecodedThreadCache(yieldToBrowserTask);
     const targetStore = Persistence.ConnectionTargetStore.of({
       list: catalog.read.pipe(
         Effect.map((document) => document.targets),
@@ -1007,17 +1011,15 @@ export const layer = Layer.effectContext(
       ),
       loadThread: Effect.fn("Persistence.EnvironmentCacheStore.loadThread")(
         function (environmentId, threadId) {
-          return readDatabaseValue(
-            database,
-            THREAD_STORE_NAME,
-            threadCacheKey(environmentId, threadId),
-          ).pipe(
+          const key = threadCacheKey(environmentId, threadId);
+          return readDatabaseValue(database, THREAD_STORE_NAME, key).pipe(
             Effect.flatMap((raw) => {
               if (typeof raw !== "string") {
+                decodedThreads.delete(key);
                 return Effect.succeedNone;
               }
               return decodeOrDiscardOrchestrationCache(
-                decodeStoredThreadSnapshot(raw).pipe(
+                decodeThread(raw, key).pipe(
                   Effect.mapError((cause) => persistenceError("load-thread", cause)),
                   Effect.map((stored) =>
                     stored.environmentId === environmentId && stored.threadId === threadId
@@ -1025,11 +1027,7 @@ export const layer = Layer.effectContext(
                       : Option.none(),
                   ),
                 ),
-                removeDatabaseValue(
-                  database,
-                  THREAD_STORE_NAME,
-                  threadCacheKey(environmentId, threadId),
-                ),
+                removeDatabaseValue(database, THREAD_STORE_NAME, key),
               );
             }),
             Effect.mapError((cause) => persistenceError("load-thread", cause)),
@@ -1051,6 +1049,16 @@ export const layer = Layer.effectContext(
             onNone: () => removeDatabaseValue(database, THREAD_STORE_NAME, key),
             onSome: (payload) => writeDatabaseValue(database, THREAD_STORE_NAME, key, payload),
           });
+          if (isLatest()) {
+            if (Option.isSome(encoded))
+              remember(key, encoded.value, {
+                schemaVersion: COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+                environmentId,
+                threadId: snapshot.projection.thread.id,
+                snapshot,
+              });
+            else decodedThreads.delete(key);
+          }
         },
         Effect.mapError((cause) =>
           cause._tag === "ConnectionPersistenceError"
@@ -1127,18 +1135,24 @@ export const layer = Layer.effectContext(
       ),
       removeThread: Effect.fn("Persistence.EnvironmentCacheStore.removeThread")(
         function (environmentId, threadId) {
+          const key = threadCacheKey(environmentId, threadId);
+          decodedThreads.delete(key);
           threadWriteOrder.removeThread(environmentId, threadId);
-          return removeDatabaseValue(
-            database,
-            THREAD_STORE_NAME,
-            threadCacheKey(environmentId, threadId),
-          ).pipe(Effect.mapError((cause) => persistenceError("remove-thread", cause)));
+          return removeDatabaseValue(database, THREAD_STORE_NAME, key).pipe(
+            Effect.mapError((cause) => persistenceError("remove-thread", cause)),
+          );
         },
       ),
       clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(function (environmentId) {
+        const prefix = `${environmentId}:`;
+        for (const key of decodedThreads.keys()) {
+          if (key.startsWith(prefix)) decodedThreads.delete(key);
+        }
+        sharedFilePreviewTextCache.clearByPrefix(prefix);
         threadWriteOrder.clearEnvironment(environmentId);
         return Effect.all(
           [
+            Effect.promise(() => sharedCrossSessionImageCache.clearEnvironment(environmentId)),
             Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),
             removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
             removeDatabaseValuesInRange(

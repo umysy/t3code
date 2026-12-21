@@ -19,7 +19,9 @@ import { createAudioPlaybackSession } from "../lib/audioSession";
 
 function LoadedMediaVideo(props: {
   readonly uri: string;
-  readonly resolvePlaybackUri?: () => Promise<string | null>;
+  readonly resolvePlaybackUri?: (options?: {
+    readonly forceRefresh?: boolean;
+  }) => Promise<string | null>;
   readonly playRequested: boolean;
   readonly paused: boolean;
   readonly visible: boolean;
@@ -31,7 +33,8 @@ function LoadedMediaVideo(props: {
   const [loadState, setLoadState] = useState<"pending" | "complete" | "error">("pending");
   const player = useVideoPlayer(null, (player) => {
     player.staysActiveInBackground = false;
-    player.bufferOptions = { preferredForwardBufferDuration: 5 };
+    // Lower Android's default 2s playback threshold so remote streams start quickly while still buffering 5s ahead.
+    player.bufferOptions = { preferredForwardBufferDuration: 5, minBufferForPlayback: 0.5 };
   });
   const playback = createAudioPlaybackSession(player, true);
   const { active, fullscreen, createPlayRequest, onFullscreenEnter, onFullscreenExit } =
@@ -71,7 +74,9 @@ function LoadedMediaVideo(props: {
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const loadSource = useEffectEvent(async (signal: AbortSignal) => {
     const playIfUninterrupted = createPlayRequest();
-    const uri = props.resolvePlaybackUri ? await props.resolvePlaybackUri() : props.uri;
+    const uri = props.resolvePlaybackUri
+      ? await props.resolvePlaybackUri({ forceRefresh: attempt > 0 })
+      : props.uri;
     if (signal.aborted) return;
     if (uri === null) throw new Error("Video unavailable");
     playback.pause();
@@ -138,7 +143,9 @@ function LoadedMediaVideo(props: {
 
 interface MediaVideoPlayerProps {
   readonly uri: string | null;
-  readonly resolvePlaybackUri?: () => Promise<string | null>;
+  readonly resolvePlaybackUri?: (options?: {
+    readonly forceRefresh?: boolean;
+  }) => Promise<string | null>;
   readonly name: string;
   readonly thumbnailKey: string;
   readonly thumbnailVisible?: boolean;

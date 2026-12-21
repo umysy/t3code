@@ -3,6 +3,7 @@ import {
   ChatAttachmentId,
   getProviderAttachmentLimitError,
   type ChatAttachment,
+  type ChatImageAttachment,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -15,7 +16,20 @@ import {
   resolveAttachmentPath,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import {
+  aliasImagePreviewCacheForFile,
+  getOrCreateTinyImagePreview,
+  hasPendingPrewarmForFile,
+  scheduleImagePreviewPrewarm,
+} from "../assets/imagePreview.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+
+/** Total wall-clock budget shared across all image attachments in one send so sending never stalls. */
+const CLAIM_TINY_PREVIEW_TOTAL_BUDGET_MS = 120;
+
+function isChatImageAttachment(attachment: ChatAttachment): attachment is ChatImageAttachment {
+  return attachment.type === "image";
+}
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
   "AttachmentClaimError",
@@ -84,10 +98,16 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
     const serverConfig = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const claimedPaths: string[] = [];
+    const claimedImageAliases: Array<{
+      readonly index: number;
+      readonly fromPath: string;
+      readonly finalPath: string;
+      readonly mimeType: string;
+    }> = [];
     const documents = yield* DocumentText.DocumentText;
     const attachments = yield* Effect.forEach(
-      input.attachments,
-      (attachment) =>
+      input.attachments.map((attachment, index) => ({ attachment, index })),
+      ({ attachment, index }) =>
         Effect.gen(function* () {
           if (!attachmentIsPendingUpload(attachment)) {
             return attachment;
@@ -149,24 +169,78 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             Effect.andThen(Effect.sync(() => claimedPaths.push(claim.finalPath))),
             Effect.uninterruptible,
           );
-          const sidecar = `${claim.currentPath}.txt`;
-          if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
-            yield* fileSystem.copyFile(sidecar, `${claim.finalPath}.txt`).pipe(
-              Effect.andThen(Effect.sync(() => claimedPaths.push(`${claim.finalPath}.txt`))),
-              Effect.onError(() =>
-                fileSystem.remove(`${claim.finalPath}.txt`, { force: true }).pipe(Effect.ignore),
-              ),
-              Effect.uninterruptible,
-              Effect.ignore,
-            );
+          if (normalized.type === "image") {
+            claimedImageAliases.push({
+              index,
+              fromPath: claim.currentPath,
+              finalPath: claim.finalPath,
+              mimeType: normalized.mimeType,
+            });
           } else {
-            const extracted = yield* documents.ensure(claim.finalPath);
-            if (extracted) claimedPaths.push(extracted);
+            const sidecar = `${claim.currentPath}.txt`;
+            if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
+              yield* fileSystem.copyFile(sidecar, `${claim.finalPath}.txt`).pipe(
+                Effect.andThen(Effect.sync(() => claimedPaths.push(`${claim.finalPath}.txt`))),
+                Effect.onError(() =>
+                  fileSystem.remove(`${claim.finalPath}.txt`, { force: true }).pipe(Effect.ignore),
+                ),
+                Effect.uninterruptible,
+                Effect.ignore,
+              );
+            } else {
+              const extracted = yield* documents.ensure(claim.finalPath);
+              if (extracted) claimedPaths.push(extracted);
+            }
           }
           return normalized;
         }),
       { concurrency: 1 },
     ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));
-    return { attachments, claimedPaths } satisfies ClaimedAttachments;
+
+    if (claimedImageAliases.length === 0) {
+      return { attachments, claimedPaths } satisfies ClaimedAttachments;
+    }
+
+    // Resolve tiny inline previews concurrently without stalling sends on unfinished upload prewarms:
+    // - If upload prewarm already finished, `waitMs: 0` aliases all variants + tiny in <1ms.
+    // - If upload prewarm is still running, `waitMs: 0` attaches a background continuation and returns immediately.
+    // - Only if no upload prewarm exists at all, try a tiny-only decode within one shared deadline.
+    const enrichedAttachments: Array<ChatAttachment> = [...attachments];
+    const deadlineMs = performance.now() + CLAIM_TINY_PREVIEW_TOTAL_BUDGET_MS;
+    yield* Effect.forEach(
+      claimedImageAliases,
+      (entry) =>
+        Effect.promise(async () => {
+          const aliasedTiny = await aliasImagePreviewCacheForFile(entry.fromPath, entry.finalPath, {
+            waitMs: 0,
+          });
+          let tiny = aliasedTiny;
+          if (!tiny && !hasPendingPrewarmForFile(entry.finalPath)) {
+            const remainingMs = Math.max(0, Math.floor(deadlineMs - performance.now()));
+            if (remainingMs > 0) {
+              tiny = await getOrCreateTinyImagePreview({
+                filePath: entry.finalPath,
+                mimeType: entry.mimeType,
+                timeoutMs: remainingMs,
+                tinyOnly: true,
+              });
+            }
+            scheduleImagePreviewPrewarm({
+              filePath: entry.finalPath,
+              mimeType: entry.mimeType,
+            });
+          }
+          if (tiny) {
+            const current = enrichedAttachments[entry.index];
+            if (current && isChatImageAttachment(current)) {
+              const updated: ChatImageAttachment = { ...current, preview: tiny };
+              enrichedAttachments[entry.index] = updated;
+            }
+          }
+        }),
+      { concurrency: "unbounded", discard: true },
+    );
+
+    return { attachments: enrichedAttachments, claimedPaths } satisfies ClaimedAttachments;
   },
 );
