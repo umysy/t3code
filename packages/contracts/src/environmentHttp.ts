@@ -34,11 +34,6 @@ import {
   AuthApproveConnectDeviceResult,
   AuthRevokeConnectDeviceInput,
   AuthRevokeConnectDeviceResult,
-  AuthAddOfficeTrustedDeviceInput,
-  AuthAddOfficeTrustedDeviceResult,
-  AuthOfficeTrustedDeviceListResult,
-  AuthRemoveOfficeTrustedDeviceInput,
-  AuthRemoveOfficeTrustedDeviceResult,
   AuthEnvironmentScope,
   AuthTokenExchangeRequest,
   AuthSessionState,
@@ -46,6 +41,13 @@ import {
   AuthWebSocketTicketResult,
   ServerAuthSessionMethod,
 } from "./auth.ts";
+import {
+  AuthAddOfficeTrustedDeviceInput,
+  AuthAddOfficeTrustedDeviceResult,
+  AuthOfficeTrustedDeviceListResult,
+  AuthRemoveOfficeTrustedDeviceInput,
+  AuthRemoveOfficeTrustedDeviceResult,
+} from "./officeAccess.ts";
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,

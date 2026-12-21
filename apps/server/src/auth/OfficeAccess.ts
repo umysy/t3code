@@ -1,0 +1,297 @@
+import {
+  AuthAccessReadScope,
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  type AuthAddOfficeTrustedDeviceInput,
+  type AuthEnvironmentScope,
+  AuthOfficeTrustedDevice,
+  type AuthSessionId,
+  connectDeviceVerificationCode,
+} from "@t3tools/contracts";
+import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+
+import { requestUrl } from "../requestUrl.ts";
+import { decodeOfficeAuthenticatorSecret, makeOfficeCodeVerifier } from "./OfficeCode.ts";
+import type * as ServerSecretStore from "./ServerSecretStore.ts";
+
+export const OFFICE_SESSION_SUBJECT = "office-browser-session";
+export const OFFICE_SESSION_TTL = Duration.hours(8);
+export const OFFICE_SESSION_SCOPES = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
+] as const;
+
+const TRUSTED_DEVICES_SECRET_NAME = "office-trusted-devices.json";
+const StoredOfficeTrustedDevice = Schema.Struct({
+  proofKeyThumbprint: Schema.String,
+  verificationCode: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  addedAt: Schema.DateTimeUtcFromString,
+});
+const TrustedDevicesJson = Schema.fromJsonString(Schema.Array(StoredOfficeTrustedDevice));
+const decodeTrustedDevices = Schema.decodeUnknownEffect(TrustedDevicesJson);
+const encodeTrustedDevices = Schema.encodeUnknownEffect(TrustedDevicesJson);
+const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+
+export class OfficeTrustedAdminRequiredError extends Schema.TaggedError<OfficeTrustedAdminRequiredError>()(
+  "ServerAuthOfficeTrustedAdminRequiredError",
+  {},
+) {
+  override get message(): string {
+    return "Only the designated local administrator device can manage office trusted devices.";
+  }
+}
+
+export interface OfficeAccessSessionLike {
+  readonly sessionId: AuthSessionId;
+  readonly subject: string;
+  readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+  readonly proofKeyThumbprint?: string;
+}
+
+export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
+  secretStore: ServerSecretStore.ServerSecretStore["Service"],
+) {
+  const configuredOfficeOrigin = yield* Config.String("T3CODE_OFFICE_ORIGIN").pipe(
+    Config.option,
+    Effect.orDie,
+  );
+  const configuredOfficeSecret = yield* Config.Redacted("T3CODE_OFFICE_TOTP_SECRET").pipe(
+    Config.option,
+    Effect.orDie,
+  );
+  const configuredOfficeAdminThumbprint = yield* Config.String(
+    "T3CODE_OFFICE_TRUSTED_ADMIN_THUMBPRINT",
+  ).pipe(
+    Config.option,
+    Effect.map(
+      Option.flatMap((value) => {
+        const trimmed = value.trim();
+        return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
+      }),
+    ),
+    Effect.orDie,
+  );
+
+  const officeOrigin = Option.flatMap(configuredOfficeOrigin, (value) =>
+    Option.fromNullishOr(URL.parse(value)),
+  );
+  const officeSecret = Option.flatMap(configuredOfficeSecret, (value) =>
+    Option.fromNullishOr(decodeOfficeAuthenticatorSecret(Redacted.value(value))),
+  );
+  if (
+    (Option.isSome(configuredOfficeOrigin) || Option.isSome(configuredOfficeSecret)) &&
+    (!Option.exists(
+      officeOrigin,
+      (url) => url.protocol === "https:" && url.href === new URL("/", url.origin).href,
+    ) ||
+      Option.isNone(officeSecret))
+  ) {
+    return yield* Effect.die(
+      new Error(
+        "Office access requires an HTTPS origin and a 32-character Base32 authenticator secret.",
+      ),
+    );
+  }
+
+  const startedAt = yield* DateTime.now;
+  const verifyTotp = Option.map(officeSecret, (secret) =>
+    makeOfficeCodeVerifier(secret, startedAt.epochMilliseconds),
+  );
+  const officeSessions = new Map<
+    AuthSessionId,
+    { expiresAt: number; connectBy: number; connected: boolean }
+  >();
+  const trustedDevicesLock = yield* Semaphore.make(1);
+
+  const readTrustedDevices = Effect.fnUntraced(function* () {
+    const stored = yield* secretStore.get(TRUSTED_DEVICES_SECRET_NAME);
+    if (Option.isNone(stored)) return [] as ReadonlyArray<AuthOfficeTrustedDevice>;
+    return yield* decodeTrustedDevices(textDecoder.decode(stored.value));
+  });
+
+  const writeTrustedDevices = Effect.fnUntraced(function* (
+    devices: ReadonlyArray<AuthOfficeTrustedDevice>,
+  ) {
+    const encoded = yield* encodeTrustedDevices(devices);
+    yield* secretStore.set(TRUSTED_DEVICES_SECRET_NAME, textEncoder.encode(encoded));
+  });
+
+  const isOfficeRequest = (request: HttpServerRequest.HttpServerRequest) =>
+    Option.exists(officeOrigin, (office) =>
+      Option.exists(requestUrl(request), (url) => url.origin === office.origin),
+    );
+
+  const isOfficeTrustedDeviceAdmin = (
+    session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+  ) =>
+    session.subject !== OFFICE_SESSION_SUBJECT &&
+    Option.exists(
+      configuredOfficeAdminThumbprint,
+      (thumbprint) => session.proofKeyThumbprint === thumbprint,
+    );
+
+  const canManageOfficeTrustedDevices = (
+    session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject" | "scopes">,
+  ) =>
+    isOfficeTrustedDeviceAdmin(session) &&
+    session.scopes !== undefined &&
+    session.scopes.includes(AuthAccessReadScope);
+
+  const isTrustedThumbprint = (proofKeyThumbprint: string) =>
+    readTrustedDevices().pipe(
+      Effect.map((devices) =>
+        devices.some((device) => device.proofKeyThumbprint === proofKeyThumbprint),
+      ),
+    );
+
+  const verifyOfficeRequestCode = (
+    request: HttpServerRequest.HttpServerRequest,
+    credential: string,
+    nowMs: number,
+  ) =>
+    Option.exists(officeOrigin, (url) => request.headers.origin === url.origin) &&
+    Option.exists(verifyTotp, (verify) => verify(credential, nowMs));
+
+  const registerOfficeSession = (sessionId: AuthSessionId, expiresAtMs: number, nowMs: number) => {
+    for (const [id, active] of officeSessions) {
+      if (active.expiresAt <= nowMs) officeSessions.delete(id);
+    }
+    officeSessions.set(sessionId, {
+      expiresAt: expiresAtMs,
+      connectBy: nowMs + 15_000,
+      connected: false,
+    });
+  };
+
+  const claimOfficeSocket = Effect.fn("OfficeAccess.claimOfficeSocket")(function* (
+    session: Pick<OfficeAccessSessionLike, "sessionId" | "subject">,
+  ) {
+    if (session.subject !== OFFICE_SESSION_SUBJECT) return true;
+    const now = yield* DateTime.now;
+    const active = officeSessions.get(session.sessionId);
+    if (active === undefined || active.connected || active.connectBy <= now.epochMilliseconds) {
+      return false;
+    }
+    active.connected = true;
+    return true;
+  });
+
+  const closeOfficeSocket = (session: Pick<OfficeAccessSessionLike, "sessionId" | "subject">) =>
+    Effect.sync(() => {
+      if (session.subject === OFFICE_SESSION_SUBJECT) officeSessions.delete(session.sessionId);
+    });
+
+  const isSessionAllowedForRequest = Effect.fnUntraced(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    session: Pick<OfficeAccessSessionLike, "sessionId" | "subject" | "proofKeyThumbprint">,
+  ) {
+    const officeSession = session.subject === OFFICE_SESSION_SUBJECT;
+    const officeRequest = isOfficeRequest(request);
+    if (officeSession && !officeRequest) return false;
+    if (!officeSession && officeRequest) {
+      if (session.proofKeyThumbprint === undefined) return false;
+      return yield* isTrustedThumbprint(session.proofKeyThumbprint);
+    }
+    if (officeSession) {
+      const active = officeSessions.get(session.sessionId);
+      const now = yield* DateTime.now;
+      if (
+        active === undefined ||
+        (!active.connected && active.connectBy <= now.epochMilliseconds)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const isTokenExchangeAllowedForRequest = (
+    request: HttpServerRequest.HttpServerRequest | undefined,
+    proofKeyThumbprint: string | undefined,
+  ) => {
+    if (request === undefined || !isOfficeRequest(request)) return Effect.succeed(true);
+    if (proofKeyThumbprint === undefined) return Effect.succeed(false);
+    return isTrustedThumbprint(proofKeyThumbprint);
+  };
+
+  const requireAdmin = (caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">) =>
+    isOfficeTrustedDeviceAdmin(caller)
+      ? Effect.void
+      : Effect.fail(new OfficeTrustedAdminRequiredError({}));
+
+  const listTrustedDevices = Effect.fn("OfficeAccess.listTrustedDevices")(function* (
+    caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+  ) {
+    yield* requireAdmin(caller);
+    return yield* readTrustedDevices().pipe(trustedDevicesLock.withPermits(1));
+  });
+
+  const addTrustedDevice = Effect.fn("OfficeAccess.addTrustedDevice")(function* (
+    caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+    input: AuthAddOfficeTrustedDeviceInput,
+  ) {
+    yield* requireAdmin(caller);
+    const addedAt = yield* DateTime.now;
+    return yield* Effect.gen(function* () {
+      const existing = yield* readTrustedDevices();
+      const previous = existing.find(
+        (device) => device.proofKeyThumbprint === input.proofKeyThumbprint,
+      );
+      const label = input.label ?? previous?.label;
+      const next: AuthOfficeTrustedDevice = {
+        proofKeyThumbprint: input.proofKeyThumbprint,
+        verificationCode: connectDeviceVerificationCode(input.proofKeyThumbprint),
+        ...(label !== undefined ? { label } : {}),
+        addedAt: previous?.addedAt ?? DateTime.toUtc(addedAt),
+      };
+      const updated = [
+        next,
+        ...existing.filter((device) => device.proofKeyThumbprint !== input.proofKeyThumbprint),
+      ];
+      yield* writeTrustedDevices(updated);
+      return next;
+    }).pipe(trustedDevicesLock.withPermits(1));
+  });
+
+  const removeTrustedDevice = Effect.fn("OfficeAccess.removeTrustedDevice")(function* (
+    caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+    proofKeyThumbprint: string,
+  ) {
+    yield* requireAdmin(caller);
+    return yield* Effect.gen(function* () {
+      const existing = yield* readTrustedDevices();
+      const remaining = existing.filter(
+        (device) => device.proofKeyThumbprint !== proofKeyThumbprint,
+      );
+      if (remaining.length === existing.length) return false;
+      yield* writeTrustedDevices(remaining);
+      return true;
+    }).pipe(trustedDevicesLock.withPermits(1));
+  });
+
+  return {
+    isOfficeRequest,
+    canManageOfficeTrustedDevices,
+    verifyOfficeRequestCode,
+    registerOfficeSession,
+    claimOfficeSocket,
+    closeOfficeSocket,
+    isSessionAllowedForRequest,
+    isTokenExchangeAllowedForRequest,
+    listTrustedDevices,
+    addTrustedDevice,
+    removeTrustedDevice,
+  };
+});
