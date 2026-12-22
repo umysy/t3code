@@ -1264,6 +1264,7 @@
   ],
   "0dbb6316a2cd3f42": "Actualizando pull requests",
   "0dbc4480080a386e": "Abrir en la app",
+  "0dc2bc2d47b188be": "Comprobando entornos",
   "0dc3b4628cc4ee7e": "Buscando en el registro...",
   "0dc44541671c825b": ["Referencia de la clave de API de ", ["company"]],
   "0dc5834118cf4447": "Configurar la entrada de voz",
@@ -3244,6 +3245,7 @@
   ],
   "2554fd24078d8752": "ya se está actualizando",
   "255a537ab23ddd2d": "Este hilo ya no está disponible.",
+  "255e639a4174fcfd": "Los entornos sin estado en vivo se desconocen y no se cuentan.",
   "25692f9f3c0e85da": "Predeterminado del registro",
   "256a3b4f3e3f3ac8": "Abrir la vista previa en el panel derecho",
   "256a718904049152": "Atajo",
@@ -4901,6 +4903,14 @@
   "3711f35d0ee40449": "Aún se está incorporando el contexto adjunto a este mensaje.",
   "371d90deafc56de4": ["Cuenta de ", ["label"], " para ", ["repository"], " en ", ["host"]],
   "37217296b2d03faf": "Mover a un proyecto…",
+  "37276ae7b36cbd75": [
+    "En ejecución: ",
+    ["running"],
+    ", te necesitan: ",
+    ["waiting"],
+    ", con error: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Más disponible:",
   "372cde75448ab688": "Fusión automática (merge)",
   "372fde79e43bc745": [
@@ -6025,6 +6035,7 @@
   "40ad1b4baf743921": "Comprobar el acceso de captura",
   "40aef797726fc7a7": ["Buscando «", ["query"], "» en todos los hosts"],
   "40bd3f35b245e2d4": "Confirmación al desfijar",
+  "40c05a8ba8401bee": "Actividad desconocida",
   "40c0719e5564bdfa": "No se pudo desactivar HTTPS de Tailscale.",
   "40c30cb1f107e528": ["Copiar la URL y abrir ", ["app"]],
   "40c823d072934fae": "Vista previa",
@@ -14857,6 +14868,7 @@
   "9dd213c5175c8eca": "Seleccionar todo",
   "9dd3469b2a5a9163": "Notificaciones con sonido",
   "9dd53d8800e2c835": "Compilación para Intel en Apple Silicon",
+  "9dd72fad76baf0d7": ["Entornos con estado en vivo: ", ["covered"], " de ", ["total"]],
   "9dde74668b73ad29": "Responder",
   "9de35f14a75f98a8": "Tienes el control",
   "9de99270831274a7": "Modelos de Cursor",
@@ -21985,6 +21997,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Nada activo",
   "e8ff40bafb2c5f3f": "Se agotó el tiempo de espera de T3 Connect. Vuelve a intentarlo.",
   "e902f208c4e6146f": "No se encontraron dispositivos virtuales de Android. Crea uno en el Device Manager de Android Studio y actualiza.",
   "e904762129dd1de6": ["Usa ", ["max"], " caracteres como máximo."],

@@ -1263,6 +1263,7 @@
   ],
   "0dbb6316a2cd3f42": "Pull Requests werden aktualisiert",
   "0dbc4480080a386e": "In der App öffnen",
+  "0dc2bc2d47b188be": "Umgebungen werden geprüft",
   "0dc3b4628cc4ee7e": "Die Registry wird durchsucht...",
   "0dc44541671c825b": ["Referenz auf ", ["company"], "-API-Schlüssel"],
   "0dc5834118cf4447": "Spracheingabe einrichten",
@@ -3238,6 +3239,7 @@
   ],
   "2554fd24078d8752": "wird bereits aktualisiert",
   "255a537ab23ddd2d": "Dieser Thread ist nicht mehr verfügbar.",
+  "255e639a4174fcfd": "Umgebungen ohne Live-Status sind unbekannt und werden nicht mitgezählt.",
   "25692f9f3c0e85da": "Registry-Standard",
   "256a3b4f3e3f3ac8": "Vorschau im rechten Panel öffnen",
   "256a718904049152": "Tastenkürzel",
@@ -4896,6 +4898,14 @@
   "3711f35d0ee40449": "Angehängter Kontext wird noch in diese Nachricht übernommen.",
   "371d90deafc56de4": [["label"], " Konto für ", ["repository"], " auf ", ["host"]],
   "37217296b2d03faf": "In ein Projekt verschieben…",
+  "37276ae7b36cbd75": [
+    "Aktiv: ",
+    ["running"],
+    ", wartet auf dich: ",
+    ["waiting"],
+    ", fehlgeschlagen: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Am meisten frei:",
   "372cde75448ab688": "Auto-Merge (Merge)",
   "372fde79e43bc745": [
@@ -6035,6 +6045,7 @@
   "40ad1b4baf743921": "Aufnahmezugriff prüfen",
   "40aef797726fc7a7": ["Alle Hosts werden nach „", ["query"], "“ durchsucht"],
   "40bd3f35b245e2d4": "Loslösen bestätigen",
+  "40c05a8ba8401bee": "Aktivität unbekannt",
   "40c0719e5564bdfa": "Tailscale HTTPS konnte nicht deaktiviert werden.",
   "40c30cb1f107e528": ["URL kopieren und ", ["app"], " öffnen"],
   "40c823d072934fae": "Vorschau",
@@ -14873,6 +14884,7 @@
   "9dd213c5175c8eca": "Alles auswählen",
   "9dd3469b2a5a9163": "Benachrichtigungen mit Ton",
   "9dd53d8800e2c835": "Intel-Build auf Apple Silicon",
+  "9dd72fad76baf0d7": ["Umgebungen mit Live-Status: ", ["covered"], " von ", ["total"]],
   "9dde74668b73ad29": "Antworten",
   "9de35f14a75f98a8": "Du hast die Steuerung",
   "9de99270831274a7": "Cursor-Modelle",
@@ -22061,6 +22073,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Nichts aktiv",
   "e8ff40bafb2c5f3f": "Zeitüberschreitung bei T3 Connect. Versuche es erneut.",
   "e902f208c4e6146f": "Keine virtuellen Android-Geräte gefunden. Erstelle eines im Geräte-Manager von Android Studio und aktualisiere dann.",
   "e904762129dd1de6": ["Verwende höchstens ", ["max"], " Zeichen."],

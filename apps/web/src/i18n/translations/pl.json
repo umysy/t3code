@@ -1355,6 +1355,7 @@
   ],
   "0dbb6316a2cd3f42": "Aktualizowanie pull requestów",
   "0dbc4480080a386e": "Otwórz w aplikacji",
+  "0dc2bc2d47b188be": "Sprawdzanie środowisk",
   "0dc3b4628cc4ee7e": "Przeszukiwanie rejestru...",
   "0dc44541671c825b": ["Referencja klucza API ", ["company"]],
   "0dc5834118cf4447": "Skonfiguruj wprowadzanie głosowe",
@@ -3441,6 +3442,7 @@
   ],
   "2554fd24078d8752": "już się aktualizuje",
   "255a537ab23ddd2d": "Ten wątek nie jest już dostępny.",
+  "255e639a4174fcfd": "Stan środowisk bez danych na żywo jest nieznany i nie jest wliczany.",
   "25692f9f3c0e85da": "Domyślne z rejestru",
   "256a3b4f3e3f3ac8": "Otwórz podgląd w prawym panelu",
   "256a718904049152": "Skrót",
@@ -5172,6 +5174,14 @@
   "3711f35d0ee40449": "Nadal trwa dołączanie załączonego kontekstu do tej wiadomości.",
   "371d90deafc56de4": ["Konto ", ["label"], " dla ", ["repository"], " na ", ["host"]],
   "37217296b2d03faf": "Przenieś do projektu…",
+  "37276ae7b36cbd75": [
+    "Uruchomione: ",
+    ["running"],
+    ", czekają na Ciebie: ",
+    ["waiting"],
+    ", nieudane: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Najbardziej dostępne:",
   "372cde75448ab688": "Automatyczne scalanie (scalanie)",
   "372fde79e43bc745": [
@@ -6374,6 +6384,7 @@
   "40ad1b4baf743921": "Sprawdź dostęp przechwytywania",
   "40aef797726fc7a7": ["Przeszukiwanie wszystkich hostów pod kątem “", ["query"], "”"],
   "40bd3f35b245e2d4": "Potwierdzenie odpięcia",
+  "40c05a8ba8401bee": "Aktywność nieznana",
   "40c0719e5564bdfa": "Nie udało się wyłączyć Tailscale HTTPS.",
   "40c30cb1f107e528": ["Skopiuj adres URL i otwórz ", ["app"]],
   "40c823d072934fae": "Podgląd",
@@ -15805,6 +15816,7 @@
   "9dd213c5175c8eca": "Zaznacz wszystkie",
   "9dd3469b2a5a9163": "Powiadomienia z dźwiękiem",
   "9dd53d8800e2c835": "Wersja Intel na Apple Silicon",
+  "9dd72fad76baf0d7": ["Środowiska ze stanem na żywo: ", ["covered"], " z ", ["total"]],
   "9dde74668b73ad29": "Odpowiedz",
   "9de35f14a75f98a8": "Masz kontrolę",
   "9de99270831274a7": "Modele Cursor",
@@ -23563,6 +23575,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Brak aktywności",
   "e8ff40bafb2c5f3f": "Upłynął limit czasu T3 Connect. Spróbuj ponownie.",
   "e902f208c4e6146f": "Nie znaleziono wirtualnych urządzeń Android. Utwórz je w Menedżerze urządzeń Android Studio, a następnie odśwież.",
   "e904762129dd1de6": ["Użyj maksymalnie ", ["max"], " znaków."],

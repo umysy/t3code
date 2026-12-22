@@ -1255,6 +1255,7 @@
   ],
   "0dbb6316a2cd3f42": "Uppdaterar pull requests",
   "0dbc4480080a386e": "Öppna i appen",
+  "0dc2bc2d47b188be": "Kontrollerar miljöer",
   "0dc3b4628cc4ee7e": "Söker i registret...",
   "0dc44541671c825b": ["Referens till API-nyckel för ", ["company"]],
   "0dc5834118cf4447": "Konfigurera röstinmatning",
@@ -3228,6 +3229,7 @@
   ],
   "2554fd24078d8752": "uppdateras redan",
   "255a537ab23ddd2d": "Den här tråden är inte längre tillgänglig.",
+  "255e639a4174fcfd": "Miljöer utan livestatus är okända och räknas inte.",
   "25692f9f3c0e85da": "Registrets standard",
   "256a3b4f3e3f3ac8": "Öppna förhandsvisningen i högerpanelen",
   "256a718904049152": "Kortkommando",
@@ -4877,6 +4879,14 @@
   "3711f35d0ee40449": "Hämtar fortfarande bifogad kontext till det här meddelandet.",
   "371d90deafc56de4": [["label"], "-konto för ", ["repository"], " på ", ["host"]],
   "37217296b2d03faf": "Flytta till projekt…",
+  "37276ae7b36cbd75": [
+    "Körs: ",
+    ["running"],
+    ", behöver dig: ",
+    ["waiting"],
+    ", misslyckade: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Mest ledigt:",
   "372cde75448ab688": "Automatisk merge (merge)",
   "372fde79e43bc745": [
@@ -5973,6 +5983,7 @@
   "40ad1b4baf743921": "Kontrollera åtkomst för skärmfångst",
   "40aef797726fc7a7": ["Söker på alla värdar efter ”", ["query"], "”"],
   "40bd3f35b245e2d4": "Bekräftelse vid lossning",
+  "40c05a8ba8401bee": "Okänd aktivitet",
   "40c0719e5564bdfa": "Det gick inte att inaktivera Tailscale HTTPS.",
   "40c30cb1f107e528": ["Kopiera URL och öppna ", ["app"]],
   "40c823d072934fae": "Förhandsvisning",
@@ -14750,6 +14761,7 @@
   "9dd213c5175c8eca": "Markera allt",
   "9dd3469b2a5a9163": "Aviseringar med ljud",
   "9dd53d8800e2c835": "Intel-version på Apple Silicon",
+  "9dd72fad76baf0d7": ["Miljöer med livestatus: ", ["covered"], " av ", ["total"]],
   "9dde74668b73ad29": "Svara",
   "9de35f14a75f98a8": "Du har kontrollen",
   "9de99270831274a7": "Cursor-modeller",
@@ -21845,6 +21857,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Inget aktivt",
   "e8ff40bafb2c5f3f": "T3 Connect fick timeout. Försök igen.",
   "e902f208c4e6146f": "Inga virtuella Android-enheter hittades. Skapa en i Android Studios Device Manager och uppdatera sedan.",
   "e904762129dd1de6": ["Använd högst ", ["max"], " tecken."],

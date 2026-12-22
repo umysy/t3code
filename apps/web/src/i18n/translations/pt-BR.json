@@ -1264,6 +1264,7 @@
   ],
   "0dbb6316a2cd3f42": "Atualizando os pull requests",
   "0dbc4480080a386e": "Abrir no app",
+  "0dc2bc2d47b188be": "Verificando ambientes",
   "0dc3b4628cc4ee7e": "Pesquisando no registro...",
   "0dc44541671c825b": ["Referência da chave de API da ", ["company"]],
   "0dc5834118cf4447": "Configurar entrada de voz",
@@ -3252,6 +3253,7 @@
   ],
   "2554fd24078d8752": "já está atualizando",
   "255a537ab23ddd2d": "Esta thread não está mais disponível.",
+  "255e639a4174fcfd": "Ambientes sem status ao vivo são desconhecidos e não são contados.",
   "25692f9f3c0e85da": "Padrão do registro",
   "256a3b4f3e3f3ac8": "Abrir a pré-visualização no painel direito",
   "256a718904049152": "Atalho",
@@ -4897,6 +4899,14 @@
   "3711f35d0ee40449": "Ainda trazendo o contexto anexado para esta mensagem.",
   "371d90deafc56de4": ["Conta do ", ["label"], " para ", ["repository"], " em ", ["host"]],
   "37217296b2d03faf": "Mover para projeto…",
+  "37276ae7b36cbd75": [
+    "Em execução: ",
+    ["running"],
+    ", precisam de você: ",
+    ["waiting"],
+    ", com falha: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Mais disponível:",
   "372cde75448ab688": "Merge automático (merge)",
   "372fde79e43bc745": [
@@ -6006,6 +6016,7 @@
   "40ad1b4baf743921": "Verificar acesso à captura",
   "40aef797726fc7a7": ["Pesquisando “", ["query"], "” em todos os hosts"],
   "40bd3f35b245e2d4": "Confirmação ao desafixar",
+  "40c05a8ba8401bee": "Atividade desconhecida",
   "40c0719e5564bdfa": "Falha ao desativar o Tailscale HTTPS.",
   "40c30cb1f107e528": ["Copiar URL e abrir ", ["app"]],
   "40c823d072934fae": "Pré-visualizar",
@@ -14854,6 +14865,7 @@
   "9dd213c5175c8eca": "Selecionar tudo",
   "9dd3469b2a5a9163": "Notificações com som",
   "9dd53d8800e2c835": "Build Intel no Apple Silicon",
+  "9dd72fad76baf0d7": ["Ambientes com status ao vivo: ", ["covered"], " de ", ["total"]],
   "9dde74668b73ad29": "Responder",
   "9de35f14a75f98a8": "Você tem o controle",
   "9de99270831274a7": "Modelos do Cursor",
@@ -21994,6 +22006,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Nada ativo",
   "e8ff40bafb2c5f3f": "O T3 Connect atingiu o tempo limite. Tente novamente.",
   "e902f208c4e6146f": "Nenhum dispositivo virtual Android encontrado. Crie um no Device Manager do Android Studio e atualize.",
   "e904762129dd1de6": ["Use no máximo ", ["max"], " caracteres."],

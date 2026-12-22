@@ -1260,6 +1260,7 @@
   ],
   "0dbb6316a2cd3f42": "Updating pull requests",
   "0dbc4480080a386e": "Open in app",
+  "0dc2bc2d47b188be": "Checking environments",
   "0dc3b4628cc4ee7e": "Searching the registry...",
   "0dc44541671c825b": [["company"], " API key reference"],
   "0dc5834118cf4447": "Set up voice input",
@@ -3216,6 +3217,7 @@
   ],
   "2554fd24078d8752": "already updating",
   "255a537ab23ddd2d": "This thread is no longer available.",
+  "255e639a4174fcfd": "Environments without live status are unknown and not counted.",
   "25692f9f3c0e85da": "Registry default",
   "256a3b4f3e3f3ac8": "Open preview in right panel",
   "256a718904049152": "Shortcut",
@@ -4859,6 +4861,14 @@
   "3711f35d0ee40449": "Still bringing attached context into this message.",
   "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
   "37217296b2d03faf": "Move to project…",
+  "37276ae7b36cbd75": [
+    "Running: ",
+    ["running"],
+    ", needs you: ",
+    ["waiting"],
+    ", failed: ",
+    ["failed"]
+  ],
   "372a76e209454d33": "Most available:",
   "372cde75448ab688": "Auto-merge (merge)",
   "372fde79e43bc745": [
@@ -5951,6 +5961,7 @@
   "40ad1b4baf743921": "Check capture access",
   "40aef797726fc7a7": ["Searching every host for “", ["query"], "”"],
   "40bd3f35b245e2d4": "Unpin confirmation",
+  "40c05a8ba8401bee": "Activity unknown",
   "40c0719e5564bdfa": "Failed to disable Tailscale HTTPS.",
   "40c30cb1f107e528": ["Copy URL and open ", ["app"]],
   "40c823d072934fae": "Preview",
@@ -14681,6 +14692,7 @@
   "9dd213c5175c8eca": "Select all",
   "9dd3469b2a5a9163": "Notifications with sound",
   "9dd53d8800e2c835": "Intel build on Apple Silicon",
+  "9dd72fad76baf0d7": ["Environments with live status: ", ["covered"], " of ", ["total"]],
   "9dde74668b73ad29": "Reply",
   "9de35f14a75f98a8": "You have control",
   "9de99270831274a7": "Cursor Models",
@@ -21716,6 +21728,7 @@
       }
     ]
   ],
+  "e8fd444ca26cc53f": "Nothing active",
   "e8ff40bafb2c5f3f": "T3 Connect timed out. Try again.",
   "e902f208c4e6146f": "No Android virtual devices found. Create one in Android Studio's Device Manager, then refresh.",
   "e904762129dd1de6": ["Use ", ["max"], " characters or fewer."],
