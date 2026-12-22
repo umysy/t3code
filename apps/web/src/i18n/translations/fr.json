@@ -1525,6 +1525,7 @@
   "10836f7feddfb797": "Effacer le jeton d’accès",
   "109d9b2e249f0b3b": "Certains fils n’ont pas pu être mis à jour",
   "10a08bee0ec77b65": "Délai dépassé lors du renouvellement des identifiants de l’environnement.",
+  "10a232d1a1821f8f": "Mettez à jour les deux applications, puis réessayez.",
   "10a85bb6ce4c7947": [
     [
       "count",
@@ -1767,6 +1768,7 @@
     }
   ],
   "145ee126152c5479": "Placer cette commande en tête de la file d’attente",
+  "146d165f36ea87a0": "Installez DevDesk sur cet ordinateur, puis réessayez.",
   "146f0153eea600a0": "Nom du projet",
   "1471c1a627424816": "Délai dépassé",
   "1482213d4e81a5b6": ["Échec de la mise à jour de ", ["provider"]],
@@ -2675,6 +2677,7 @@
   "1e3cfab852f4e9e7": "Chapitre",
   "1e4799a24780496c": "Copier le lien du prompt",
   "1e4cf3ff5b623253": [["pending"], " sur ", ["total"], " en cours"],
+  "1e5a0ad550c0223e": "Aller à l’atelier",
   "1e6116e85bb1f518": "Voir la version sur GitHub",
   "1e665270ce85b8a5": "Partir du remote",
   "1e69f6a7c7aabdb9": "Recherche d’utilisateurs...",
@@ -3975,6 +3978,7 @@
   "2d951e0612bc14d6": "Copier le lien",
   "2dabec80d98ce6b2": ["Diviser le terminal horizontalement (", ["shortcut"], ")"],
   "2daed4667c7dad3b": "espace de travail par défaut mode brouillon local worktree",
+  "2db63fb6e1049acd": "Copier les détails du projet",
   "2dbbedc82a1e6f3b": "La transcription vocale a été annulée.",
   "2dbf8e827eb27536": "Filtrer les dépôts",
   "2dc7537ebf8980d5": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture au dépôt source et que la branche n’a pas bougé depuis le chargement de cette page.",
@@ -4924,6 +4928,7 @@
   "36fe056f9e13d36f": ["Désépingler ", ["label"]],
   "3701c1824a7a9640": "Le flux de l’appareil est bloqué. Reconnexion…",
   "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
+  "370713197e3d100c": "Il s’est fermé ou n’a pas répondu à temps. Réessayez.",
   "370ab0d10ab2b0a8": ["Téléchargement : ", ["downloaded"], " Mo sur ", ["total"], "."],
   "3711f35d0ee40449": "Ajout du contexte joint à ce message en cours.",
   "371d90deafc56de4": ["Compte ", ["label"], " pour ", ["repository"], " sur ", ["host"]],
@@ -6132,6 +6137,7 @@
   "41b6d988e2415a3f": "Aperçu limité au premier Mo. Enregistrez le fichier pour le lire en entier.",
   "41c31c6ea26aba37": "Organiser",
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
+  "41d0af0a91a1f249": "DevDesk n’est pas installé",
   "41d6c5d93adb0138": ["La disponibilité du fournisseur ", ["provider"], " est limitée."],
   "41d8d2d3dbd01588": "Réinitialiser l’activité en arrière-plan à la valeur par défaut",
   "41f3328940bf1211": ["Compte ", ["initials"]],
@@ -7353,6 +7359,7 @@
   "4e2a2bf842db5e74": "Remplacement de l’exécutable",
   "4e2c7d3a46bfc1a4": "Impossible d’autoriser la requête vers l’environnement.",
   "4e2cda7e59c8b279": "Limité",
+  "4e33a69521c8b515": ["Aller à l’atelier de ", ["project"]],
   "4e35f20768655e8d": "La session de l’environnement a expiré.",
   "4e3651869ea68676": "Progression de la configuration",
   "4e36ecfa529e06a6": "Approbation",
@@ -8829,6 +8836,7 @@
   "5e80a98bcdfca4b7": "Ouvrir un dossier WSL",
   "5e863511e8af63b1": "iPhone et iPad",
   "5e8bbccb58ddd7fe": "Discussion : citer la sélection",
+  "5e8c91c76e96f48c": "L’usine est ouverte",
   "5e92ec81a54f1071": [
     [
       "count",
@@ -12408,6 +12416,7 @@
       }
     ]
   ],
+  "814700194b790385": "Impossible d’aller directement à l’atelier de ce projet. Cherchez-le là-bas.",
   "814f90c6276141ed": "Configurer",
   "814fc53dfb629524": "apparence clair sombre système mode",
   "815797a8ec35954c": [
@@ -17368,6 +17377,7 @@
   "b5c379bbfd0add79": "Ce PDF contient trop de texte pour la recherche. Enregistrez-le pour y faire une recherche dans une autre app.",
   "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "b5c67211f1634ede": "personnaliser disposition barre latérale fil ligne carte branche worktree environnement machine projet pull request tickets terminaux agents masquer déplacer",
+  "b5c69424772e43bc": "DevDesk et T3 Code ne sont pas compatibles",
   "b5d49146d29126c6": [
     "ou exécutez",
     {
@@ -18919,6 +18929,7 @@
   "c82c2e3732669c2f": "Les fichiers joints peuvent totaliser jusqu’à 10 Mo par message.",
   "c84b603e23d52495": "Utilisation : période : 30 jours",
   "c84cb9c747bf311d": "Tout sélectionner",
+  "c84d6fdedd52ce69": "Ouvrir l’usine",
   "c85769280573010d": ["Démarrer ", ["name"]],
   "c8587e0c341ca0d0": "Réinitialiser",
   "c85c92977dbafe5b": "Le titre actuel convient déjà à ce fil.",
@@ -22095,6 +22106,7 @@
   ],
   "e8fd444ca26cc53f": "Rien d’actif",
   "e8ff40bafb2c5f3f": "T3 Connect a expiré. Réessayez.",
+  "e9021a8ba7b2e992": "DevDesk ne s’est pas ouvert",
   "e902f208c4e6146f": "Aucun appareil virtuel Android trouvé. Créez-en un dans le Device Manager d’Android Studio, puis actualisez.",
   "e904762129dd1de6": ["Utilisez ", ["max"], " caractères au maximum."],
   "e90a57c544e3bf6d": [

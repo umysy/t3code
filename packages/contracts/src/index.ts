@@ -83,6 +83,7 @@ export {
 } from "./fork/accountPool.ts";
 export * from "./fork/verificationCode.ts";
 export * from "./fork/verificationCodeLock.ts";
+export * from "./devdesk.ts";
 export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";
 export * from "./agentFeedback.ts";

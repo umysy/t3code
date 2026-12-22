@@ -11,6 +11,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { devDeskBridge } from "./devdesk/preload.ts"; // fork hook
 import { startMemoryWindow } from "./fork/memoryWindow/preload.ts"; // fork hook
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
@@ -113,6 +114,7 @@ const memoryWindow = startMemoryWindow(ipcRenderer); // fork hook
 
 contextBridge.exposeInMainWorld("desktopBridge", {
   memoryWindow, // fork hook
+  ...devDeskBridge, // fork hook
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),

@@ -1503,6 +1503,7 @@
   "10836f7feddfb797": "Zugriffstoken entfernen",
   "109d9b2e249f0b3b": "Einige Threads konnten nicht aktualisiert werden",
   "10a08bee0ec77b65": "Zeitüberschreitung beim Erneuern der Zugangsdaten der Umgebung.",
+  "10a232d1a1821f8f": "Aktualisiere beide Apps und versuche es erneut.",
   "10a85bb6ce4c7947": [
     [
       "count",
@@ -1745,6 +1746,7 @@
     }
   ],
   "145ee126152c5479": "Diesen Befehl an den Anfang der Warteschlange verschieben",
+  "146d165f36ea87a0": "Installiere DevDesk auf diesem Computer und versuche es erneut.",
   "146f0153eea600a0": "Projektname",
   "1471c1a627424816": "Zeitüberschreitung",
   "1482213d4e81a5b6": ["Update von ", ["provider"], " fehlgeschlagen"],
@@ -2647,6 +2649,7 @@
   "1e3cfab852f4e9e7": "Kapitel",
   "1e4799a24780496c": "Prompt-Link kopieren",
   "1e4cf3ff5b623253": [["pending"], " von ", ["total"], " laufen"],
+  "1e5a0ad550c0223e": "Zur Werkstatt",
   "1e6116e85bb1f518": "Release auf GitHub ansehen",
   "1e665270ce85b8a5": "Vom Remote starten",
   "1e69f6a7c7aabdb9": "Personen werden gesucht...",
@@ -3949,6 +3952,7 @@
   "2d951e0612bc14d6": "Link kopieren",
   "2dabec80d98ce6b2": ["Terminal horizontal teilen (", ["shortcut"], ")"],
   "2daed4667c7dad3b": "standard arbeitsbereich modus entwurf lokal worktree",
+  "2db63fb6e1049acd": "Projektdetails kopieren",
   "2dbbedc82a1e6f3b": "Die Sprachtranskription wurde abgebrochen.",
   "2dbf8e827eb27536": "Repositorys filtern",
   "2dc7537ebf8980d5": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff auf das Quell-Repository hast und der Branch sich seit dem Laden dieser Seite nicht bewegt hat.",
@@ -4894,6 +4898,7 @@
   "36fe056f9e13d36f": [["label"], " loslösen"],
   "3701c1824a7a9640": "Der Gerätestream stockt. Verbinde neu…",
   "3706b4712aa54731": "Verbinde dich mit dieser Umgebung, bevor du direkt koppelst.",
+  "370713197e3d100c": "Es wurde geschlossen oder hat nicht rechtzeitig geantwortet. Versuche es erneut.",
   "370ab0d10ab2b0a8": [["downloaded"], " von ", ["total"], " MB werden heruntergeladen."],
   "3711f35d0ee40449": "Angehängter Kontext wird noch in diese Nachricht übernommen.",
   "371d90deafc56de4": [["label"], " Konto für ", ["repository"], " auf ", ["host"]],
@@ -6126,6 +6131,7 @@
   "41b6d988e2415a3f": "Vorschau auf das erste 1 MB begrenzt. Speichere die Datei, um sie vollständig zu lesen.",
   "41c31c6ea26aba37": "Organisieren",
   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
+  "41d0af0a91a1f249": "DevDesk ist nicht installiert",
   "41d6c5d93adb0138": ["Der Anbieter ", ["provider"], " ist eingeschränkt verfügbar."],
   "41d8d2d3dbd01588": "Hintergrundaktivität auf Standard zurücksetzen",
   "41f3328940bf1211": ["Konto ", ["initials"]],
@@ -7336,6 +7342,7 @@
   "4e2a2bf842db5e74": "Ausführbare Datei überschreiben",
   "4e2c7d3a46bfc1a4": "Die Anfrage an die Umgebung konnte nicht autorisiert werden.",
   "4e2cda7e59c8b279": "Limitiert",
+  "4e33a69521c8b515": ["Zur Werkstatt von ", ["project"]],
   "4e35f20768655e8d": "Die Umgebungssitzung ist abgelaufen.",
   "4e3651869ea68676": "Einrichtungsfortschritt",
   "4e36ecfa529e06a6": "Genehmigung",
@@ -8804,6 +8811,7 @@
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
   "5e863511e8af63b1": "iPhone und iPad",
   "5e8bbccb58ddd7fe": "Chat: Auswahl zitieren",
+  "5e8c91c76e96f48c": "Die Fabrik ist geöffnet",
   "5e92ec81a54f1071": [
     [
       "count",
@@ -12368,6 +12376,7 @@
       }
     ]
   ],
+  "814700194b790385": "Die Werkstatt dieses Projekts lässt sich nicht direkt öffnen. Suche sie dort.",
   "814f90c6276141ed": "Einrichten",
   "814fc53dfb629524": "darstellung hell dunkel system modus",
   "815797a8ec35954c": [
@@ -17331,6 +17340,7 @@
   "b5c379bbfd0add79": "Dieses PDF enthält zu viel Text zum Durchsuchen. Speichere es, um es in einer anderen App zu durchsuchen.",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "b5c67211f1634ede": "anpassen layout seitenleiste thread zeile karte branch worktree umgebung rechner projekt pull request issues terminals agenten ausblenden verschieben",
+  "b5c69424772e43bc": "DevDesk und T3 Code passen nicht zusammen",
   "b5d49146d29126c6": [
     "oder führe aus:",
     {
@@ -18883,6 +18893,7 @@
   "c82c2e3732669c2f": "Angehängte Dateien dürfen insgesamt bis zu 10 MB pro Nachricht groß sein.",
   "c84b603e23d52495": "Nutzung: Zeitraum: 30 Tage",
   "c84cb9c747bf311d": "Alles auswählen",
+  "c84d6fdedd52ce69": "Fabrik öffnen",
   "c85769280573010d": [["name"], " starten"],
   "c8587e0c341ca0d0": "Zurücksetzen",
   "c85c92977dbafe5b": "Der aktuelle Titel passt bereits zu diesem Thread.",
@@ -22075,6 +22086,7 @@
   ],
   "e8fd444ca26cc53f": "Nichts aktiv",
   "e8ff40bafb2c5f3f": "Zeitüberschreitung bei T3 Connect. Versuche es erneut.",
+  "e9021a8ba7b2e992": "DevDesk wurde nicht geöffnet",
   "e902f208c4e6146f": "Keine virtuellen Android-Geräte gefunden. Erstelle eines im Geräte-Manager von Android Studio und aktualisiere dann.",
   "e904762129dd1de6": ["Verwende höchstens ", ["max"], " Zeichen."],
   "e90a57c544e3bf6d": [

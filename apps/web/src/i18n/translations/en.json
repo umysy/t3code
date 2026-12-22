@@ -1495,6 +1495,7 @@
   "10836f7feddfb797": "Clear access token",
   "109d9b2e249f0b3b": "Some threads could not be updated",
   "10a08bee0ec77b65": "Timed out renewing the environment credential.",
+  "10a232d1a1821f8f": "Update both apps and try again.",
   "10a85bb6ce4c7947": [
     [
       "count",
@@ -1733,6 +1734,7 @@
     }
   ],
   "145ee126152c5479": "Move this command to the front of the queue",
+  "146d165f36ea87a0": "Install DevDesk on this computer and try again.",
   "146f0153eea600a0": "Project name",
   "1471c1a627424816": "Timed out",
   "1482213d4e81a5b6": [["provider"], " update failed"],
@@ -2625,6 +2627,7 @@
   "1e3cfab852f4e9e7": "Chapter",
   "1e4799a24780496c": "Copy prompt link",
   "1e4cf3ff5b623253": [["pending"], " of ", ["total"], " running"],
+  "1e5a0ad550c0223e": "Go to the workshop",
   "1e6116e85bb1f518": "View release on GitHub",
   "1e665270ce85b8a5": "Start from remote",
   "1e69f6a7c7aabdb9": "Searching users...",
@@ -3920,6 +3923,7 @@
   "2d951e0612bc14d6": "Copy link",
   "2dabec80d98ce6b2": ["Split Terminal Horizontally (", ["shortcut"], ")"],
   "2daed4667c7dad3b": "default workspace mode draft local worktree",
+  "2db63fb6e1049acd": "Copy project details",
   "2dbbedc82a1e6f3b": "Voice transcription was cancelled.",
   "2dbf8e827eb27536": "Filter repositories",
   "2dc7537ebf8980d5": "The host refused it. Check that you have write access to the source repository and that the branch has not moved since this page loaded.",
@@ -4857,6 +4861,7 @@
   "36fe056f9e13d36f": ["Unpin ", ["label"]],
   "3701c1824a7a9640": "Device stream stalled. Reconnecting…",
   "3706b4712aa54731": "Connect to this environment before pairing directly.",
+  "370713197e3d100c": "It closed or did not answer in time. Try again.",
   "370ab0d10ab2b0a8": ["Downloading ", ["downloaded"], " of ", ["total"], " MB."],
   "3711f35d0ee40449": "Still bringing attached context into this message.",
   "371d90deafc56de4": [["label"], " account for ", ["repository"], " on ", ["host"]],
@@ -6041,6 +6046,7 @@
   "41b6d988e2415a3f": "Preview limited to the first 1 MB. Save the file to read it in full.",
   "41c31c6ea26aba37": "Organize",
   "41c978af6006ea19": "More agents in the ACP Registry",
+  "41d0af0a91a1f249": "DevDesk is not installed",
   "41d6c5d93adb0138": [["provider"], " provider has limited availability."],
   "41d8d2d3dbd01588": "Reset background activity to default",
   "41f3328940bf1211": ["Account ", ["initials"]],
@@ -7244,6 +7250,7 @@
   "4e2a2bf842db5e74": "Executable override",
   "4e2c7d3a46bfc1a4": "Could not authorize the environment request.",
   "4e2cda7e59c8b279": "Limited",
+  "4e33a69521c8b515": ["Go to the workshop of ", ["project"]],
   "4e35f20768655e8d": "The environment session has expired.",
   "4e3651869ea68676": "Setup progress",
   "4e36ecfa529e06a6": "Approval",
@@ -8684,6 +8691,7 @@
   "5e80a98bcdfca4b7": "Open WSL folder",
   "5e863511e8af63b1": "iPhone and iPad",
   "5e8bbccb58ddd7fe": "Chat: Cite Selection",
+  "5e8c91c76e96f48c": "The factory opened",
   "5e92ec81a54f1071": [
     [
       "count",
@@ -12201,6 +12209,7 @@
       }
     ]
   ],
+  "814700194b790385": "It cannot go to the workshop of this project directly. Look for it there.",
   "814f90c6276141ed": "Setup",
   "814fc53dfb629524": "appearance light dark system mode",
   "815797a8ec35954c": [
@@ -17081,6 +17090,7 @@
   "b5c379bbfd0add79": "This PDF has too much text to search. Save it to search in another app.",
   "b5c3bd0f05b3cde3": "The chat isn't ready to accept input right now.",
   "b5c67211f1634ede": "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
+  "b5c69424772e43bc": "DevDesk and T3 Code do not match",
   "b5d49146d29126c6": [
     "or run",
     {
@@ -18603,6 +18613,7 @@
   "c82c2e3732669c2f": "Attached files can total up to 10 MB per message.",
   "c84b603e23d52495": "Usage: Period: 30 days",
   "c84cb9c747bf311d": "Select all",
+  "c84d6fdedd52ce69": "Open the factory",
   "c85769280573010d": ["Start ", ["name"]],
   "c8587e0c341ca0d0": "Reset it",
   "c85c92977dbafe5b": "The current title already fits this thread.",
@@ -21730,6 +21741,7 @@
   ],
   "e8fd444ca26cc53f": "Nothing active",
   "e8ff40bafb2c5f3f": "T3 Connect timed out. Try again.",
+  "e9021a8ba7b2e992": "DevDesk did not open",
   "e902f208c4e6146f": "No Android virtual devices found. Create one in Android Studio's Device Manager, then refresh.",
   "e904762129dd1de6": ["Use ", ["max"], " characters or fewer."],
   "e90a57c544e3bf6d": [

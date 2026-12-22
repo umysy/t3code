@@ -18,6 +18,7 @@ import {
 
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
+import { DevDeskProjectButton } from "~/devdesk/DevDeskProjectButton"; // fork hook
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { textDirection } from "~/textDirection";
@@ -441,6 +442,14 @@ export function SidebarProjectScopeMenu({
                     machineByEnvironmentId={environmentMachineById}
                   />
                 ) : null}
+                {/* fork hook */}
+                <DevDeskProjectButton
+                  project={project}
+                  onOpen={() => {
+                    combobox.clearHighlight();
+                    dispatchMenu({ type: "open-changed", open: false });
+                  }}
+                />
                 {project ? (
                   <ProjectRowActions
                     pin={

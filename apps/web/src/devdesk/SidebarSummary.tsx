@@ -6,11 +6,19 @@ import {
   CircleHelpIcon,
   LoaderCircleIcon,
   MessageCircleQuestionIcon,
+  PanelsTopLeftIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
+import {
+  Popover,
+  PopoverClose,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../components/ui/popover";
+import { canOpenDevDesk, openDevDesk } from "./openDevDesk";
 import type {
   EnvironmentSummary,
   SidebarSummary as Summary,
@@ -77,6 +85,15 @@ export function SidebarSummaryView({ summary }: { readonly summary: Summary }) {
               </li>
             ))}
           </ul>
+        ) : null}
+        {canOpenDevDesk() ? (
+          <PopoverClose
+            render={<Button variant="outline" size="compact" className="mt-2 w-full" />}
+            onClick={() => void openDevDesk()}
+          >
+            <PanelsTopLeftIcon />
+            <T>Open the factory</T>
+          </PopoverClose>
         ) : null}
       </PopoverPopup>
     </Popover>

@@ -134,6 +134,7 @@ import {
   getThreadKeysToDeselectAfterDelete,
   useThreadSelectionStore,
 } from "../threadSelectionStore";
+import { devDeskMenuItems, openDevDeskMenuItem } from "../devdesk/openDevDesk"; // fork hook
 import {
   canTurnThreadIntoProject,
   useMarkThreadVisited,
@@ -1426,12 +1427,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...devDeskMenuItems(group.memberProjects, messages), // fork hook
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (openDevDeskMenuItem(group.memberProjects, clicked.value)) return; // fork hook
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);

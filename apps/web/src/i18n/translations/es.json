@@ -1507,6 +1507,7 @@
   "10836f7feddfb797": "Borrar token de acceso",
   "109d9b2e249f0b3b": "No se pudieron actualizar algunos hilos",
   "10a08bee0ec77b65": "Se agotó el tiempo al renovar la credencial del entorno.",
+  "10a232d1a1821f8f": "Actualiza ambas aplicaciones e inténtalo de nuevo.",
   "10a85bb6ce4c7947": [
     [
       "count",
@@ -1749,6 +1750,7 @@
     }
   ],
   "145ee126152c5479": "Mover este comando al principio de la cola",
+  "146d165f36ea87a0": "Instala DevDesk en este equipo e inténtalo de nuevo.",
   "146f0153eea600a0": "Nombre del proyecto",
   "1471c1a627424816": "Tiempo de espera agotado",
   "1482213d4e81a5b6": ["Falló la actualización de ", ["provider"]],
@@ -2649,6 +2651,7 @@
   "1e3cfab852f4e9e7": "Capítulo",
   "1e4799a24780496c": "Copiar enlace del prompt",
   "1e4cf3ff5b623253": [["pending"], " de ", ["total"], " en curso"],
+  "1e5a0ad550c0223e": "Ir al taller",
   "1e6116e85bb1f518": "Ver la versión en GitHub",
   "1e665270ce85b8a5": "Iniciar desde el remoto",
   "1e69f6a7c7aabdb9": "Buscando usuarios...",
@@ -3955,6 +3958,7 @@
   "2d951e0612bc14d6": "Copiar enlace",
   "2dabec80d98ce6b2": ["Dividir la terminal horizontalmente (", ["shortcut"], ")"],
   "2daed4667c7dad3b": "espacio de trabajo predeterminado modo borrador local worktree",
+  "2db63fb6e1049acd": "Copiar datos del proyecto",
   "2dbbedc82a1e6f3b": "Se canceló la transcripción de voz.",
   "2dbf8e827eb27536": "Filtrar repositorios",
   "2dc7537ebf8980d5": "El host lo rechazó. Comprueba que tienes acceso de escritura al repositorio de origen y que la rama no se ha movido desde que se cargó esta página.",
@@ -4899,6 +4903,7 @@
   "36fe056f9e13d36f": ["Desfijar ", ["label"]],
   "3701c1824a7a9640": "La transmisión del dispositivo se atascó. Reconectando…",
   "3706b4712aa54731": "Conéctate a este entorno antes de emparejar directamente.",
+  "370713197e3d100c": "Se cerró o no respondió a tiempo. Inténtalo de nuevo.",
   "370ab0d10ab2b0a8": ["Descargando ", ["downloaded"], " de ", ["total"], " MB."],
   "3711f35d0ee40449": "Aún se está incorporando el contexto adjunto a este mensaje.",
   "371d90deafc56de4": ["Cuenta de ", ["label"], " para ", ["repository"], " en ", ["host"]],
@@ -6115,6 +6120,7 @@
   "41b6d988e2415a3f": "Vista previa limitada al primer MB. Guarda el archivo para leerlo completo.",
   "41c31c6ea26aba37": "Organizar",
   "41c978af6006ea19": "Más agentes en el ACP Registry",
+  "41d0af0a91a1f249": "DevDesk no está instalado",
   "41d6c5d93adb0138": ["El proveedor ", ["provider"], " tiene disponibilidad limitada."],
   "41d8d2d3dbd01588": "Restablecer la actividad en segundo plano al valor predeterminado",
   "41f3328940bf1211": ["Cuenta ", ["initials"]],
@@ -7320,6 +7326,7 @@
   "4e2a2bf842db5e74": "Ejecutable alternativo",
   "4e2c7d3a46bfc1a4": "No se pudo autorizar la solicitud al entorno.",
   "4e2cda7e59c8b279": "Limitado",
+  "4e33a69521c8b515": ["Ir al taller de ", ["project"]],
   "4e35f20768655e8d": "La sesión del entorno ha caducado.",
   "4e3651869ea68676": "Progreso de la configuración",
   "4e36ecfa529e06a6": "Aprobación",
@@ -8791,6 +8798,7 @@
   "5e80a98bcdfca4b7": "Abrir carpeta de WSL",
   "5e863511e8af63b1": "iPhone y iPad",
   "5e8bbccb58ddd7fe": "Chat: citar selección",
+  "5e8c91c76e96f48c": "Se abrió la fábrica",
   "5e92ec81a54f1071": [
     [
       "count",
@@ -12358,6 +12366,7 @@
       }
     ]
   ],
+  "814700194b790385": "No se puede ir directamente al taller de este proyecto. Búscalo allí.",
   "814f90c6276141ed": "Configurar",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "815797a8ec35954c": [
@@ -17300,6 +17309,7 @@
   "b5c379bbfd0add79": "Este PDF tiene demasiado texto para buscar en él. Guárdalo para buscar en otra app.",
   "b5c3bd0f05b3cde3": "El chat no está listo para aceptar entradas ahora mismo.",
   "b5c67211f1634ede": "personalizar diseño barra lateral hilo fila tarjeta línea rama worktree entorno máquina proyecto pull request incidencias terminales agentes ocultar mover",
+  "b5c69424772e43bc": "DevDesk y T3 Code no son compatibles",
   "b5d49146d29126c6": [
     "o ejecuta",
     {
@@ -18853,6 +18863,7 @@
   "c82c2e3732669c2f": "Los archivos adjuntos pueden sumar hasta 10 MB por mensaje.",
   "c84b603e23d52495": "Uso: periodo: 30 días",
   "c84cb9c747bf311d": "Seleccionar todo",
+  "c84d6fdedd52ce69": "Abrir la fábrica",
   "c85769280573010d": ["Iniciar ", ["name"]],
   "c8587e0c341ca0d0": "Restablecerlo",
   "c85c92977dbafe5b": "El título actual ya encaja con este hilo.",
@@ -21999,6 +22010,7 @@
   ],
   "e8fd444ca26cc53f": "Nada activo",
   "e8ff40bafb2c5f3f": "Se agotó el tiempo de espera de T3 Connect. Vuelve a intentarlo.",
+  "e9021a8ba7b2e992": "DevDesk no se abrió",
   "e902f208c4e6146f": "No se encontraron dispositivos virtuales de Android. Crea uno en el Device Manager de Android Studio y actualiza.",
   "e904762129dd1de6": ["Usa ", ["max"], " caracteres como máximo."],
   "e90a57c544e3bf6d": [

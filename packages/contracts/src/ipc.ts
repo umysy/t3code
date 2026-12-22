@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { DevDeskHost } from "./devdesk.ts"; // fork hook
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1149,6 +1150,7 @@ export interface DesktopMemoryWindow {
 
 export interface DesktopBridge {
   memoryWindow?: DesktopMemoryWindow; // fork hook
+  devdesk?: DevDeskHost; // fork hook: absent in older builds and outside Windows
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;

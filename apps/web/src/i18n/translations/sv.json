@@ -1497,6 +1497,7 @@
   "10836f7feddfb797": "Rensa åtkomsttoken",
   "109d9b2e249f0b3b": "Vissa trådar kunde inte uppdateras",
   "10a08bee0ec77b65": "Tidsgränsen nåddes när miljöns autentiseringsuppgift skulle förnyas.",
+  "10a232d1a1821f8f": "Uppdatera båda apparna och försök igen.",
   "10a85bb6ce4c7947": [
     [
       "count",
@@ -1735,6 +1736,7 @@
     }
   ],
   "145ee126152c5479": "Flytta det här kommandot först i kön",
+  "146d165f36ea87a0": "Installera DevDesk på den här datorn och försök igen.",
   "146f0153eea600a0": "Projektnamn",
   "1471c1a627424816": "Tidsgränsen överskreds",
   "1482213d4e81a5b6": ["Uppdateringen av ", ["provider"], " misslyckades"],
@@ -2639,6 +2641,7 @@
   "1e3cfab852f4e9e7": "Kapitel",
   "1e4799a24780496c": "Kopiera promptlänk",
   "1e4cf3ff5b623253": [["pending"], " av ", ["total"], " körs"],
+  "1e5a0ad550c0223e": "Gå till verkstaden",
   "1e6116e85bb1f518": "Visa versionen på GitHub",
   "1e665270ce85b8a5": "Starta från fjärrgrenen",
   "1e69f6a7c7aabdb9": "Söker användare...",
@@ -3945,6 +3948,7 @@
   "2d951e0612bc14d6": "Kopiera länk",
   "2dabec80d98ce6b2": ["Dela terminalen horisontellt (", ["shortcut"], ")"],
   "2daed4667c7dad3b": "standard arbetsyta läge utkast lokal worktree",
+  "2db63fb6e1049acd": "Kopiera projektuppgifter",
   "2dbbedc82a1e6f3b": "Rösttranskriberingen avbröts.",
   "2dbf8e827eb27536": "Filtrera repon",
   "2dc7537ebf8980d5": "Värden nekade. Kontrollera att du har skrivåtkomst till källrepot och att grenen inte har flyttats sedan sidan lästes in.",
@@ -4875,6 +4879,7 @@
   "36fe056f9e13d36f": ["Lossa ", ["label"]],
   "3701c1824a7a9640": "Enhetsströmmen stannade. Återansluter…",
   "3706b4712aa54731": "Anslut till den här miljön innan du parkopplar direkt.",
+  "370713197e3d100c": "Det stängdes eller svarade inte i tid. Försök igen.",
   "370ab0d10ab2b0a8": ["Laddar ned ", ["downloaded"], " av ", ["total"], " MB."],
   "3711f35d0ee40449": "Hämtar fortfarande bifogad kontext till det här meddelandet.",
   "371d90deafc56de4": [["label"], "-konto för ", ["repository"], " på ", ["host"]],
@@ -6063,6 +6068,7 @@
   "41b6d988e2415a3f": "Förhandsvisningen är begränsad till den första 1 MB. Spara filen för att läsa hela.",
   "41c31c6ea26aba37": "Organisera",
   "41c978af6006ea19": "Fler agenter i ACP Registry",
+  "41d0af0a91a1f249": "DevDesk är inte installerat",
   "41d6c5d93adb0138": ["Leverantören ", ["provider"], " har begränsad tillgänglighet."],
   "41d8d2d3dbd01588": "Återställ bakgrundsaktivitet till standard",
   "41f3328940bf1211": ["Konto ", ["initials"]],
@@ -7268,6 +7274,7 @@
   "4e2a2bf842db5e74": "Åsidosätt körbar fil",
   "4e2c7d3a46bfc1a4": "Kunde inte auktorisera miljöbegäran.",
   "4e2cda7e59c8b279": "Begränsad",
+  "4e33a69521c8b515": ["Gå till verkstaden för ", ["project"]],
   "4e35f20768655e8d": "Miljösessionen har gått ut.",
   "4e3651869ea68676": "Konfigurationsförlopp",
   "4e36ecfa529e06a6": "Godkännande",
@@ -8726,6 +8733,7 @@
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
   "5e863511e8af63b1": "iPhone och iPad",
   "5e8bbccb58ddd7fe": "Chatt: citera markering",
+  "5e8c91c76e96f48c": "Fabriken öppnades",
   "5e92ec81a54f1071": [
     [
       "count",
@@ -12264,6 +12272,7 @@
       }
     ]
   ],
+  "814700194b790385": "Det går inte att gå direkt till projektets verkstad. Leta upp den där.",
   "814f90c6276141ed": "Konfigurera",
   "814fc53dfb629524": "utseende ljust mörkt system läge",
   "815797a8ec35954c": [
@@ -17168,6 +17177,7 @@
   "b5c379bbfd0add79": "Den här PDF:en har för mycket text för att sökas igenom. Spara den för att söka i en annan app.",
   "b5c3bd0f05b3cde3": "Chatten kan inte ta emot inmatning just nu.",
   "b5c67211f1634ede": "anpassa layout sidofält tråd rad kort gren worktree miljö dator projekt pull request ärenden terminaler agenter dölj flytta",
+  "b5c69424772e43bc": "DevDesk och T3 Code passar inte ihop",
   "b5d49146d29126c6": [
     "eller kör",
     {
@@ -18710,6 +18720,7 @@
   "c82c2e3732669c2f": "Bifogade filer får vara högst 10 MB totalt per meddelande.",
   "c84b603e23d52495": "Användning: period: 30 dagar",
   "c84cb9c747bf311d": "Markera allt",
+  "c84d6fdedd52ce69": "Öppna fabriken",
   "c85769280573010d": ["Starta ", ["name"]],
   "c8587e0c341ca0d0": "Återställ",
   "c85c92977dbafe5b": "Den nuvarande titeln passar redan tråden.",
@@ -21859,6 +21870,7 @@
   ],
   "e8fd444ca26cc53f": "Inget aktivt",
   "e8ff40bafb2c5f3f": "T3 Connect fick timeout. Försök igen.",
+  "e9021a8ba7b2e992": "DevDesk öppnades inte",
   "e902f208c4e6146f": "Inga virtuella Android-enheter hittades. Skapa en i Android Studios Device Manager och uppdatera sedan.",
   "e904762129dd1de6": ["Använd högst ", ["max"], " tecken."],
   "e90a57c544e3bf6d": [
