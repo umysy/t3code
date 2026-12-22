@@ -1700,11 +1700,21 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const resubscribes = yield* Queue.unbounded<void>();
   if (resumeCache?.owner === owner) {
     resumeCache.retry = () => {
-      Queue.unsafeOffer(resubscribes, undefined);
+      Queue.offerUnsafe(resubscribes, undefined);
     };
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        if (resumeCache.owner === owner) resumeCache.retry = undefined;
+      Effect.gen(function* () {
+        if (resumeCache.owner !== owner) return;
+        resumeCache.retry = undefined;
+        const current = yield* SubscriptionRef.get(state);
+        if (current.status === "live" && Option.isSome(current.data)) {
+          committed = {
+            ...committed,
+            state: current,
+            confirmedAtMs: yield* Clock.currentTimeMillis,
+          };
+          resumeCache.snapshot = committed;
+        }
       }),
     );
   }

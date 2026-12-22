@@ -108,41 +108,41 @@ const unitName = (name: string, suffix: string) =>
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
 function makeWindows(): AgentScopeShape {
   const jobs = new Map<string, WindowsKillJob>();
+  const hold = Effect.fn("AgentScope.windowsHold")(function* (unit: string, pid: number) {
+    if (jobs.has(unit)) return;
+    const job = windowsKillJob(pid);
+    if (job !== undefined) {
+      jobs.set(unit, job);
+      return;
+    }
+    yield* Effect.logWarning("Failed to assign Windows agent process to job object", {
+      unit,
+      pid,
+    });
+  });
+  const stop = Effect.fn("AgentScope.windowsStop")(function* (unit: string) {
+    const job = jobs.get(unit);
+    jobs.delete(unit);
+    if (job === undefined) return;
+    const metrics = job.metrics();
+    if (metrics !== undefined) {
+      yield* Effect.logInfo("Windows agent job metrics before stop", {
+        unit,
+        peakJobCommitBytes: metrics.peakJobCommitBytes,
+        peakProcessCommitBytes: metrics.peakProcessCommitBytes,
+        totalProcesses: metrics.totalProcesses,
+        activeProcesses: metrics.activeProcesses,
+      });
+    }
+    job.stop();
+  });
   return {
     ...AgentScope.defaultValue(),
     wrap: ({ command, args, name }) =>
       Effect.sync(() => ({ command, args, unit: unitName(name, "job") })),
-    hold: (unit, pid) =>
-      Effect.gen(function* () {
-        if (jobs.has(unit)) return;
-        const job = windowsKillJob(pid);
-        if (job !== undefined) {
-          jobs.set(unit, job);
-          return;
-        }
-        yield* Effect.logWarning("Failed to assign Windows agent process to job object", {
-          unit,
-          pid,
-        });
-      }),
+    hold,
     windowsJobPids: (unit) => jobs.get(unit)?.pids() ?? [],
-    stop: (unit) =>
-      Effect.gen(function* () {
-        const job = jobs.get(unit);
-        jobs.delete(unit);
-        if (job === undefined) return;
-        const metrics = job.metrics();
-        if (metrics !== undefined) {
-          yield* Effect.logInfo("Windows agent job metrics before stop", {
-            unit,
-            peakJobCommitBytes: metrics.peakJobCommitBytes,
-            peakProcessCommitBytes: metrics.peakProcessCommitBytes,
-            totalProcesses: metrics.totalProcesses,
-            activeProcesses: metrics.activeProcesses,
-          });
-        }
-        job.stop();
-      }),
+    stop,
   };
 }
 

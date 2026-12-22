@@ -1556,9 +1556,16 @@ export const make = Effect.gen(function* () {
     proofKeyThumbprint,
     request,
   ) =>
-    officeAccess
-      .removeTrustedDevice(caller, proofKeyThumbprint, request)
-      .pipe(Effect.mapError(mapOfficeTrustedError));
+    officeAccess.removeTrustedDevice(caller, proofKeyThumbprint, request).pipe(
+      Effect.mapError(mapOfficeTrustedError),
+      Effect.tap((removed) =>
+        removed
+          ? sessions
+              .revokeByProofKey(proofKeyThumbprint)
+              .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })))
+          : Effect.void,
+      ),
+    );
 
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
     sessions

@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - TOTP uses Node HMAC-SHA-1 and constant-time comparison.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- TOTP uses Node HMAC-SHA-1 and constant-time comparison.
 import * as NodeCrypto from "node:crypto";
 
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

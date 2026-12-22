@@ -1,6 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- index swaps hold Git's lock, review copies need ctime, and checkout defaults read host CPU parallelism
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
-import { defaultWorktreeDiskAdmissionGate } from "./worktreeDiskAdmission.ts";
+import {
+  defaultWorktreeDiskAdmissionGate,
+  WorktreeDiskSpaceError,
+} from "./worktreeDiskAdmission.ts";
 import * as NodeBuffer from "node:buffer";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -10069,8 +10072,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : defaultWorktreeDiskAdmissionGate
             .withAdmission(path.resolve(input.cwd, rawWorktreePath), effect)
             .pipe(
-              Effect.catchTag(
-                "WorktreeDiskSpaceError",
+              Effect.catchIf(
+                Schema.is(WorktreeDiskSpaceError),
                 (error) =>
                   new GitCommandError({
                     operation: "GitVcsDriver.createWorktree",

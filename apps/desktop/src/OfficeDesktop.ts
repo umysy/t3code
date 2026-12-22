@@ -32,7 +32,7 @@ const configureWindow = (origin: string, partition: string, onInvalidated: () =>
   let loaded = false;
   let consecutiveTransportFailures = 0;
   const scheduleCheck = () => {
-    // @effect-diagnostics-next-line globalTimers:off - The temporary window owns this timer outside the desktop Effect runtime.
+    // oxlint-disable-next-line effecttsgo/global-timers -- The temporary window owns this timer outside the desktop Effect runtime.
     check = setTimeout(() => void checkSession(), 1_000);
   };
   async function checkSession() {

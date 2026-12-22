@@ -2226,37 +2226,16 @@ const make = Effect.gen(function* () {
           );
           // Create without checking out first so worktree-scoped includeIf hooks are read before
           // any checkout runs inside the new worktree.
-          yield* defaultWorktreeDiskAdmissionGate
-            .withAdmission(
-              input.worktreePath,
-              git(
-                repoRoot,
-                [
-                  ...NO_HOOKS_ARGS,
-                  ...(targetBranch === null
-                    ? [
-                        "worktree",
-                        "add",
-                        "--no-checkout",
-                        "--detach",
-                        input.worktreePath,
-                        input.tip,
-                      ]
-                    : ["worktree", "add", "--no-checkout", input.worktreePath, targetBranch]),
-                ],
-                { env: noHooksEnv },
-              ),
-            )
-            .pipe(
-              Effect.catchTag(
-                "WorktreeDiskSpaceError",
-                (error) =>
-                  new HandoffGitStepError({
-                    step: "worktree",
-                    detail: error.detail,
-                  }),
-              ),
-            );
+          yield* git(
+            repoRoot,
+            [
+              ...NO_HOOKS_ARGS,
+              ...(targetBranch === null
+                ? ["worktree", "add", "--no-checkout", "--detach", input.worktreePath, input.tip]
+                : ["worktree", "add", "--no-checkout", input.worktreePath, targetBranch]),
+            ],
+            { env: noHooksEnv },
+          );
           // The branch may have moved between the check above and the checkout.
           if ((yield* out(input.worktreePath, ["rev-parse", "HEAD"])) !== input.tip) {
             return yield* new HandoffGitStepError({
@@ -2291,54 +2270,70 @@ const make = Effect.gen(function* () {
         ],
         hostPlatform,
       );
-      // The working tree as it was, untracked files included, then submodules, then
-      // the index as the sender had it staged (or the tip) so the changes show as uncommitted.
-      // A sparse checkout would otherwise leave out handed-off files outside its patterns.
-      const snapshotHasFiles =
-        (yield* git(input.worktreePath, ["ls-tree", "-z", "--name-only", input.snapshot]))
-          .stdout !== "";
-      if (snapshotHasFiles) {
-        yield* git(
+      // Hold the disk admission reservation across worktree checkout, submodules, and index reset.
+      yield* defaultWorktreeDiskAdmissionGate
+        .withAdmission(
           input.worktreePath,
-          [
-            ...NO_HOOKS_ARGS,
-            "checkout",
-            "--no-overlay",
-            "--ignore-skip-worktree-bits",
-            input.snapshot,
-            "--",
-            ".",
-          ],
-          { env: worktreeNoHooksEnv },
+          Effect.gen(function* () {
+            // The working tree as it was, untracked files included, then submodules, then
+            // the index as the sender had it staged (or the tip) so the changes show as uncommitted.
+            // A sparse checkout would otherwise leave out handed-off files outside its patterns.
+            const snapshotHasFiles =
+              (yield* git(input.worktreePath, ["ls-tree", "-z", "--name-only", input.snapshot]))
+                .stdout !== "";
+            if (snapshotHasFiles) {
+              yield* git(
+                input.worktreePath,
+                [
+                  ...NO_HOOKS_ARGS,
+                  "checkout",
+                  "--no-overlay",
+                  "--ignore-skip-worktree-bits",
+                  input.snapshot,
+                  "--",
+                  ".",
+                ],
+                { env: worktreeNoHooksEnv },
+              );
+            }
+            if (submoduleMode !== "none" && plannedSubmodules.length > 0) {
+              const deadlineMs = (yield* Clock.currentTimeMillis) + SUBMODULE_CHECKOUT_TIMEOUT_MS;
+              yield* checkOutAndVerifySubmodules(
+                input.worktreePath,
+                plannedSubmodules,
+                submoduleMode,
+                input.fenced === true,
+                deadlineMs,
+                worktreeHookDisables,
+                "",
+                0,
+              );
+            }
+            // By path, so the index is reset without writing the branch someone may have moved since.
+            yield* git(
+              input.worktreePath,
+              [
+                ...NO_HOOKS_ARGS,
+                ...(snapshotHasFiles ? [] : ["-c", "core.sparseCheckout=false"]),
+                "reset",
+                "--quiet",
+                stagedCommit ?? input.tip,
+                "--",
+                ".",
+              ],
+              { env: worktreeNoHooksEnv },
+            );
+          }),
+        )
+        .pipe(
+          Effect.catchTags({
+            WorktreeDiskSpaceError: (error) =>
+              new HandoffGitStepError({
+                step: "worktree",
+                detail: error.detail,
+              }),
+          }),
         );
-      }
-      if (submoduleMode !== "none" && plannedSubmodules.length > 0) {
-        const deadlineMs = (yield* Clock.currentTimeMillis) + SUBMODULE_CHECKOUT_TIMEOUT_MS;
-        yield* checkOutAndVerifySubmodules(
-          input.worktreePath,
-          plannedSubmodules,
-          submoduleMode,
-          input.fenced === true,
-          deadlineMs,
-          worktreeHookDisables,
-          "",
-          0,
-        );
-      }
-      // By path, so the index is reset without writing the branch someone may have moved since.
-      yield* git(
-        input.worktreePath,
-        [
-          ...NO_HOOKS_ARGS,
-          ...(snapshotHasFiles ? [] : ["-c", "core.sparseCheckout=false"]),
-          "reset",
-          "--quiet",
-          stagedCommit ?? input.tip,
-          "--",
-          ".",
-        ],
-        { env: worktreeNoHooksEnv },
-      );
       yield* Effect.forEach(temporaryRefs, (ref) =>
         git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref], {
           env: noHooksEnv,

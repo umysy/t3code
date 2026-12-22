@@ -7,8 +7,8 @@ import * as Schema from "effect/Schema";
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
-export const DEFAULT_WORKTREE_MIN_FREE_BYTES = 4 * GIB;
-export const DEFAULT_WORKTREE_RESERVATION_BYTES = 512 * MIB;
+const DEFAULT_WORKTREE_MIN_FREE_BYTES = 4 * GIB;
+const DEFAULT_WORKTREE_RESERVATION_BYTES = 512 * MIB;
 
 export class WorktreeDiskSpaceError extends Schema.TaggedError<WorktreeDiskSpaceError>()(
   "WorktreeDiskSpaceError",
@@ -144,7 +144,7 @@ export function makeWorktreeDiskAdmissionGate(defaults?: WorktreeDiskAdmissionOp
               `(${formatGiB(effectiveAvailable)} GiB available` +
               `${alreadyReserved > 0 ? ` after ${formatGiB(alreadyReserved)} GiB reserved by concurrent creations` : ""}; ` +
               `requires at least ${formatGiB(requiredBytes)} GiB including the ${formatGiB(minFreeBytes)} GiB safety floor). ` +
-              `Free disk space or run Storage Cleanup (serverRunStorageCleanup) and try again.`,
+              `Free disk space or run Storage Cleanup (Settings → Storage Cleanup) and try again.`,
           });
         }
 

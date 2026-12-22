@@ -8,7 +8,8 @@ import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { useClientSettings } from "../../hooks/useSettings";
+import type { MessageResolver } from "~/i18n/messages";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -22,7 +23,11 @@ import {
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 
-function reportFailure(title: string, result: Parameters<typeof isAtomCommandInterrupted>[0]) {
+function reportFailure(
+  title: string,
+  result: Parameters<typeof isAtomCommandInterrupted>[0],
+  resolve: MessageResolver,
+) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add(
@@ -31,8 +36,8 @@ function reportFailure(title: string, result: Parameters<typeof isAtomCommandInt
       title,
       description:
         error instanceof Error
-          ? (thrownErrorMessage(error, m) ?? error.message)
-          : m(msg("An error occurred.")),
+          ? (thrownErrorMessage(error, resolve) ?? error.message)
+          : resolve(msg("An error occurred.")),
     }),
   );
 }
@@ -48,6 +53,7 @@ export function OfficeTrustedDevicesSettings({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const listDevices = useAtomCommand(authEnvironment.listOfficeTrustedDevices, {
     reportFailure: false,
   });
@@ -73,14 +79,14 @@ export function OfficeTrustedDevicesSettings({
       if (result._tag === "Success") {
         setDevices(result.value);
       } else {
-        reportFailure(gt`Could not load office trusted devices`, result);
+        reportFailure(gt`Could not load office trusted devices`, result, resolve);
       }
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [environmentId, gt, listDevices]);
+  }, [environmentId, gt, listDevices, resolve]);
 
   const handleAdd = async (proofKeyThumbprint: string, deviceLabel?: string) => {
     const trimmedThumbprint = proofKeyThumbprint.trim();
@@ -104,7 +110,7 @@ export function OfficeTrustedDevicesSettings({
         setLabel("");
       }
     } else {
-      reportFailure(gt`Could not add trusted device`, result);
+      reportFailure(gt`Could not add trusted device`, result, resolve);
     }
     setBusyId(null);
   };
@@ -120,7 +126,7 @@ export function OfficeTrustedDevicesSettings({
         current.filter((item) => item.proofKeyThumbprint !== proofKeyThumbprint),
       );
     } else {
-      reportFailure(gt`Could not remove trusted device`, result);
+      reportFailure(gt`Could not remove trusted device`, result, resolve);
     }
     setBusyId(null);
   };
@@ -165,7 +171,9 @@ export function OfficeTrustedDevicesSettings({
                   <span aria-hidden> · </span>
                   <T>
                     Trusted since{" "}
-                    <Var>{formatAccessTimestamp(DateTime.formatIso(device.addedAt))}</Var>
+                    <Var>
+                      {formatAccessTimestamp(DateTime.formatIso(device.addedAt), timestampFormat)}
+                    </Var>
                   </T>
                 </p>
               </div>

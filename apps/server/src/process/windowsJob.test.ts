@@ -44,7 +44,7 @@ describe("windowsKillJob", () => {
         const job = windowsKillJob(parent.pid!);
         expect(job).toBeDefined();
 
-        try {
+        yield* Effect.gen(function* () {
           const metrics = job!.metrics();
           expect(metrics).toBeDefined();
           expect(metrics!.peakJobCommitBytes).toBeGreaterThan(0);
@@ -54,14 +54,18 @@ describe("windowsKillJob", () => {
           job!.release();
           yield* Effect.promise(() => exitPromise);
           expect(isPidAlive(grandchildPid)).toBe(false);
-        } finally {
-          job?.stop();
-          if (isPidAlive(grandchildPid)) {
-            try {
-              process.kill(grandchildPid, "SIGKILL");
-            } catch {}
-          }
-        }
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              job?.stop();
+              if (isPidAlive(grandchildPid)) {
+                try {
+                  process.kill(grandchildPid, "SIGKILL");
+                } catch {}
+              }
+            }),
+          ),
+        );
       }),
   );
 });

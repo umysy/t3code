@@ -44,7 +44,7 @@ describe("worktreeDiskAdmission", () => {
       );
       expect(ran).toBe(false);
       expect(error._tag).toBe("WorktreeDiskSpaceError");
-      expect(error.message).toContain("serverRunStorageCleanup");
+      expect(error.message).toContain("Storage Cleanup");
       expect(gate.reservedBytesForVolume("c:\\")).toBe(0);
     }),
   );

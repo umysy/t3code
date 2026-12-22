@@ -271,24 +271,26 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     return isOfficeTrustedDeviceAdmin(session, request) && isOfficeTrustedManagementPath(request);
   });
 
-  const isTokenExchangeAllowedForRequest = (
+  const isTokenExchangeAllowedForRequest = Effect.fn(
+    "OfficeAccess.isTokenExchangeAllowedForRequest",
+  )(function* (
     request: HttpServerRequest.HttpServerRequest | undefined,
     proofKeyThumbprint: string | undefined,
-  ) => {
-    if (Option.isNone(officeOrigin)) return Effect.succeed(true);
-    if (request === undefined) return Effect.succeed(false);
-    if (!isOfficeProtectedRequest(request)) return Effect.succeed(true);
-    if (proofKeyThumbprint === undefined) return Effect.succeed(false);
+  ) {
+    if (Option.isNone(officeOrigin)) return true;
+    if (request === undefined) return false;
+    if (!isOfficeProtectedRequest(request)) return true;
+    if (proofKeyThumbprint === undefined) return false;
     if (
       Option.exists(
         configuredOfficeAdminThumbprint,
         (adminThumbprint) => adminThumbprint === proofKeyThumbprint,
       )
     ) {
-      return Effect.succeed(true);
+      return true;
     }
-    return isTrustedThumbprint(proofKeyThumbprint);
-  };
+    return yield* isTrustedThumbprint(proofKeyThumbprint);
+  });
 
   const requireAdmin = (
     caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
