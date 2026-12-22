@@ -54,6 +54,7 @@ import {
   type ThreadStructureRuntime,
   type ThreadStructureTurnItem,
 } from "./models.ts";
+import type { EnvironmentThreadStatus } from "./threadState.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mSource, msg, plural, part, type Msg } from "gt-i18n";
@@ -61,6 +62,13 @@ import { markedTextEnglish } from "../errors/translatable.ts";
 import type { M } from "gt-i18n";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
+const TERMINAL_RUN_STATUSES = new Set([
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
+  "rolled_back",
+]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
 // Preparing runs show their workspace setup instead.
 const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
@@ -823,6 +831,62 @@ export function presentRunStop(
     runId: run.id,
     requestedAt: DateTime.formatIso(request.startedAt ?? request.updatedAt),
     background: active === null,
+  };
+}
+
+export function reconcileThreadDetailActivityWithShell(input: {
+  readonly detailStatus: EnvironmentThreadStatus;
+  readonly detailRuntime: ThreadRuntimeSummary | null;
+  readonly detailActivityRun: ThreadRunSummary | null;
+  readonly detailRunlessWorkStartedAt: string | null;
+  readonly shellRuntime: ThreadRuntimeSummary | null;
+  readonly shellLatestRun: ThreadRunSummary | null;
+}): {
+  readonly runtime: ThreadRuntimeSummary | null;
+  readonly activityRun: ThreadRunSummary | null;
+  readonly runlessWorkStartedAt: string | null;
+  readonly shellOverridesStaleActiveDetail: boolean;
+} {
+  const detailIsActive =
+    threadRuntimeIsActive(input.detailRuntime) ||
+    (input.detailActivityRun !== null &&
+      ACTIVITY_RUN_STATUSES.has(input.detailActivityRun.status)) ||
+    input.detailRunlessWorkStartedAt !== null;
+  const shellIsTerminal =
+    !threadRuntimeIsActive(input.shellRuntime) &&
+    (input.shellRuntime?.status === "idle" ||
+      (input.shellRuntime !== null && TERMINAL_RUN_STATUSES.has(input.shellRuntime.status)) ||
+      (input.shellLatestRun !== null && TERMINAL_RUN_STATUSES.has(input.shellLatestRun.status)));
+
+  if (!detailIsActive || !shellIsTerminal) {
+    return {
+      runtime: input.detailRuntime ?? input.shellRuntime,
+      activityRun: input.detailActivityRun ?? input.shellLatestRun,
+      runlessWorkStartedAt: input.detailRunlessWorkStartedAt,
+      shellOverridesStaleActiveDetail: false,
+    };
+  }
+
+  const sameRunSettled =
+    input.shellLatestRun !== null &&
+    input.detailActivityRun !== null &&
+    input.shellLatestRun.runId === input.detailActivityRun.runId;
+  const detailNotLive = input.detailStatus !== "live";
+
+  if (sameRunSettled || detailNotLive) {
+    return {
+      runtime: input.shellRuntime,
+      activityRun: input.shellLatestRun,
+      runlessWorkStartedAt: null,
+      shellOverridesStaleActiveDetail: true,
+    };
+  }
+
+  return {
+    runtime: input.detailRuntime,
+    activityRun: input.detailActivityRun,
+    runlessWorkStartedAt: input.detailRunlessWorkStartedAt,
+    shellOverridesStaleActiveDetail: false,
   };
 }
 

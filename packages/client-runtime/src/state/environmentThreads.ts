@@ -64,7 +64,7 @@ import {
   recordProjectionArrayReplacement,
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { THREAD_DETAIL_FRESHNESS_MS, THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -236,12 +236,27 @@ interface ThreadResumeSnapshot {
   readonly sequence: number;
   readonly persisted: boolean;
   readonly acceptsBoundedSnapshots?: boolean;
+  readonly confirmedAtMs?: number | undefined;
 }
 
 export interface ThreadResumeCache {
   shellUpdatedAtMs?: number;
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
+  retry?: (() => void) | undefined;
+}
+
+function isFreshRetainedSnapshot(
+  retained: ThreadResumeSnapshot | undefined,
+  nowMs: number,
+  freshnessWindowMs: number = THREAD_DETAIL_FRESHNESS_MS,
+): boolean {
+  return (
+    retained !== undefined &&
+    retained.state.status === "live" &&
+    Option.isSome(retained.state.data) &&
+    (retained.confirmedAtMs === undefined || nowMs - retained.confirmedAtMs <= freshnessWindowMs)
+  );
 }
 
 function matchesThreadSnapshot(
@@ -283,12 +298,13 @@ function onlyOpenStatsChanged(
   );
 }
 
-function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadState {
+function cachedThreadState(value: EnvironmentThreadState, keepLive = true): EnvironmentThreadState {
   return {
     ...value,
     data: Option.map(value.data, restoreCachedProjectionVisibility),
     status:
-      value.status === "deleted" || (value.status === "live" && Option.isSome(value.data))
+      value.status === "deleted" ||
+      (keepLive && value.status === "live" && Option.isSome(value.data))
         ? value.status
         : statusWithoutLiveData(value.data),
     error: Option.none(),
@@ -373,8 +389,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const initialSequence =
     retained?.sequence ??
     Option.match(cached, { onNone: () => 0, onSome: (snapshot) => snapshot.snapshotSequence });
+  const initialNowMs = yield* Clock.currentTimeMillis;
+  const keepFreshLive = isFreshRetainedSnapshot(retained, initialNowMs);
   const initialState: EnvironmentThreadState = retained
-    ? cachedThreadState(retained.state)
+    ? cachedThreadState(retained.state, keepFreshLive)
     : {
         data: cachedThread,
         status: statusWithoutLiveData(cachedThread),
@@ -394,6 +412,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     sequence: initialSequence,
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
+    confirmedAtMs: retained?.confirmedAtMs,
   };
   if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   const awaitingCompletion = yield* Ref.make(false);
@@ -415,10 +434,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     else if (owns && current.status === "live" && Option.isSome(current.data))
       announceRequests(current.data.value.runtimeRequests);
     const projection = Option.getOrNull(current.data);
+    const confirmedAtMs =
+      current.status === "live" && Option.isSome(current.data)
+        ? yield* Clock.currentTimeMillis
+        : committed.confirmedAtMs;
     committed = {
       state: current,
       sequence,
       acceptsBoundedSnapshots: yield* Ref.get(acceptsBoundedSocketSnapshots),
+      confirmedAtMs,
       persisted:
         committed.persisted &&
         (matchesThreadSnapshot(committed, projection, sequence, current.history) ||
@@ -1674,6 +1698,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
   // A stream defect parks the subscription until something resubscribes it.
   const resubscribes = yield* Queue.unbounded<void>();
+  if (resumeCache?.owner === owner) {
+    resumeCache.retry = () => {
+      Queue.unsafeOffer(resubscribes, undefined);
+    };
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        if (resumeCache.owner === owner) resumeCache.retry = undefined;
+      }),
+    );
+  }
   // A resumed replay that dies (an event this client cannot decode) dies the same
   // way from the same cursor, so later attempts reload the full snapshot until one applies.
   const resuming = yield* Ref.make(false);
@@ -1934,6 +1968,8 @@ export class EnvironmentThreads extends Context.Service<
     readonly reconcilePendingWork: (ref: ScopedThreadRef) => Effect.Effect<void>;
     /** Records the latest shell updatedAt timestamp so stale cached details reload via snapshot. */
     readonly noteShellUpdate: (ref: ScopedThreadRef, updatedAtMs: number) => void;
+    /** Triggers an immediate resubscribe/retry for an open thread detail stream. */
+    readonly retry: (ref: ScopedThreadRef) => void;
   }
 >()("@t3tools/client-runtime/state/environmentThreads") {}
 
@@ -2001,10 +2037,14 @@ const make = Effect.gen(function* () {
           activeStateKeys.delete(key);
         }),
       );
+      const nowMs = yield* Clock.currentTimeMillis;
       const state = yield* SubscriptionRef.make(
         resume.snapshot === undefined
           ? EMPTY_ENVIRONMENT_THREAD_STATE
-          : cachedThreadState(resume.snapshot.state),
+          : cachedThreadState(
+              resume.snapshot.state,
+              isFreshRetainedSnapshot(resume.snapshot, nowMs),
+            ),
       );
       yield* followStreamInEnvironment(
         environmentId,
@@ -2071,6 +2111,9 @@ const make = Effect.gen(function* () {
       envUpdates.set(key, next);
       const active = activeResumes.get(ref.environmentId)?.get(key);
       if (active !== undefined) active.shellUpdatedAtMs = next;
+    },
+    retry: (ref) => {
+      activeResumes.get(ref.environmentId)?.get(threadKey(ref))?.retry?.();
     },
   });
 });

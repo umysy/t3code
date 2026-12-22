@@ -1,3 +1,4 @@
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
@@ -14,6 +15,27 @@ export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly icon: (typeof ENVIRONMENT_MACHINE_SYMBOLS)[EnvironmentMachineKind];
+  readonly connectionState?: EnvironmentConnectionPhase;
+}
+
+function environmentFilterSubtitle(
+  connectionState: EnvironmentConnectionPhase | undefined,
+  resolve: MessageResolver,
+): string | undefined {
+  switch (connectionState) {
+    case "connecting":
+    case "reconnecting":
+      return resolve(msg("Reconnecting…"));
+    case "offline":
+      return resolve(msg("Offline"));
+    case "error":
+    case "available":
+    case "unsupported":
+      return resolve(msg("Not connected"));
+    case "connected":
+    case undefined:
+      return undefined;
+  }
 }
 
 export function homeListFilterEnvironments(
@@ -77,13 +99,17 @@ export function buildHomeListFilterMenuItems(
           selected: props.selectedEnvironmentId === null,
           onPress: () => props.onEnvironmentChange(null),
         },
-        ...props.environments.map((environment) => ({
-          id: `environment:${environment.environmentId}`,
-          title: environment.label,
-          icon: environment.icon,
-          selected: props.selectedEnvironmentId === environment.environmentId,
-          onPress: () => props.onEnvironmentChange(environment.environmentId),
-        })),
+        ...props.environments.map((environment) => {
+          const subtitle = environmentFilterSubtitle(environment.connectionState, resolve);
+          return {
+            id: `environment:${environment.environmentId}`,
+            title: environment.label,
+            ...(subtitle === undefined ? {} : { subtitle }),
+            icon: environment.icon,
+            selected: props.selectedEnvironmentId === environment.environmentId,
+            onPress: () => props.onEnvironmentChange(environment.environmentId),
+          };
+        }),
       ],
     },
   ];

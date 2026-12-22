@@ -16,6 +16,9 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   const noteShellUpdateAtom = runtime
     .atom(Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) => threads.noteShellUpdate))
     .pipe(Atom.keepAlive, Atom.withLabel("environment-thread-note-shell-update"));
+  const retryAtom = runtime
+    .atom(Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) => threads.retry))
+    .pipe(Atom.keepAlive, Atom.withLabel("environment-thread-retry"));
 
   const family = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
@@ -39,6 +42,16 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       const result = registry.get(noteShellUpdateAtom);
       if (AsyncResult.isSuccess(result)) {
         result.value({ environmentId, threadId }, updatedAtMs);
+      }
+    },
+    retry: (
+      registry: { readonly get: <A>(atom: Atom.Atom<A>) => A },
+      environmentId: EnvironmentIdType,
+      threadId: ThreadIdType,
+    ) => {
+      const result = registry.get(retryAtom);
+      if (AsyncResult.isSuccess(result)) {
+        result.value({ environmentId, threadId });
       }
     },
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
