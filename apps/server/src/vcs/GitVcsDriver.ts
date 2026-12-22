@@ -192,6 +192,8 @@ export interface CreateWorktreeOptions {
    * of swapping it in later under index.lock.
    */
   readonly refreshIndexBeforeReturning?: boolean;
+  /** Checkpoint rollback recreates a checkout during recovery and must not be blocked by low disk. */
+  readonly skipDiskAdmission?: boolean;
 }
 
 export interface GitCommitProgress {

@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { defaultWorktreeDiskAdmissionGate } from "../../vcs/worktreeDiskAdmission.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
 export const MAX_HANDOFF_BUNDLE_BYTES = 50 * 1024 * 1024;
@@ -2225,16 +2226,37 @@ const make = Effect.gen(function* () {
           );
           // Create without checking out first so worktree-scoped includeIf hooks are read before
           // any checkout runs inside the new worktree.
-          yield* git(
-            repoRoot,
-            [
-              ...NO_HOOKS_ARGS,
-              ...(targetBranch === null
-                ? ["worktree", "add", "--no-checkout", "--detach", input.worktreePath, input.tip]
-                : ["worktree", "add", "--no-checkout", input.worktreePath, targetBranch]),
-            ],
-            { env: noHooksEnv },
-          );
+          yield* defaultWorktreeDiskAdmissionGate
+            .withAdmission(
+              input.worktreePath,
+              git(
+                repoRoot,
+                [
+                  ...NO_HOOKS_ARGS,
+                  ...(targetBranch === null
+                    ? [
+                        "worktree",
+                        "add",
+                        "--no-checkout",
+                        "--detach",
+                        input.worktreePath,
+                        input.tip,
+                      ]
+                    : ["worktree", "add", "--no-checkout", input.worktreePath, targetBranch]),
+                ],
+                { env: noHooksEnv },
+              ),
+            )
+            .pipe(
+              Effect.catchTag(
+                "WorktreeDiskSpaceError",
+                (error) =>
+                  new HandoffGitStepError({
+                    step: "worktree",
+                    detail: error.detail,
+                  }),
+              ),
+            );
           // The branch may have moved between the check above and the checkout.
           if ((yield* out(input.worktreePath, ["rev-parse", "HEAD"])) !== input.tip) {
             return yield* new HandoffGitStepError({

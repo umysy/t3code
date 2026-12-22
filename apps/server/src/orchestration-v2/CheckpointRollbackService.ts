@@ -329,8 +329,8 @@ export const layer: Layer.Layer<
               Effect.andThen(
                 gitWorkflow.createWorktree(
                   { cwd: checkout.repositoryPath, refName: branch, path: checkout.worktreePath },
-                  // The restore that follows needs index.lock.
-                  { refreshIndexBeforeReturning: true },
+                  // The restore that follows needs index.lock and must not be blocked by low disk.
+                  { refreshIndexBeforeReturning: true, skipDiskAdmission: true },
                 ),
               ),
             ),
@@ -355,7 +355,7 @@ export const layer: Layer.Layer<
                 Effect.andThen(
                   gitWorkflow.createWorktree(
                     { cwd: project.value.workspaceRoot, refName: branch, path: worktreePath },
-                    { refreshIndexBeforeReturning: true },
+                    { refreshIndexBeforeReturning: true, skipDiskAdmission: true },
                   ),
                 ),
               );
