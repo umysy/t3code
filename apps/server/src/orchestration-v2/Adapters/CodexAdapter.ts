@@ -7760,6 +7760,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
+              const matchesNotification =
+                previousFailure &&
+                (failure === previousFailure.failure ||
+                  (!completionHasClass &&
+                    (input.failureMessage === previousFailure.nativeMessage ||
+                      input.failureMessage === previousFailure.failure.message)));
+              const httpStatus =
+                codexErrorHttpStatus(input.failureErrorInfo) ??
+                (matchesNotification ? codexErrorHttpStatus(previousFailure.errorInfo) : null);
               const evidence =
                 codexErrorHttpStatus(input.failureErrorInfo) !== null
                   ? input.failureErrorInfo
@@ -7778,15 +7787,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       input.context.latestProviderFailure?.failure.message),
               );
               const failureItemId = codexFailureItemId(input.context);
-              const matchesNotification =
-                previousFailure &&
-                (failure === previousFailure.failure ||
-                  (!completionHasClass &&
-                    (input.failureMessage === previousFailure.nativeMessage ||
-                      input.failureMessage === previousFailure.failure.message)));
-              const httpStatus =
-                codexErrorHttpStatus(input.failureErrorInfo) ??
-                (matchesNotification ? codexErrorHttpStatus(previousFailure.errorInfo) : null);
               return {
                 type: "turn.terminal",
                 driver: CODEX_PROVIDER,

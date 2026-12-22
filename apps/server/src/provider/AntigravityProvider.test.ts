@@ -1016,7 +1016,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* refreshUsage();
       yield* harness.provider.snapshot.refresh;
       yield* expectReads(2);
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("5 minutes");
       yield* refreshUsage();
       yield* expectReads(3);
     }),

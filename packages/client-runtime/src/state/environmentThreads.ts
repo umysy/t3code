@@ -239,6 +239,7 @@ interface ThreadResumeSnapshot {
 }
 
 export interface ThreadResumeCache {
+  shellUpdatedAtMs?: number;
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
 }
@@ -1677,9 +1678,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // way from the same cursor, so later attempts reload the full snapshot until one applies.
   const resuming = yield* Ref.make(false);
   // A subagent can settle on the server without an event a replay would carry, so a cached
-  // live subagent opens with a snapshot rather than resuming from the saved cursor.
+  // or retained live subagent opens with a snapshot rather than resuming from the saved cursor.
   const forceSnapshot = yield* Ref.make(
-    Option.exists(cachedThread, (thread) =>
+    Option.exists(initialState.data, (thread) =>
       thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
     ),
   );
@@ -1806,7 +1807,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           Effect.gen(function* () {
             const latest = yield* SubscriptionRef.get(state);
             const sequence = yield* SubscriptionRef.get(lastSequence);
-            const canResume = Option.isSome(latest.data) && !(yield* Ref.get(forceSnapshot));
+            const shellUpdatedAt = resumeCache?.shellUpdatedAtMs;
+            const behindShell =
+              shellUpdatedAt !== undefined &&
+              canLoadHistory &&
+              Option.exists(config, (value) => value.threadSnapshotPagination === true) &&
+              Option.exists(
+                latest.data,
+                (data) => DateTime.toEpochMillis(data.thread.updatedAt) < shellUpdatedAt,
+              );
+            const canResume =
+              Option.isSome(latest.data) && !behindShell && !(yield* Ref.get(forceSnapshot));
             yield* Ref.set(resuming, canResume);
             const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
             const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
@@ -1921,6 +1932,8 @@ export class EnvironmentThreads extends Context.Service<
     ) => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
     /** Asks the server about the open thread's pending background items and settles them. */
     readonly reconcilePendingWork: (ref: ScopedThreadRef) => Effect.Effect<void>;
+    /** Records the latest shell updatedAt timestamp so stale cached details reload via snapshot. */
+    readonly noteShellUpdate: (ref: ScopedThreadRef, updatedAtMs: number) => void;
   }
 >()("@t3tools/client-runtime/state/environmentThreads") {}
 
@@ -1930,6 +1943,7 @@ const make = Effect.gen(function* () {
     ThreadHistoryController.ThreadHistoryController,
   );
   const activeResumes = new Map<EnvironmentIdType, Map<string, ThreadResumeCache>>();
+  const shellUpdatedAtByEnv = new Map<EnvironmentIdType, Map<string, number>>();
   const activeStateKeys = new Set<string>();
   // Keyed like the live syncs, and held by each one, so it lives the idle TTL past the last.
   const resumes = yield* RcMap.make({
@@ -1937,7 +1951,12 @@ const make = Effect.gen(function* () {
       Effect.acquireRelease(
         Effect.sync(() => {
           const { environmentId } = parseThreadKey(key);
-          const cache: ThreadResumeCache = { snapshot: undefined, owner: undefined };
+          const shellUpdatedAtMs = shellUpdatedAtByEnv.get(environmentId)?.get(key);
+          const cache: ThreadResumeCache = {
+            ...(shellUpdatedAtMs === undefined ? {} : { shellUpdatedAtMs }),
+            snapshot: undefined,
+            owner: undefined,
+          };
           let entries = activeResumes.get(environmentId);
           if (entries === undefined) {
             entries = new Map();
@@ -1962,6 +1981,7 @@ const make = Effect.gen(function* () {
   yield* removedEnvironmentIds(registry).pipe(
     Stream.runForEach((environmentId) =>
       Effect.sync(() => {
+        shellUpdatedAtByEnv.delete(environmentId);
         for (const [key, cache] of activeResumes.get(environmentId) ?? []) {
           if (activeStateKeys.has(key)) continue;
           cache.snapshot = undefined;
@@ -2038,6 +2058,20 @@ const make = Effect.gen(function* () {
       if (Option.isNone(historyController)) return;
       yield* historyController.value.reconcilePendingWork(ref.environmentId, ref.threadId);
     }),
+    noteShellUpdate: (ref, updatedAtMs) => {
+      if (!Number.isFinite(updatedAtMs)) return;
+      const key = threadKey(ref);
+      let envUpdates = shellUpdatedAtByEnv.get(ref.environmentId);
+      if (envUpdates === undefined) {
+        envUpdates = new Map();
+        shellUpdatedAtByEnv.set(ref.environmentId, envUpdates);
+      }
+      const previous = envUpdates.get(key);
+      const next = previous === undefined ? updatedAtMs : Math.max(previous, updatedAtMs);
+      envUpdates.set(key, next);
+      const active = activeResumes.get(ref.environmentId)?.get(key);
+      if (active !== undefined) active.shellUpdatedAtMs = next;
+    },
   });
 });
 

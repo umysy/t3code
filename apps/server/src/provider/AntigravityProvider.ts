@@ -406,8 +406,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     yield* FiberHandle.run(
       usageRead,
       withUsageAccess(usageAccess, options.probeUsage).pipe(
-        Effect.flatMap((result: AntigravityUsageResult) =>
-          SubscriptionRef.update(metadata, (state) => {
+        Effect.flatMap((result: AntigravityUsageResult) => {
+          if (result.unavailable) {
+            lastUsageReadAt = undefined;
+          }
+          return SubscriptionRef.update(metadata, (state) => {
             const { cliEmail, ...probed } = result;
             const { draft } = state;
             const cliRead = "cliEmail" in result && draft.auth.status !== "unauthenticated";
@@ -426,8 +429,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                     }),
               },
             };
-          }),
-        ),
+          });
+        }),
         // Enrichment cannot change published limits; a health check publishes them.
         Effect.andThen(
           Deferred.await(republish).pipe(
