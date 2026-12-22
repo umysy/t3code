@@ -605,8 +605,9 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.listOfficeTrustedDevices")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
+            const request = yield* HttpServerRequest.HttpServerRequest;
             const session = yield* requireEnvironmentScope(AuthAccessReadScope);
-            const devices = yield* serverAuth.listOfficeTrustedDevices(session);
+            const devices = yield* serverAuth.listOfficeTrustedDevices(session, request);
             return { devices };
           },
           Effect.catchTags({
@@ -623,8 +624,9 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.addOfficeTrustedDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
+            const request = yield* HttpServerRequest.HttpServerRequest;
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const device = yield* serverAuth.addOfficeTrustedDevice(session, args.payload);
+            const device = yield* serverAuth.addOfficeTrustedDevice(session, args.payload, request);
             return { device };
           },
           Effect.catchTags({
@@ -641,10 +643,12 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.removeOfficeTrustedDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
+            const request = yield* HttpServerRequest.HttpServerRequest;
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             const removed = yield* serverAuth.removeOfficeTrustedDevice(
               session,
               args.payload.proofKeyThumbprint,
+              request,
             );
             return { removed };
           },

@@ -46,6 +46,11 @@ Only that designated computer can view, add, or remove entries. Trusted servers
 bypass the office code without gaining permission to view or change the
 allowlist.
 
+On your **personal PC itself**, if you also want to manage its own allowlist
+from the local T3 desktop window (`127.0.0.1`, which uses a browser session
+cookie without a DPoP thumbprint), set `T3CODE_OFFICE_ALLOW_LOCAL_ADMIN=true`
+on the personal PC's server only. Do **not** set this flag on remote servers.
+
 > **Note on Full Access:** Office mode restricts the office client's HTTP/RPC
 > permissions and protects sessions after lock/exit/disconnect, but while an
 > unlocked office session is actively running a Full Access agent on the remote

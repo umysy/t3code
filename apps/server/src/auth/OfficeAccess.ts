@@ -98,6 +98,10 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     ),
     Effect.orDie,
   );
+  const allowLocalAdmin = yield* Config.Boolean("T3CODE_OFFICE_ALLOW_LOCAL_ADMIN").pipe(
+    Config.withDefault(false),
+    Effect.orDie,
+  );
 
   const officeOrigin = Option.flatMap(configuredOfficeOrigin, (value) =>
     Option.fromNullishOr(URL.parse(value)),
@@ -154,28 +158,34 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
       ),
     );
 
+  const isLoopbackRequest = (request: HttpServerRequest.HttpServerRequest) =>
+    Option.exists(requestUrl(request), (url) =>
+      isLocalLoopbackHost(normalizeHostname(url.hostname)),
+    );
+
   // Default-deny policy: once office mode is enabled, every non-loopback request
   // (including Host variants and T3 Connect) is governed by office policy.
   const isOfficeProtectedRequest = (request: HttpServerRequest.HttpServerRequest) => {
     if (Option.isNone(officeOrigin)) return false;
-    return !Option.exists(requestUrl(request), (url) =>
-      isLocalLoopbackHost(normalizeHostname(url.hostname)),
-    );
+    return !isLoopbackRequest(request);
   };
 
   const isOfficeTrustedDeviceAdmin = (
     session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+    request?: HttpServerRequest.HttpServerRequest,
   ) =>
     session.subject !== OFFICE_SESSION_SUBJECT &&
-    Option.exists(
+    (Option.exists(
       configuredOfficeAdminThumbprint,
       (thumbprint) => session.proofKeyThumbprint === thumbprint,
-    );
+    ) ||
+      (allowLocalAdmin && request !== undefined && isLoopbackRequest(request)));
 
   const canManageOfficeTrustedDevices = (
     session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject" | "scopes">,
+    request?: HttpServerRequest.HttpServerRequest,
   ) =>
-    isOfficeTrustedDeviceAdmin(session) &&
+    isOfficeTrustedDeviceAdmin(session, request) &&
     session.scopes !== undefined &&
     session.scopes.includes(AuthAccessReadScope);
 
@@ -258,23 +268,28 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     return isTrustedThumbprint(proofKeyThumbprint);
   };
 
-  const requireAdmin = (caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">) =>
-    isOfficeTrustedDeviceAdmin(caller)
+  const requireAdmin = (
+    caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+    request?: HttpServerRequest.HttpServerRequest,
+  ) =>
+    isOfficeTrustedDeviceAdmin(caller, request)
       ? Effect.void
       : Effect.fail(new OfficeTrustedAdminRequiredError({}));
 
   const listTrustedDevices = Effect.fn("OfficeAccess.listTrustedDevices")(function* (
     caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
+    request?: HttpServerRequest.HttpServerRequest,
   ) {
-    yield* requireAdmin(caller);
+    yield* requireAdmin(caller, request);
     return yield* readTrustedDevices().pipe(trustedDevicesLock.withPermits(1));
   });
 
   const addTrustedDevice = Effect.fn("OfficeAccess.addTrustedDevice")(function* (
     caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
     input: AuthAddOfficeTrustedDeviceInput,
+    request?: HttpServerRequest.HttpServerRequest,
   ) {
-    yield* requireAdmin(caller);
+    yield* requireAdmin(caller, request);
     const addedAt = yield* DateTime.now;
     return yield* Effect.gen(function* () {
       const existing = yield* readTrustedDevices();
@@ -300,8 +315,9 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
   const removeTrustedDevice = Effect.fn("OfficeAccess.removeTrustedDevice")(function* (
     caller: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
     proofKeyThumbprint: string,
+    request?: HttpServerRequest.HttpServerRequest,
   ) {
-    yield* requireAdmin(caller);
+    yield* requireAdmin(caller, request);
     return yield* Effect.gen(function* () {
       const existing = yield* readTrustedDevices();
       const remaining = existing.filter(

@@ -603,6 +603,7 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly listOfficeTrustedDevices: (
       caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       ReadonlyArray<AuthOfficeTrustedDevice>,
       ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
@@ -610,6 +611,7 @@ export class EnvironmentAuth extends Context.Service<
     readonly addOfficeTrustedDevice: (
       caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
       input: AuthAddOfficeTrustedDeviceInput,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       AuthOfficeTrustedDevice,
       ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
@@ -617,6 +619,7 @@ export class EnvironmentAuth extends Context.Service<
     readonly removeOfficeTrustedDevice: (
       caller: Pick<AuthenticatedSession, "proofKeyThumbprint" | "subject">,
       proofKeyThumbprint: string,
+      request?: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       boolean,
       ServerAuthOfficeTrustedAdminRequiredError | ServerAuthInternalError
@@ -986,7 +989,7 @@ export const make = Effect.gen(function* () {
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
-            ...(officeAccess.canManageOfficeTrustedDevices(session)
+            ...(officeAccess.canManageOfficeTrustedDevices(session, request)
               ? { canManageOfficeTrustedDevices: true as const }
               : {}),
           }) satisfies AuthSessionState,
@@ -1449,19 +1452,26 @@ export const make = Effect.gen(function* () {
 
   const listOfficeTrustedDevices: EnvironmentAuth["Service"]["listOfficeTrustedDevices"] = (
     caller,
-  ) => officeAccess.listTrustedDevices(caller).pipe(Effect.mapError(mapOfficeTrustedError));
+    request,
+  ) =>
+    officeAccess.listTrustedDevices(caller, request).pipe(Effect.mapError(mapOfficeTrustedError));
 
   const addOfficeTrustedDevice: EnvironmentAuth["Service"]["addOfficeTrustedDevice"] = (
     caller,
     input,
-  ) => officeAccess.addTrustedDevice(caller, input).pipe(Effect.mapError(mapOfficeTrustedError));
+    request,
+  ) =>
+    officeAccess
+      .addTrustedDevice(caller, input, request)
+      .pipe(Effect.mapError(mapOfficeTrustedError));
 
   const removeOfficeTrustedDevice: EnvironmentAuth["Service"]["removeOfficeTrustedDevice"] = (
     caller,
     proofKeyThumbprint,
+    request,
   ) =>
     officeAccess
-      .removeTrustedDevice(caller, proofKeyThumbprint)
+      .removeTrustedDevice(caller, proofKeyThumbprint, request)
       .pipe(Effect.mapError(mapOfficeTrustedError));
 
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>

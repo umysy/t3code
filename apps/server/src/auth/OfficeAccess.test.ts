@@ -546,6 +546,72 @@ it.effect(
     ),
 );
 
+it.effect(
+  "allows local loopback sessions to manage the allowlist only when T3CODE_OFFICE_ALLOW_LOCAL_ADMIN is enabled",
+  () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const pairing = yield* serverAuth.issuePairingCredential({ label: "Local Desktop" });
+      const browser = yield* serverAuth.createBrowserSession(pairing.credential, requestMetadata);
+      const localSession = yield* sessions.verify(browser.sessionToken);
+
+      const loopbackRequest = HttpServerRequest.fromWeb(
+        new Request("http://127.0.0.1:3773/api/auth/session", {
+          headers: {
+            host: "127.0.0.1:3773",
+            cookie: `${sessions.cookieName}=${browser.sessionToken}`,
+          },
+        }),
+      );
+      const remoteRequest = HttpServerRequest.fromWeb(
+        new Request(`${OFFICE_ORIGIN}/api/auth/office-trusted-devices`, {
+          headers: {
+            host: "office.example.test",
+            "x-forwarded-proto": "https",
+          },
+        }),
+      );
+
+      const state = yield* serverAuth.getSessionState(loopbackRequest);
+      expect(state.authenticated).toBe(true);
+      expect(state.canManageOfficeTrustedDevices).toBe(true);
+
+      const serverKey = makeDpopKey();
+      const added = yield* serverAuth.addOfficeTrustedDevice(
+        localSession,
+        { proofKeyThumbprint: serverKey.thumbprint, label: "Private Server" },
+        loopbackRequest,
+      );
+      expect(added.proofKeyThumbprint).toBe(serverKey.thumbprint);
+      expect(
+        (yield* serverAuth.listOfficeTrustedDevices(localSession, loopbackRequest)).map(
+          (device) => device.proofKeyThumbprint,
+        ),
+      ).toEqual([serverKey.thumbprint]);
+      expect(
+        yield* serverAuth.removeOfficeTrustedDevice(
+          localSession,
+          serverKey.thumbprint,
+          loopbackRequest,
+        ),
+      ).toBe(true);
+
+      // Even with T3CODE_OFFICE_ALLOW_LOCAL_ADMIN=true, non-loopback requests are still denied.
+      expect(
+        (yield* Effect.flip(serverAuth.listOfficeTrustedDevices(localSession, remoteRequest)))._tag,
+      ).toBe("ServerAuthOfficeTrustedAdminRequiredError");
+    }).pipe(
+      Effect.provide(
+        layerOfficeAuth({
+          T3CODE_OFFICE_ORIGIN: OFFICE_ORIGIN,
+          T3CODE_OFFICE_TOTP_SECRET: OFFICE_SECRET,
+          T3CODE_OFFICE_ALLOW_LOCAL_ADMIN: "true",
+        }),
+      ),
+    ),
+);
+
 // The web handler runs on its own runtime, so proofs need wall-clock time.
 it.live("enforces designated admin device identity on office trusted device HTTP endpoints", () => {
   const adminKey = makeDpopKey();
