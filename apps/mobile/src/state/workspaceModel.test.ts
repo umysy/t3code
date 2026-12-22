@@ -10,7 +10,11 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
-import { isEnvironmentShellPending, projectWorkspaceState } from "./workspaceModel";
+import {
+  isEnvironmentShellPending,
+  projectWorkspaceState,
+  scopeWorkspaceStateToEnvironment,
+} from "./workspaceModel";
 import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentPresentation } from "./environments";
 
@@ -104,5 +108,33 @@ describe("mobile workspace projection", () => {
     expect(state.hasSyncingConnectedEnvironment).toBe(false);
     expect(state.hasReadyEnvironment).toBe(false);
     expect(state.connectionState).toBe("reconnecting");
+  });
+
+  it("scopes connection state to a selected reconnecting environment when another is connected", () => {
+    const secondId = EnvironmentId.make("environment-2");
+    const connectedEnv = projectWorkspaceEnvironment(ENVIRONMENT_ID, environment("connected"));
+    const reconnectingEnv = {
+      ...projectWorkspaceEnvironment(secondId, environment("reconnecting")),
+      environmentId: secondId,
+      environmentLabel: "Linux workstation",
+    };
+    const allState = projectWorkspaceState({
+      isReady: true,
+      networkStatus: "online",
+      environments: [connectedEnv, reconnectingEnv],
+      shellSummary: CACHED_SHELL_SUMMARY,
+      hasSyncingConnectedEnvironment: false,
+    });
+    expect(allState.hasReadyEnvironment).toBe(true);
+    expect(allState.connectionState).toBe("connected");
+
+    const scoped = scopeWorkspaceStateToEnvironment({
+      state: allState,
+      environments: [connectedEnv, reconnectingEnv],
+      selectedEnvironmentId: secondId,
+    });
+    expect(scoped.hasReadyEnvironment).toBe(false);
+    expect(scoped.connectionState).toBe("reconnecting");
+    expect(scoped.connectingEnvironments.map((entry) => entry.environmentId)).toEqual([secondId]);
   });
 });

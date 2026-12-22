@@ -23,6 +23,7 @@ import {
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
   deriveThreadRuntime,
+  reconcileThreadDetailActivityWithShell,
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +44,7 @@ import {
   parseCodexFeedbackCommand,
   submitCodexFeedback,
   type CodexFeedbackSubmission,
+  type EnvironmentThreadStatus,
 } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -156,6 +158,7 @@ function setKeepFullHistory(threadKey: string, keep: boolean) {
 
 const EMPTY_CHECKPOINT_SUMMARIES_ATOM = Atom.make<ReadonlyArray<ThreadCheckpointSummary>>([]);
 const EMPTY_THREAD_SEQUENCE_ATOM = Atom.make(0);
+const EMPTY_THREAD_STATUS_ATOM = Atom.make<EnvironmentThreadStatus>("empty");
 
 export function appendReviewCommentToDraft(input: {
   readonly environmentId: EnvironmentId;
@@ -286,6 +289,11 @@ export function useThreadComposerState(input: {
       ? EMPTY_THREAD_SEQUENCE_ATOM
       : environmentThreadDetails.sequenceAtom(selectedThreadDetailRef),
   );
+  const selectedThreadDetailStatus = useAtomValue(
+    selectedThreadDetailRef === null
+      ? EMPTY_THREAD_STATUS_ATOM
+      : environmentThreadDetails.statusAtom(selectedThreadDetailRef),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes the app-wide acknowledged atom when the mounted thread catches up
   useEffect(() => {
     if (selectedThreadKey === null || acknowledgedMessages.length === 0) return;
@@ -368,12 +376,26 @@ export function useThreadComposerState(input: {
     thread: selectedThreadShell,
     projection: selectedThreadProjection?.projection,
   });
-  const selectedThreadRuntime = selectedThreadProjection
+  const rawDetailRuntime = selectedThreadProjection
     ? deriveThreadRuntime(selectedThreadProjection.projection)
-    : (selectedThreadShell?.runtime ?? null);
-  const selectedThreadActivityRun = selectedThreadProjection
+    : null;
+  const rawDetailActivityRun = selectedThreadProjection
     ? deriveThreadActivityRun(selectedThreadProjection.projection)
-    : (selectedThreadShell?.latestRun ?? null);
+    : null;
+  const rawDetailRunlessWorkStartedAt = selectedThreadProjection
+    ? deriveRunlessWorkStartedAt(selectedThreadProjection.projection)
+    : null;
+  const reconciledActivity = reconcileThreadDetailActivityWithShell({
+    detailStatus: selectedThreadDetailStatus,
+    detailRuntime: rawDetailRuntime,
+    detailActivityRun: rawDetailActivityRun,
+    detailRunlessWorkStartedAt: rawDetailRunlessWorkStartedAt,
+    shellRuntime: selectedThreadShell?.runtime ?? null,
+    shellLatestRun: selectedThreadShell?.latestRun ?? null,
+  });
+  const selectedThreadRuntime = reconciledActivity.runtime;
+  const selectedThreadActivityRun = reconciledActivity.activityRun;
+  const shellOverridesStaleActiveDetail = reconciledActivity.shellOverridesStaleActiveDetail;
   const selectedThreadAnnouncedRun = announcedRun(
     selectedThreadActivityRun,
     selectedThreadProjection?.projection.runs ?? [],
@@ -439,9 +461,7 @@ export function useThreadComposerState(input: {
     ? canResumeThread(selectedThreadProjection.projection, resumableRunId, queueHeld)
     : queueHeld;
 
-  const runlessWorkStartedAt = selectedThreadProjection
-    ? deriveRunlessWorkStartedAt(selectedThreadProjection.projection)
-    : null;
+  const runlessWorkStartedAt = reconciledActivity.runlessWorkStartedAt;
   const activeWorkStartedAt = (() => {
     if (!selectedThreadShell) {
       return null;
@@ -1088,6 +1108,7 @@ export function useThreadComposerState(input: {
     runtimeMode,
     interactionMode,
     activeThreadBusy,
+    shellOverridesStaleActiveDetail,
     interruptibleRunId,
     onChangeDraftMessage,
     onPickDraftMedia,

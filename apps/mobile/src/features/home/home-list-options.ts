@@ -2,7 +2,14 @@ import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contrac
 import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { createContext, createElement, useContext, useState, type PropsWithChildren } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useState,
+  type PropsWithChildren,
+} from "react";
 
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { saveMobilePreferences } from "../../state/preferences";
@@ -38,6 +45,12 @@ interface HomeListOptionsContextValue {
 
 const HomeListOptionsContext = createContext<HomeListOptionsContextValue | null>(null);
 
+/** Shared selected Home environment filter so workspace headers reflect that environment's connection state. */
+export const selectedHomeEnvironmentIdAtom = Atom.make<EnvironmentId | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:selected-home-environment-id"),
+);
+
 export function HomeListOptionsProvider({
   children,
   projectGroupingMode,
@@ -49,6 +62,13 @@ export function HomeListOptionsProvider({
   const registry = useContext(RegistryContext);
   const [optionsAtom] = useState(() => Atom.make(defaultHomeListOptions(savedFilters)));
   const options = useAtomValue(optionsAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the selected Home environment filter into the shared atom for WorkspaceConnectionStatusProvider
+  useEffect(() => {
+    registry.set(selectedHomeEnvironmentIdAtom, options.selectedEnvironmentId);
+    return () => {
+      registry.set(selectedHomeEnvironmentIdAtom, null);
+    };
+  }, [options.selectedEnvironmentId, registry]);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   // Only the scope persists; the sort order is per session. Updates read the
   // registry, so several in one event each build on the last and save it.
@@ -56,6 +76,7 @@ export function HomeListOptionsProvider({
     const current = registry.get(optionsAtom);
     const next = { ...current, ...patch };
     registry.set(optionsAtom, next);
+    registry.set(selectedHomeEnvironmentIdAtom, next.selectedEnvironmentId);
     if (
       next.selectedEnvironmentId !== current.selectedEnvironmentId ||
       next.selectedProjectKey !== current.selectedProjectKey

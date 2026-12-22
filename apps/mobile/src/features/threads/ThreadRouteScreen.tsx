@@ -97,7 +97,7 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
-import { threadEnvironment } from "../../state/threads";
+import { retryEnvironmentThread, threadEnvironment } from "../../state/threads";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
@@ -584,6 +584,16 @@ function ThreadRouteContent(
     }
     onReconnectEnvironment(environmentId);
   };
+  const handleRetryThreadSync = () => {
+    if (!environmentId || !threadId) {
+      return;
+    }
+    if (routeConnectionState !== "connected") {
+      onReconnectEnvironment(environmentId);
+      return;
+    }
+    retryEnvironmentThread(environmentId, ThreadId.make(threadId));
+  };
 
   const gitActionProgressTarget = {
     environmentId: selectedThread?.environmentId ?? null,
@@ -887,8 +897,9 @@ function ThreadRouteContent(
         composer.selectedThreadQueueCount >
       1,
   });
-  const awaitingBootstrapTurn =
-    worktreeSetup !== null
+  const awaitingBootstrapTurn = composer.shellOverridesStaleActiveDetail
+    ? false
+    : worktreeSetup !== null
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
       : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
@@ -1044,6 +1055,9 @@ function ThreadRouteContent(
           canOperateThread={canOperateThread}
           selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
           selectedThreadDetailRef={selectedThreadDetailRef}
+          hasDetail={selectedThreadDetail !== null}
+          detailStatus={selectedThreadDetailState.status}
+          detailError={Option.getOrNull(selectedThreadDetailState.error)}
           contentPresentation={contentPresentation}
           screenTone={connectionTone(
             routeConnectionState,
@@ -1123,6 +1137,7 @@ function ThreadRouteContent(
           offersSideChat={composer.sideChatUnavailableReason === null}
           onSendCommand={composer.onSendCommand}
           onReconnectEnvironment={handleReconnectEnvironment}
+          onRetryThreadSync={handleRetryThreadSync}
           canSwitchThreadProvider={composer.canSwitchThreadProvider}
           onRespondToApproval={requests.onRespondToApproval}
           onSelectUserInputOption={requests.onSelectUserInputOption}

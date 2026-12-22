@@ -65,6 +65,9 @@ describe("threadRouteIsHydrating", () => {
       }),
     ).toBe(false);
     expect(threadRouteIsHydrating({ ...settled, detailStatus: "deleted" })).toBe(false);
+    expect(threadRouteIsHydrating({ ...settled, detailStatus: "stale" })).toBe(false);
+    expect(threadRouteIsHydrating({ ...settled, detailStatus: "offline" })).toBe(false);
+    expect(threadRouteIsHydrating({ ...settled, detailStatus: "reconnecting" })).toBe(false);
   });
 
   it("prioritizes terminal outcomes over unrelated hydration", () => {
@@ -100,6 +103,9 @@ describe("threadRouteOpensDraft", () => {
     expect(threadRouteOpensDraft({ connectionState: "reconnecting", detailStatus: "empty" })).toBe(
       false,
     );
+    expect(
+      threadRouteOpensDraft({ connectionState: "connected", detailStatus: "reconnecting" }),
+    ).toBe(false);
   });
 
   it("keeps the route while Reconnect retries a thread that failed to sync", () => {

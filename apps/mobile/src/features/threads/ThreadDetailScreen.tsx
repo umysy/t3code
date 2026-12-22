@@ -32,6 +32,7 @@ import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-e
 import {
   childThreadInputsTitle,
   type CodexFeedbackSubmission,
+  type EnvironmentThreadStatus,
 } from "@t3tools/client-runtime/state/threads";
 import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
 import { resolveProviderSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -195,6 +196,7 @@ import {
 } from "./floating-working-control";
 import {
   connectionFloatingStatus,
+  detailStaleFloatingStatus,
   type FloatingStatusAction,
   type FloatingWorkingStatus,
 } from "./floating-working-status";
@@ -244,6 +246,9 @@ export interface ThreadDetailScreenProps {
   readonly selectedThread: EnvironmentThreadShell;
   /** Use this for detail reads; it stays null until queued creation reaches the server. */
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
+  readonly hasDetail?: boolean;
+  readonly detailStatus?: EnvironmentThreadStatus;
+  readonly detailError?: string | null;
   readonly contentPresentation: ThreadContentPresentation;
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
@@ -318,6 +323,7 @@ export interface ThreadDetailScreenProps {
   /** Queues a standalone text command, such as `/goal clear`, without touching the draft. */
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
   readonly onReconnectEnvironment: () => void;
+  readonly onRetryThreadSync?: () => void;
   readonly canSwitchThreadProvider: boolean;
   readonly onRespondToApproval: ApprovalResponder;
   readonly onSelectUserInputOption: (
@@ -823,6 +829,18 @@ function ThreadDetailBody(
     );
     if (connectionStatus !== null && !props.draftMode) {
       return connectionStatus;
+    }
+    const staleDetailStatus = detailStaleFloatingStatus(
+      {
+        hasDetail: props.hasDetail ?? false,
+        detailStatus: props.detailStatus ?? "live",
+        detailError: props.detailError ?? null,
+        onRetry: props.onRetryThreadSync ?? props.onReconnectEnvironment,
+      },
+      messages,
+    );
+    if (staleDetailStatus !== null && !props.draftMode) {
+      return staleDetailStatus;
     }
     // Before the request check: an agent stuck on an approval may also ignore Stop.
     if (runStop !== null && contentPresentationKind === "ready") {

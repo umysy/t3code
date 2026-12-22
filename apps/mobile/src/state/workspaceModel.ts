@@ -113,6 +113,41 @@ export function projectWorkspaceState(input: {
   };
 }
 
+/**
+ * Projects connection/sync status for a specifically selected environment so that
+ * another connected environment cannot hide the selected environment's
+ * reconnecting, offline, or failed state.
+ */
+export function scopeWorkspaceStateToEnvironment(input: {
+  readonly state: WorkspaceState;
+  readonly environments: ReadonlyArray<WorkspaceEnvironment>;
+  readonly selectedEnvironmentId: EnvironmentId | null;
+  readonly selectedEnvironmentShellPending?: boolean;
+}): WorkspaceState {
+  if (input.selectedEnvironmentId === null) {
+    return input.state;
+  }
+  const selected = input.environments.find(
+    (environment) =>
+      environment.isEnabled && environment.environmentId === input.selectedEnvironmentId,
+  );
+  if (selected === undefined) {
+    return input.state;
+  }
+  const connection = projectWorkspaceConnectionState({
+    isReady: !input.state.isLoadingConnections,
+    networkStatus: input.state.networkStatus,
+    environments: [selected],
+  });
+  const shellPending = input.selectedEnvironmentShellPending ?? false;
+  return {
+    ...input.state,
+    ...connection,
+    hasPendingShellSnapshot: shellPending,
+    hasSyncingConnectedEnvironment: connection.hasReadyEnvironment && shellPending,
+  };
+}
+
 // The atom starts at EMPTY_SHELL_STATE itself; any state after the cache read is a new object.
 export function isEnvironmentShellPending(state: EnvironmentShellState): boolean {
   return state === EMPTY_SHELL_STATE || state.status === "synchronizing";

@@ -13,6 +13,7 @@ import {
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -28,7 +29,7 @@ import { Atom } from "effect/reactivity";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import { connectionProjectionPhase } from "../connection/model.ts";
+import type { SupervisorConnectionState } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -42,7 +43,11 @@ import {
 } from "../rpc/client.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import {
+  THREAD_DETAIL_FRESHNESS_MS,
+  THREAD_SNAPSHOT_IDLE_TTL_MS,
+  THREAD_SNAPSHOT_MAX_RETAINED,
+} from "./threadRetention.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
@@ -69,6 +74,20 @@ function statusWithoutLiveData(
   data: Option.Option<OrchestrationV2ThreadProjection>,
 ): EnvironmentThreadStatus {
   return Option.isSome(data) ? "cached" : "empty";
+}
+
+function statusAfterFailure(
+  data: Option.Option<OrchestrationV2ThreadProjection>,
+): EnvironmentThreadStatus {
+  return Option.isSome(data) ? "stale" : "empty";
+}
+
+function isSupervisorReconnecting(connectionState: SupervisorConnectionState): boolean {
+  return (
+    connectionState.phase === "backoff" ||
+    (connectionState.phase === "connecting" &&
+      (connectionState.attempt > 1 || connectionState.lastFailure !== null))
+  );
 }
 
 const THREAD_SYNC_ERROR = msg("Could not synchronize the thread.");
@@ -191,11 +210,25 @@ interface ThreadResumeSnapshot {
   readonly sequence: number;
   readonly persisted: boolean;
   readonly acceptsBoundedSnapshots?: boolean;
+  readonly confirmedAtMs?: number | undefined;
 }
 
 interface ThreadResumeCache {
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
+  retry?: (() => void) | undefined;
+}
+
+export interface MakeEnvironmentThreadStateOptions {
+  /** Window during which a confirmed live snapshot avoids a blocking sync state on reopen. */
+  readonly freshnessWindowMs?: number;
+}
+
+export interface EnvironmentThreadStateAtomsOptions extends MakeEnvironmentThreadStateOptions {
+  /** Maximum number of inactive thread detail resume snapshots retained in memory. */
+  readonly maxRetainedSnapshots?: number;
+  /** Idle TTL (ms) after unmount before an inactive resume snapshot is evicted. */
+  readonly resumeIdleTtlMs?: number;
 }
 
 function matchesThreadSnapshot(
@@ -215,11 +248,12 @@ function matchesThreadSnapshot(
   );
 }
 
-function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadState {
+function cachedThreadState(value: EnvironmentThreadState, keepLive = true): EnvironmentThreadState {
   return {
     ...value,
     status:
-      value.status === "deleted" || (value.status === "live" && Option.isSome(value.data))
+      value.status === "deleted" ||
+      (keepLive && value.status === "live" && Option.isSome(value.data))
         ? value.status
         : statusWithoutLiveData(value.data),
     error: Option.none(),
@@ -244,6 +278,7 @@ function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjecti
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  options?: MakeEnvironmentThreadStateOptions,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -258,6 +293,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const freshnessWindowMs = Math.max(0, options?.freshnessWindowMs ?? THREAD_DETAIL_FRESHNESS_MS);
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -288,13 +324,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection),
   );
   const cachedThread = Option.map(cached, (snapshot) => snapshot.projection);
+  const nowMs = yield* Clock.currentTimeMillis;
+  const keepFreshLive =
+    retained !== undefined &&
+    retained.state.status === "live" &&
+    Option.isSome(retained.state.data) &&
+    (retained.confirmedAtMs === undefined || nowMs - retained.confirmedAtMs <= freshnessWindowMs);
   // Seed the resume cursor from the cached snapshot so a warm cache can catch up
   // via `afterSequence` instead of re-downloading the full thread body.
   const initialSequence =
     retained?.sequence ??
     Option.match(cached, { onNone: () => 0, onSome: (snapshot) => snapshot.snapshotSequence });
   const initialState: EnvironmentThreadState = retained
-    ? cachedThreadState(retained.state)
+    ? cachedThreadState(retained.state, keepFreshLive)
     : {
         data: cachedThread,
         status: statusWithoutLiveData(cachedThread),
@@ -314,9 +356,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     sequence: initialSequence,
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
+    confirmedAtMs: retained?.confirmedAtMs,
   };
   if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   const awaitingCompletion = yield* Ref.make(false);
+  // Only the first subscription after a warm live resume within its freshness window keeps
+  // the retained status. A replacement session, stale cache, or foreground resubscribe may
+  // have missed events, so those show background sync progress until confirmed.
+  const resumingLive = yield* Ref.make(initialState.status === "live");
   const applyLock = yield* Semaphore.make(1);
   // Save only completed data/cursor updates. A canceled scope must not cache
   // a cursor whose event has not reached the data yet.
@@ -331,6 +378,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     if (owns && current.status === "deleted") announceRequests([]);
     else if (owns && current.status === "live" && Option.isSome(current.data))
       announceRequests(current.data.value.runtimeRequests);
+    const confirmedAtMs =
+      current.status === "live" && Option.isSome(current.data)
+        ? yield* Clock.currentTimeMillis
+        : committed.confirmedAtMs;
     committed = {
       state: current,
       sequence,
@@ -338,6 +389,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       persisted:
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
+      confirmedAtMs,
     };
     if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   });
@@ -420,38 +472,86 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
 
-  const setConnecting = SubscriptionRef.update(state, (current) =>
-    current.status === "deleted" || Option.isSome(current.error)
-      ? current
-      : {
-          ...current,
-          status: "synchronizing" as const,
-          error: Option.none(),
-        },
-  );
-  const setReady = SubscriptionRef.update(state, (current) =>
-    current.status === "live" || current.status === "deleted" || Option.isSome(current.error)
-      ? current
-      : {
-          ...current,
-          status: "synchronizing" as const,
-          error: Option.none(),
-        },
-  );
-  const setDisconnected = Effect.gen(function* () {
+  const applyConnectionState = Effect.fn("EnvironmentThreadState.applyConnectionState")(function* (
+    connectionState: SupervisorConnectionState,
+  ) {
+    if (connectionState.network === "offline" || connectionState.phase === "offline") {
+      yield* Ref.set(awaitingCompletion, false);
+      yield* SubscriptionRef.update(state, (current) =>
+        current.status === "deleted" ? current : { ...current, status: "offline" as const },
+      );
+      return;
+    }
+    if (isSupervisorReconnecting(connectionState)) {
+      yield* Ref.set(awaitingCompletion, false);
+      yield* SubscriptionRef.update(state, (current) =>
+        current.status === "deleted" ? current : { ...current, status: "reconnecting" as const },
+      );
+      return;
+    }
+    if (connectionState.phase === "blocked") {
+      yield* Ref.set(awaitingCompletion, false);
+      const failureMessage = connectionState.lastFailure?.detail ?? THREAD_SYNC_ERROR;
+      yield* SubscriptionRef.update(state, (current) =>
+        current.status === "deleted"
+          ? current
+          : {
+              ...current,
+              status: statusAfterFailure(current.data),
+              error: Option.orElse(current.error, () => Option.some(failureMessage)),
+            },
+      );
+      return;
+    }
+    if (connectionState.phase === "connecting") {
+      const keepLive = yield* Ref.get(resumingLive);
+      yield* SubscriptionRef.update(state, (current) =>
+        current.status === "deleted" ||
+        Option.isSome(current.error) ||
+        (keepLive && current.status === "live" && Option.isSome(current.data))
+          ? current
+          : {
+              ...current,
+              status: "synchronizing" as const,
+              error: Option.none(),
+            },
+      );
+      return;
+    }
+    if (connectionState.phase === "connected") {
+      const keepLive = yield* Ref.get(resumingLive);
+      yield* SubscriptionRef.update(state, (current) =>
+        current.status === "live" ||
+        current.status === "deleted" ||
+        Option.isSome(current.error) ||
+        (keepLive && Option.isSome(current.data))
+          ? current
+          : {
+              ...current,
+              status: "synchronizing" as const,
+              error: Option.none(),
+            },
+      );
+      return;
+    }
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.update(state, (current) => ({
-      ...current,
-      status: current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
-    }));
+    yield* SubscriptionRef.update(state, (current) =>
+      current.status === "deleted"
+        ? current
+        : {
+            ...current,
+            status: Option.isSome(current.error)
+              ? statusAfterFailure(current.data)
+              : statusWithoutLiveData(current.data),
+          },
+    );
   });
   const setStreamError = (message: string) =>
     Ref.set(awaitingCompletion, false).pipe(
       Effect.andThen(
         SubscriptionRef.update(state, (current) => ({
           ...current,
-          status:
-            current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
+          status: current.status === "deleted" ? current.status : statusAfterFailure(current.data),
           error: Option.some(message),
         })),
       ),
@@ -480,7 +580,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         ...previous,
         data: Option.some(thread),
         status: Option.isSome(previous.error)
-          ? ("cached" as const)
+          ? ("stale" as const)
           : waiting
             ? ("synchronizing" as const)
             : ("live" as const),
@@ -964,17 +1064,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
   }
 
+  const initialConnectionState = yield* SubscriptionRef.get(supervisor.state);
   yield* SubscriptionRef.changes(supervisor.state).pipe(
-    Stream.runForEach((connectionState) => {
-      switch (connectionProjectionPhase(connectionState)) {
-        case "synchronizing":
-          return setConnecting;
-        case "disconnected":
-          return setDisconnected;
-        case "ready":
-          return setReady;
-      }
-    }),
+    Stream.runForEach(applyConnectionState),
     Effect.forkScoped,
   );
 
@@ -984,10 +1076,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       service.changes.pipe(Stream.filter(ConnectionWakeups.shouldResubscribeAfterWakeup)),
   });
 
-  // Only the first subscription after a warm live resume keeps the retained
-  // status. A replacement session or foreground resubscribe on the same scope
-  // may have missed events, so those show sync progress until confirmed.
-  const resumingLive = yield* Ref.make(initialState.status === "live");
   // A cold open tries the socket snapshot once. Any later cold attempt, after a
   // failure or a dropped session, asks HTTP, which also tells a missing thread
   // apart from a failed load.
@@ -1009,10 +1097,31 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
-  yield* markSynchronizing;
+  if (
+    initialConnectionState.network === "offline" ||
+    initialConnectionState.phase === "offline" ||
+    isSupervisorReconnecting(initialConnectionState) ||
+    initialConnectionState.phase === "blocked"
+  ) {
+    yield* applyConnectionState(initialConnectionState);
+  } else {
+    yield* markSynchronizing;
+  }
   // A 404 can arrive before the thread exists, so a miss asks HTTP again while mounted.
   let httpMisses = 0;
   let defectRetries = 0;
+  const triggerRetry = () => {
+    defectRetries = 0;
+    Queue.offerUnsafe(resubscribes, undefined);
+  };
+  if (resumeCache?.owner === owner) resumeCache.retry = triggerRetry;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (resumeCache?.owner === owner && resumeCache.retry === triggerRetry) {
+        resumeCache.retry = undefined;
+      }
+    }),
+  );
   const backOffAfterDefect = Effect.suspend(() => {
     const retryDelay = subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries);
     defectRetries += 1;
@@ -1182,13 +1291,21 @@ function threadStateChanges(
   environmentId: EnvironmentIdType,
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  options?: MakeEnvironmentThreadStateOptions,
 ) {
   return followStreamInEnvironment(
     environmentId,
     Stream.unwrap(
-      makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
+      makeEnvironmentThreadState(threadId, resumeCache, options).pipe(
+        Effect.map(SubscriptionRef.changes),
+      ),
     ),
   );
+}
+
+interface RetainedResumeEntry {
+  readonly cache: ThreadResumeCache;
+  active: boolean;
 }
 
 export function createEnvironmentThreadStateAtoms<R, E>(
@@ -1199,18 +1316,57 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     | R,
     E
   >,
+  options?: EnvironmentThreadStateAtomsOptions,
 ) {
-  // Cache definitions must outlive collectible live-atom definitions. The
-  // registry retains these nodes without retaining environment or RPC scopes.
-  const resumeFamily = Atom.family((key: string) =>
-    Atom.make((): ThreadResumeCache => ({
-      snapshot: undefined,
-      owner: undefined,
-    })).pipe(
-      Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
-      Atom.withLabel(`environment-thread-resume:${key}`),
-    ),
+  const maxRetainedSnapshots = Math.max(
+    0,
+    options?.maxRetainedSnapshots ?? THREAD_SNAPSHOT_MAX_RETAINED,
   );
+  const resumeIdleTtlMs = Math.max(0, options?.resumeIdleTtlMs ?? THREAD_SNAPSHOT_IDLE_TTL_MS);
+  const freshnessWindowMs = Math.max(0, options?.freshnessWindowMs ?? THREAD_DETAIL_FRESHNESS_MS);
+  // Bounded LRU index of in-memory resume snapshots. Each resume atom uses
+  // Atom.setIdleTTL(resumeIdleTtlMs) so the registry drives TTL expiry without
+  // extra timers, while this map enforces the maxRetainedSnapshots ceiling.
+  const retainedEntries = new Map<string, RetainedResumeEntry>();
+
+  const evictEntry = (key: string) => {
+    const entry = retainedEntries.get(key);
+    if (entry === undefined) return;
+    entry.cache.snapshot = undefined;
+    entry.cache.retry = undefined;
+    retainedEntries.delete(key);
+  };
+
+  const enforceRetentionLimit = () => {
+    let inactiveCount = 0;
+    for (const entry of retainedEntries.values()) {
+      if (!entry.active) inactiveCount += 1;
+    }
+    if (inactiveCount <= maxRetainedSnapshots) return;
+    for (const [key, entry] of retainedEntries) {
+      if (inactiveCount <= maxRetainedSnapshots) break;
+      if (entry.active) continue;
+      evictEntry(key);
+      inactiveCount -= 1;
+    }
+  };
+
+  const resumeFamily = Atom.family((key: string) =>
+    Atom.make((get): RetainedResumeEntry => {
+      const entry: RetainedResumeEntry = {
+        cache: { snapshot: undefined, owner: undefined, retry: undefined },
+        active: false,
+      };
+      retainedEntries.set(key, entry);
+      get.addFinalizer(() => {
+        if (retainedEntries.get(key) === entry) {
+          evictEntry(key);
+        }
+      });
+      return entry;
+    }).pipe(Atom.setIdleTTL(resumeIdleTtlMs), Atom.withLabel(`environment-thread-resume:${key}`)),
+  );
+
   const family = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     const resumeAtom = resumeFamily(key);
@@ -1218,8 +1374,30 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       .atom(
         (get) => {
           get.mount(resumeAtom);
-          const resume = get.once(resumeAtom);
-          const live = threadStateChanges(environmentId, threadId, resume);
+          const entry = get.once(resumeAtom);
+          entry.active = true;
+          retainedEntries.delete(key);
+          retainedEntries.set(key, entry);
+          const releaseEntry = () => {
+            if (retainedEntries.get(key) !== entry || !entry.active) return;
+            entry.active = false;
+            if (
+              entry.cache.snapshot === undefined ||
+              maxRetainedSnapshots === 0 ||
+              resumeIdleTtlMs === 0
+            ) {
+              evictEntry(key);
+              return;
+            }
+            retainedEntries.delete(key);
+            retainedEntries.set(key, entry);
+            enforceRetentionLimit();
+          };
+          get.addFinalizer(releaseEntry);
+          const resume = entry.cache;
+          const live = threadStateChanges(environmentId, threadId, resume, {
+            freshnessWindowMs,
+          }).pipe(Stream.ensuring(Effect.sync(releaseEntry)));
           return resume.snapshot === undefined
             ? live
             : Stream.concat(Stream.succeed(cachedThreadState(resume.snapshot.state)), live);
@@ -1234,6 +1412,16 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
+    retry: (environmentId: EnvironmentIdType, threadId: ThreadIdType) => {
+      retainedEntries.get(threadKey({ environmentId, threadId }))?.cache.retry?.();
+    },
+    retainedCount: () => retainedEntries.size,
+    retainedKeys: () => Array.from(retainedEntries.keys()),
+    disposeRetained: () => {
+      for (const [key, entry] of retainedEntries) {
+        if (!entry.active) evictEntry(key);
+      }
+    },
   };
 }
 

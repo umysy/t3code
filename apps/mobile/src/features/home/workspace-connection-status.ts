@@ -1,12 +1,23 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
-import type { WorkspaceState } from "../../state/workspaceModel";
+import {
+  scopeWorkspaceStateToEnvironment,
+  type WorkspaceEnvironment,
+  type WorkspaceState,
+} from "../../state/workspaceModel";
 
 export interface WorkspaceConnectionStatusPresentation {
   readonly label: string;
   readonly showsProgress: boolean;
+}
+
+export interface WorkspaceConnectionStatusScope {
+  readonly environments: ReadonlyArray<WorkspaceEnvironment>;
+  readonly selectedEnvironmentId: EnvironmentId | null;
+  readonly selectedEnvironmentShellPending?: boolean;
 }
 
 function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
@@ -55,13 +66,25 @@ function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: MessageR
 export function workspaceConnectionStatusPresentation(
   state: WorkspaceState,
   resolve: MessageResolver = m,
+  scope?: WorkspaceConnectionStatusScope,
 ): WorkspaceConnectionStatusPresentation | null {
-  if (!shouldShowWorkspaceConnectionStatus(state)) return null;
+  const effectiveState =
+    scope === undefined
+      ? state
+      : scopeWorkspaceStateToEnvironment({
+          state,
+          environments: scope.environments,
+          selectedEnvironmentId: scope.selectedEnvironmentId,
+          ...(scope.selectedEnvironmentShellPending === undefined
+            ? {}
+            : { selectedEnvironmentShellPending: scope.selectedEnvironmentShellPending }),
+        });
+  if (!shouldShowWorkspaceConnectionStatus(effectiveState)) return null;
   return {
-    label: workspaceConnectionStatusLabel(state, resolve),
+    label: workspaceConnectionStatusLabel(effectiveState, resolve),
     showsProgress:
-      state.networkStatus !== "offline" &&
-      (state.hasReadyEnvironment || state.connectionError === null) &&
-      (state.connectingEnvironments.length > 0 || state.hasPendingShellSnapshot),
+      effectiveState.networkStatus !== "offline" &&
+      (effectiveState.hasReadyEnvironment || effectiveState.connectionError === null) &&
+      (effectiveState.connectingEnvironments.length > 0 || effectiveState.hasPendingShellSnapshot),
   };
 }

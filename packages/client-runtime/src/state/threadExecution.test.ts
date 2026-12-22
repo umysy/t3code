@@ -36,8 +36,10 @@ import {
   presentPendingBackgroundWork,
   presentProviderGoal,
   presentRunStop,
+  reconcileThreadDetailActivityWithShell,
   threadRuntimeHasInterruptibleRun,
 } from "./threadExecution.ts";
+import { resolveThreadWorkingStartedAt, threadRuntimeIsActive } from "./models.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 
@@ -827,5 +829,103 @@ describe("presentPendingBackgroundWork", () => {
       },
     ]);
     expect(presentation?.items[0]?.label).toBe("mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF");
+  });
+});
+
+describe("reconcileThreadDetailActivityWithShell", () => {
+  const providerInstanceId = v2Projection.thread.providerInstanceId;
+  const activeRunId = RunId.make("run-1");
+  const nextRunId = RunId.make("run-2");
+  const activeRuntime = {
+    status: "running" as const,
+    activeRunId,
+    activityStartedAt: "2026-07-28T10:00:00.000Z",
+    providerInstanceId,
+    providerName: "codex",
+    lastError: null,
+    updatedAt: "2026-07-28T10:00:00.000Z",
+  };
+  const activeRun = {
+    runId: activeRunId,
+    status: "running" as const,
+    requestedAt: "2026-07-28T10:00:00.000Z",
+    startedAt: "2026-07-28T10:00:00.000Z",
+    completedAt: null,
+    assistantMessageId: null,
+  };
+  const doneShellRuntime = {
+    status: "completed" as const,
+    activeRunId: null,
+    activityStartedAt: null,
+    providerInstanceId,
+    providerName: null,
+    lastError: null,
+    updatedAt: "2026-07-28T10:01:00.000Z",
+  };
+  const doneShellRun = {
+    runId: activeRunId,
+    status: "completed" as const,
+    requestedAt: "2026-07-28T10:00:00.000Z",
+    startedAt: "2026-07-28T10:00:00.000Z",
+    completedAt: "2026-07-28T10:01:00.000Z",
+    assistantMessageId: null,
+  };
+
+  it.each(["cached", "synchronizing", "reconnecting", "stale", "offline"] as const)(
+    "uses the shell's terminal Done state instead of a %s Working detail snapshot",
+    (detailStatus) => {
+      const reconciled = reconcileThreadDetailActivityWithShell({
+        detailStatus,
+        detailRuntime: activeRuntime,
+        detailActivityRun: activeRun,
+        detailRunlessWorkStartedAt: "2026-07-28T10:00:00.000Z",
+        shellRuntime: doneShellRuntime,
+        shellLatestRun: doneShellRun,
+      });
+
+      expect(reconciled.shellOverridesStaleActiveDetail).toBe(true);
+      expect(reconciled.runtime).toBe(doneShellRuntime);
+      expect(reconciled.activityRun).toBe(doneShellRun);
+      expect(reconciled.runlessWorkStartedAt).toBeNull();
+      expect(threadRuntimeIsActive(reconciled.runtime)).toBe(false);
+      expect(
+        resolveThreadWorkingStartedAt({
+          latestRun: reconciled.activityRun,
+          runtime: reconciled.runtime,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it("uses the shell's terminal state even when a live detail has not yet received the same run's completion", () => {
+    const reconciled = reconcileThreadDetailActivityWithShell({
+      detailStatus: "live",
+      detailRuntime: activeRuntime,
+      detailActivityRun: activeRun,
+      detailRunlessWorkStartedAt: null,
+      shellRuntime: doneShellRuntime,
+      shellLatestRun: doneShellRun,
+    });
+
+    expect(reconciled.shellOverridesStaleActiveDetail).toBe(true);
+    expect(reconciled.runtime).toBe(doneShellRuntime);
+  });
+
+  it("keeps a live detail's newer active run when the shell still reflects an older completed run", () => {
+    const newerActiveRuntime = { ...activeRuntime, activeRunId: nextRunId };
+    const newerActiveRun = { ...activeRun, runId: nextRunId };
+    const reconciled = reconcileThreadDetailActivityWithShell({
+      detailStatus: "live",
+      detailRuntime: newerActiveRuntime,
+      detailActivityRun: newerActiveRun,
+      detailRunlessWorkStartedAt: null,
+      shellRuntime: doneShellRuntime,
+      shellLatestRun: doneShellRun,
+    });
+
+    expect(reconciled.shellOverridesStaleActiveDetail).toBe(false);
+    expect(reconciled.runtime).toBe(newerActiveRuntime);
+    expect(reconciled.activityRun).toBe(newerActiveRun);
+    expect(threadRuntimeIsActive(reconciled.runtime)).toBe(true);
   });
 });

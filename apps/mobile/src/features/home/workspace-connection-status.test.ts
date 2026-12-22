@@ -78,4 +78,51 @@ describe("workspace connection status", () => {
       showsProgress: true,
     });
   });
+
+  it("shows a selected environment's reconnecting state even when another environment is connected", () => {
+    const primaryEnv = {
+      environmentId: "environment-1" as never,
+      environmentLabel: "Studio Mac",
+      displayUrl: "",
+      isRelayManaged: false,
+      isEnabled: true,
+      connectionState: "connected" as const,
+      connectionError: null,
+      connectionErrorTraceId: null,
+    };
+    const reconnectingEnv = {
+      environmentId: "environment-2" as never,
+      environmentLabel: "Sleeping laptop",
+      displayUrl: "",
+      isRelayManaged: false,
+      isEnabled: true,
+      connectionState: "reconnecting" as const,
+      connectionError: null,
+      connectionErrorTraceId: null,
+    };
+    const state = workspaceState({
+      hasReadyEnvironment: true,
+      hasConnectingEnvironment: true,
+      connectingEnvironments: [reconnectingEnv],
+    });
+
+    // Selecting the reconnecting environment surfaces its reconnecting status.
+    expect(
+      workspaceConnectionStatusPresentation(state, undefined, {
+        environments: [primaryEnv, reconnectingEnv],
+        selectedEnvironmentId: reconnectingEnv.environmentId,
+      }),
+    ).toEqual({
+      label: "Reconnecting to Sleeping laptop",
+      showsProgress: true,
+    });
+
+    // Selecting the connected environment keeps the brand clean.
+    expect(
+      workspaceConnectionStatusPresentation(state, undefined, {
+        environments: [primaryEnv, reconnectingEnv],
+        selectedEnvironmentId: primaryEnv.environmentId,
+      }),
+    ).toBeNull();
+  });
 });

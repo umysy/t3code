@@ -1,4 +1,5 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -35,6 +36,7 @@ export type FloatingWorkingStatus =
       readonly kind: "connection";
       readonly label: string;
       readonly onPress: () => void;
+      readonly action?: FloatingStatusAction | null;
     };
 
 /** A connection still retrying on its own; short enough for the thread header subtitle. */
@@ -96,4 +98,33 @@ export function connectionFloatingStatus(
     case "connected":
       return null;
   }
+}
+
+/**
+ * Shown when synchronization failed while a valid cached snapshot remains readable,
+ * marking it stale and offering an immediate retry without blocking the conversation.
+ */
+export function detailStaleFloatingStatus(
+  input: {
+    readonly hasDetail: boolean;
+    readonly detailStatus: EnvironmentThreadStatus;
+    readonly detailError: string | null;
+    readonly onRetry: () => void;
+  },
+  resolve: MessageResolver = m,
+): FloatingWorkingStatus | null {
+  if (!input.hasDetail) return null;
+  if (input.detailStatus !== "stale" && input.detailError === null) return null;
+  const retryLabel = resolve(msg("Retry"));
+  return {
+    kind: "connection",
+    label: resolve(msg("Showing what was read before.")),
+    onPress: input.onRetry,
+    action: {
+      label: retryLabel,
+      accessibilityLabel: retryLabel,
+      disabled: false,
+      onPress: input.onRetry,
+    },
+  };
 }

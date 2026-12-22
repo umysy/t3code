@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import { Atom } from "effect/reactivity";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
@@ -7,11 +10,19 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useDeadlinePassed } from "../../lib/clock";
+import { environmentShell } from "../../state/shell";
 import { useWorkspaceState } from "../../state/workspace";
+import { isEnvironmentShellPending } from "../../state/workspaceModel";
+import { selectedHomeEnvironmentIdAtom } from "./home-list-options";
 import {
   workspaceConnectionStatusPresentation,
   type WorkspaceConnectionStatusPresentation,
 } from "./workspace-connection-status";
+
+const IDLE_SELECTED_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>({
+  ...EMPTY_SHELL_STATE,
+  status: "live",
+}).pipe(Atom.withLabel("mobile:selected-home-shell-idle"));
 
 const STATUS_SHOW_DELAY_MS = 800;
 const FADE_IN_MS = 250;
@@ -30,9 +41,20 @@ const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
  * a moment when it came back, while context still reaches it.
  */
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
-  const { state } = useWorkspaceState();
+  const { environments, state } = useWorkspaceState();
+  const selectedEnvironmentId = useAtomValue(selectedHomeEnvironmentIdAtom);
+  const selectedShellState = useAtomValue(
+    selectedEnvironmentId === null
+      ? IDLE_SELECTED_SHELL_STATE_ATOM
+      : environmentShell.stateValueAtom(selectedEnvironmentId),
+  );
   const m = useMessages();
-  const presentation = workspaceConnectionStatusPresentation(state, m);
+  const presentation = workspaceConnectionStatusPresentation(state, m, {
+    environments,
+    selectedEnvironmentId,
+    selectedEnvironmentShellPending:
+      selectedEnvironmentId !== null && isEnvironmentShellPending(selectedShellState),
+  });
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));

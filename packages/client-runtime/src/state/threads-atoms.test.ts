@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   EventId,
   ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
@@ -33,9 +34,14 @@ import * as Persistence from "../platform/persistence.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
+import { threadKey } from "./entities.ts";
 import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
-import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "./threads.ts";
+import {
+  createEnvironmentThreadStateAtoms,
+  type EnvironmentThreadState,
+  type EnvironmentThreadStateAtomsOptions,
+} from "./threads.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -54,8 +60,10 @@ const SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = { snapshotSequence: 7, pro
 const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?: {
   readonly snapshot?: OrchestrationV2ThreadDetailSnapshot;
   readonly socketSnapshot?: false;
+  readonly atomOptions?: EnvironmentThreadStateAtomsOptions;
 }) {
   const subscriptions = yield* Queue.unbounded<{
+    readonly threadId: ThreadId;
     readonly afterSequence: number | undefined;
     readonly events: Queue.Queue<OrchestrationV2ThreadStreamItem>;
     readonly closed: Deferred.Deferred<void>;
@@ -71,7 +79,10 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
   let opened = 0;
   let active = 0;
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
+    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: {
+      readonly threadId: ThreadId;
+      readonly afterSequence?: number;
+    }) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const events = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
@@ -86,10 +97,22 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
                 active -= 1;
               }).pipe(Effect.andThen(Deferred.succeed(closed, undefined))),
           );
-          yield* Queue.offer(subscriptions, { afterSequence: input.afterSequence, events, closed });
+          yield* Queue.offer(subscriptions, {
+            threadId: input.threadId,
+            afterSequence: input.afterSequence,
+            events,
+            closed,
+          });
           // Like a paging server, a fresh subscribe opens with the bounded snapshot.
           if (input.afterSequence === undefined && options?.socketSnapshot !== false) {
-            yield* Queue.offer(events, { kind: "snapshot", ...snapshot });
+            yield* Queue.offer(events, {
+              kind: "snapshot",
+              ...snapshot,
+              projection: {
+                ...snapshot.projection,
+                thread: { ...snapshot.projection.thread, id: input.threadId },
+              },
+            });
           }
           return Stream.fromQueue(events);
         }),
@@ -213,13 +236,17 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
       ),
     ),
   );
-  const raw = createEnvironmentThreadStateAtoms(runtime);
+  const raw = createEnvironmentThreadStateAtoms(runtime, options?.atomOptions);
   const details = createEnvironmentThreadDetailAtoms(raw.stateAtom);
   const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
   const stateAtom = details.stateAtom(ref);
   const makeRegistry = Effect.acquireRelease(
     Effect.sync(() => AtomRegistry.make({ defaultIdleTTL: 60_000, timeoutResolution: 1 })),
-    (registry) => Effect.sync(() => registry.dispose()),
+    (registry) =>
+      Effect.sync(() => {
+        registry.dispose();
+        raw.disposeRetained();
+      }),
   );
   const registry = yield* makeRegistry;
 
@@ -402,6 +429,88 @@ describe("createEnvironmentThreadStateAtoms", () => {
 
       unmount();
       yield* Deferred.await(subscription.closed);
+    }),
+  );
+
+  it.effect(
+    "prevents duplicate active detail subscriptions for the same environment and thread",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const unmountFirst = h.registry.mount(h.stateAtom);
+        const unmountSecond = h.registry.mount(
+          h.rawAtoms.stateAtom(TARGET.environmentId, THREAD_ID),
+        );
+        const unmountThird = h.registry.mount(h.details.statusAtom(h.ref));
+
+        const subscription = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(subscription.events, { kind: "synchronized" });
+        yield* observeState(h.registry, h.stateAtom, (state) => state.status === "live");
+
+        expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 1, opened: 1, active: 1 });
+
+        unmountFirst();
+        unmountSecond();
+        expect(h.counts().active).toBe(1);
+
+        unmountThird();
+        yield* Deferred.await(subscription.closed);
+        expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 1, opened: 1, active: 0 });
+      }),
+  );
+
+  it.effect("evicts inactive resume snapshots past max count and releases them after TTL", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const h = yield* makeHarness({
+        atomOptions: { maxRetainedSnapshots: 2, resumeIdleTtlMs: 5_000 },
+      });
+      const openAndClose = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          const atom = h.details.stateAtom({ environmentId: TARGET.environmentId, threadId });
+          const unmount = h.registry.mount(atom);
+          const sub = yield* Queue.take(h.subscriptions);
+          yield* Queue.offer(sub.events, { kind: "synchronized" });
+          yield* observeState(h.registry, atom, (state) => state.status === "live");
+          unmount();
+          vi.advanceTimersByTime(1);
+          yield* Deferred.await(sub.closed);
+          return sub;
+        });
+
+      const t1 = ThreadId.make("thread-retain-1");
+      const t2 = ThreadId.make("thread-retain-2");
+      const t3 = ThreadId.make("thread-retain-3");
+
+      yield* openAndClose(t1);
+      yield* openAndClose(t2);
+      expect(h.rawAtoms.retainedCount()).toBe(2);
+
+      // Opening and closing a third thread evicts the oldest inactive resume snapshot (t1).
+      yield* openAndClose(t3);
+      expect(h.rawAtoms.retainedCount()).toBe(2);
+      expect(h.rawAtoms.retainedKeys()).toEqual([
+        threadKey({ environmentId: TARGET.environmentId, threadId: t2 }),
+        threadKey({ environmentId: TARGET.environmentId, threadId: t3 }),
+      ]);
+
+      // Reopening a retained thread resumes via afterSequence without a disk reload.
+      const diskBeforeRetained = h.counts().diskLoads;
+      const t2Sub = yield* openAndClose(t2);
+      expect(t2Sub.afterSequence).toBe(SNAPSHOT.snapshotSequence);
+      expect(h.counts().diskLoads).toBe(diskBeforeRetained);
+
+      // Reopening the evicted thread must reload from disk/full snapshot instead of warm memory.
+      const diskBeforeEvicted = h.counts().diskLoads;
+      const t1Sub = yield* openAndClose(t1);
+      expect(t1Sub.afterSequence).toBeUndefined();
+      expect(h.counts().diskLoads).toBe(diskBeforeEvicted + 1);
+
+      // Advancing past the TTL releases every remaining retained snapshot.
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_100));
+      expect(h.rawAtoms.retainedKeys()).toEqual([]);
+      expect(h.rawAtoms.retainedCount()).toBe(0);
     }),
   );
 });

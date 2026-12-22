@@ -35,6 +35,8 @@ import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2Pendi
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
+  ConnectionBlockedError,
+  ConnectionTransientError,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
@@ -124,6 +126,8 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   /** The test sends the completion marker itself instead of the fake server sending it first. */
   readonly completionMarker?: boolean;
   readonly resumeCache?: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]>;
+  readonly threadStateOptions?: Parameters<typeof makeEnvironmentThreadState>[2];
+  readonly initialConnectionState?: SupervisorConnectionState;
   readonly loadCached?: ReturnType<Persistence.EnvironmentCacheStore["Service"]["loadThread"]>;
   readonly saveThread?: Persistence.EnvironmentCacheStore["Service"]["saveThread"];
   readonly historyPaging?: "enabled" | "no-http" | "no-controller";
@@ -148,7 +152,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const savedThreads = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
   const removedThreads = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
   const supervisorState = yield* SubscriptionRef.make<SupervisorConnectionState>(
-    AVAILABLE_CONNECTION_STATE,
+    options?.initialConnectionState ?? AVAILABLE_CONNECTION_STATE,
   );
   const streamFrom = (queue: Queue.Queue<TestThreadInput>) =>
     Stream.fromQueue(queue).pipe(
@@ -253,7 +257,11 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     clearVcsRefs: () => Effect.void,
     clear: () => Effect.void,
   });
-  let makeThreadState = makeEnvironmentThreadState(THREAD_ID, options?.resumeCache).pipe(
+  let makeThreadState = makeEnvironmentThreadState(
+    THREAD_ID,
+    options?.resumeCache,
+    options?.threadStateOptions,
+  ).pipe(
     Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
     Effect.provideService(Persistence.EnvironmentCacheStore, cache),
     Effect.provideService(ThreadSnapshotLoader.ThreadSnapshotLoader, snapshotLoader),
@@ -2611,5 +2619,191 @@ describe("EnvironmentThreads", () => {
       expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE + 4);
     }),
+  );
+
+  it.effect(
+    "keeps a warm live snapshot non-blocking within its freshness window and catches up in background once stale",
+    () =>
+      Effect.gen(function* () {
+        const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+          snapshot: undefined,
+          owner: undefined,
+        };
+        const firstScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const first = yield* makeHarness({
+          cached: BASE_PROJECTION,
+          completionMarker: true,
+          resumeCache,
+          threadStateOptions: { freshnessWindowMs: 30_000 },
+        }).pipe(Effect.provideService(Scope.Scope, firstScope));
+        yield* Queue.offer(first.inputs, synchronized());
+        yield* awaitThreadState(first.observed, (value) => value.status === "live");
+        yield* Scope.close(firstScope, Exit.void);
+
+        // Reopen within freshness window: stays live without showing synchronizing while resuming via afterSequence.
+        yield* TestClock.adjust("10 seconds");
+        const connectedState: SupervisorConnectionState = {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          network: "online",
+          phase: "connected",
+        };
+        const freshScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const fresh = yield* makeHarness({
+          completionMarker: true,
+          resumeCache,
+          threadStateOptions: { freshnessWindowMs: 30_000 },
+          initialConnectionState: connectedState,
+        }).pipe(Effect.provideService(Scope.Scope, freshScope));
+        yield* SubscriptionRef.changes(fresh.subscriptionCount).pipe(
+          Stream.filter((count) => count === 1),
+          Stream.runHead,
+        );
+        const beforeFreshSync = yield* SubscriptionRef.get(fresh.threadState);
+        expect(beforeFreshSync.status).toBe("live");
+        expect(Option.getOrThrow(beforeFreshSync.data).thread.title).toBe(
+          BASE_PROJECTION.thread.title,
+        );
+        expect(yield* Ref.get(fresh.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        expect(yield* Ref.get(fresh.loaderCalls)).toBe(0);
+        yield* Queue.offer(fresh.inputs, synchronized());
+        yield* Scope.close(freshScope, Exit.void);
+
+        // Reopen past freshness window: renders cached snapshot immediately while catching up in background via afterSequence.
+        yield* TestClock.adjust("31 seconds");
+        const stale = yield* makeHarness({
+          completionMarker: true,
+          resumeCache,
+          threadStateOptions: { freshnessWindowMs: 30_000 },
+          initialConnectionState: connectedState,
+        });
+        yield* SubscriptionRef.changes(stale.subscriptionCount).pipe(
+          Stream.filter((count) => count === 1),
+          Stream.runHead,
+        );
+        const catchingUp = yield* SubscriptionRef.get(stale.threadState);
+        expect(catchingUp.status).toBe("synchronizing");
+        expect(Option.getOrThrow(catchingUp.data).thread.title).toBe(BASE_PROJECTION.thread.title);
+        expect(yield* Ref.get(stale.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        expect(yield* Ref.get(stale.loaderCalls)).toBe(0);
+
+        yield* Queue.offer(stale.inputs, synchronized());
+        const recovered = yield* awaitThreadState(
+          stale.observed,
+          (value) => value.status === "live",
+        );
+        expect(Option.getOrThrow(recovered.data).thread.title).toBe(BASE_PROJECTION.thread.title);
+      }),
+  );
+
+  it.effect(
+    "keeps the last valid snapshot readable across reconnecting, offline, and failed sync with stale retry",
+    () =>
+      Effect.gen(function* () {
+        const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+          snapshot: undefined,
+          owner: undefined,
+        };
+        const harness = yield* makeHarness({
+          cached: BASE_PROJECTION,
+          completionMarker: true,
+          resumeCache,
+        });
+        yield* Queue.offer(
+          harness.inputs,
+          titleUpdated("Confirmed title", CACHED_SNAPSHOT_SEQUENCE + 1),
+        );
+        yield* Queue.offer(harness.inputs, synchronized());
+        yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" &&
+            Option.getOrNull(value.data)?.thread.title === "Confirmed title",
+        );
+
+        // Reconnecting keeps last valid snapshot visible with distinct reconnecting status.
+        yield* SubscriptionRef.set(harness.supervisorState, {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          network: "online" as const,
+          phase: "backoff" as const,
+          attempt: 2,
+          lastFailure: new ConnectionTransientError({
+            reason: "network",
+            detail: "Socket dropped",
+          }),
+        });
+        const reconnecting = yield* awaitThreadState(
+          harness.observed,
+          (value) => value.status === "reconnecting",
+        );
+        expect(Option.getOrThrow(reconnecting.data).thread.title).toBe("Confirmed title");
+
+        // Offline marks snapshot offline while keeping it readable.
+        yield* SubscriptionRef.set(harness.supervisorState, {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          network: "offline" as const,
+          phase: "offline" as const,
+        });
+        const offline = yield* awaitThreadState(
+          harness.observed,
+          (value) => value.status === "offline",
+        );
+        expect(Option.getOrThrow(offline.data).thread.title).toBe("Confirmed title");
+
+        // Blocked reconnect failure keeps last valid snapshot readable and marks it stale.
+        yield* SubscriptionRef.set(harness.supervisorState, {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          network: "online" as const,
+          phase: "blocked" as const,
+          lastFailure: new ConnectionBlockedError({
+            reason: "authentication",
+            detail: "Session expired",
+          }),
+        });
+        const blocked = yield* awaitThreadState(
+          harness.observed,
+          (value) => value.status === "stale" && Option.isSome(value.error),
+        );
+        expect(Option.getOrThrow(blocked.data).thread.title).toBe("Confirmed title");
+        expect(Option.getOrThrow(blocked.error)).toBe("Session expired");
+
+        // Stream catch-up failure while connected also keeps snapshot readable as stale and recovers via afterSequence on retry.
+        yield* SubscriptionRef.set(harness.supervisorState, {
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          network: "online" as const,
+          phase: "connected" as const,
+        });
+        yield* Queue.offer(harness.inputs, new Error("Temporary catch-up error"));
+        const staleAfterError = yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "stale" &&
+            Option.getOrNull(value.error) === "Temporary catch-up error",
+        );
+        expect(Option.getOrThrow(staleAfterError.data).thread.title).toBe("Confirmed title");
+
+        resumeCache.retry?.();
+        yield* SubscriptionRef.changes(harness.subscriptionCount).pipe(
+          Stream.filter((count) => count >= 2),
+          Stream.runHead,
+        );
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(
+          CACHED_SNAPSHOT_SEQUENCE + 1,
+        );
+        yield* Queue.offer(harness.inputs, synchronized());
+        const liveAgain = yield* awaitThreadState(
+          harness.observed,
+          (value) => value.status === "live" && Option.isNone(value.error),
+        );
+        expect(Option.getOrThrow(liveAgain.data).thread.title).toBe("Confirmed title");
+      }),
   );
 });

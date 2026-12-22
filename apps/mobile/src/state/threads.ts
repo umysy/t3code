@@ -1,5 +1,6 @@
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -24,6 +25,7 @@ import {
 } from "./pending-thread-creation";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
+import { createThreadDetailRetentionController } from "./thread-detail-retention";
 import { threadOutboxManager } from "./thread-outbox";
 
 export const threadFamilies = createThreadFamilyAtoms(
@@ -69,14 +71,22 @@ export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });
 
-// Long enough for the opened screen to subscribe; its subscription keeps the thread after this.
-const OPENING_THREAD_HOLD_MS = 3_000;
+export const threadDetailRetention = createThreadDetailRetentionController({
+  registry: appAtomRegistry,
+  stateAtom: environmentThreads.stateAtom,
+  getStatus: (result) => {
+    if (result !== null && typeof result === "object" && AsyncResult.isAsyncResult(result)) {
+      const value = AsyncResult.getOrElse(
+        result,
+        () => EMPTY_ENVIRONMENT_THREAD_STATE,
+      ) as EnvironmentThreadState;
+      return value.status;
+    }
+    return "empty";
+  },
+});
 
-/**
- * Starts loading a thread being opened before its screen renders and subscribes, which
- * otherwise waits for navigation to commit.
- */
-export function startOpeningEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId) {
+function canLoadEnvironmentThreadDetail(environmentId: EnvironmentId, threadId: ThreadId): boolean {
   // A thread whose creation is still queued would load as not found and stay deleted;
   // the opened screen loads it once creation is delivered.
   const { detailRef } = selectThreadCreationDetail({
@@ -87,9 +97,30 @@ export function startOpeningEnvironmentThread(environmentId: EnvironmentId, thre
     ),
     outcomes: appAtomRegistry.get(pendingThreadCreationOutcomesAtom),
   });
-  if (detailRef === null) return;
-  const release = appAtomRegistry.mount(environmentThreads.stateAtom(environmentId, threadId));
-  setTimeout(release, OPENING_THREAD_HOLD_MS);
+  return detailRef !== null;
+}
+
+/**
+ * Starts loading a thread being opened before its screen renders and subscribes, which
+ * otherwise waits for navigation to commit. Deduplicated and bounded by `threadDetailRetention`.
+ */
+export function startOpeningEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId) {
+  if (!canLoadEnvironmentThreadDetail(environmentId, threadId)) return;
+  threadDetailRetention.startOpening(environmentId, threadId);
+}
+
+/**
+ * Runs a one-shot incremental catch-up for a thread detail and releases its subscription,
+ * listener, and timer as soon as the synchronized marker arrives.
+ */
+export function catchUpEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId) {
+  if (!canLoadEnvironmentThreadDetail(environmentId, threadId)) return;
+  threadDetailRetention.catchUpOnce(environmentId, threadId);
+}
+
+/** Retries synchronization for an active thread detail subscription using its existing supervisor. */
+export function retryEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId) {
+  environmentThreads.retry?.(environmentId, threadId);
 }
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
@@ -100,6 +131,16 @@ export function useEnvironmentThread(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,
 ): EnvironmentThreadState {
+  // Registered before useAtomValue so leaving a detail screen acquires the bounded
+  // idle retention hold before useSyncExternalStore tears down the live subscription.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted detail views for bounded post-leave retention and releases opening holds on handoff
+  useEffect(() => {
+    if (environmentId === null || threadId === null) return;
+    threadDetailRetention.activateScreen(environmentId, threadId);
+    return () => {
+      threadDetailRetention.retainOnLeave(environmentId, threadId);
+    };
+  }, [environmentId, threadId]);
   const result = useAtomValue(
     environmentId !== null && threadId !== null
       ? environmentThreads.stateAtom(environmentId, threadId)

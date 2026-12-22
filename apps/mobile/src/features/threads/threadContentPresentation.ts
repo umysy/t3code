@@ -4,6 +4,15 @@ import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
+export type ThreadDetailPresentationState =
+  | "cached"
+  | "live"
+  | "synchronizing"
+  | "reconnecting"
+  | "stale"
+  | "offline"
+  | "deleted";
+
 export type ThreadContentPresentation =
   | { readonly kind: "ready" }
   | { readonly kind: "loading" }
@@ -12,6 +21,31 @@ export type ThreadContentPresentation =
       readonly title: string;
       readonly detail: string;
     };
+
+export function resolveThreadDetailPresentationState(input: {
+  readonly hasDetail: boolean;
+  readonly detailStatus: EnvironmentThreadStatus;
+  readonly detailError: string | null;
+  readonly connectionState: EnvironmentConnectionPhase;
+}): ThreadDetailPresentationState {
+  if (input.detailStatus === "deleted") return "deleted";
+  if (input.connectionState === "offline" || input.detailStatus === "offline") return "offline";
+  if (
+    input.detailStatus === "stale" ||
+    (input.hasDetail && (input.detailError !== null || input.connectionState === "error"))
+  ) {
+    return "stale";
+  }
+  if (input.detailStatus === "reconnecting" || input.connectionState === "reconnecting") {
+    return "reconnecting";
+  }
+  if (input.detailStatus === "live") return "live";
+  if (input.detailStatus === "synchronizing" || input.connectionState === "connecting") {
+    return "synchronizing";
+  }
+  if (input.hasDetail) return "cached";
+  return input.connectionState === "connected" ? "synchronizing" : "stale";
+}
 
 export function projectThreadContentPresentation(input: {
   readonly hasDetail: boolean;
@@ -57,7 +91,21 @@ export function threadSyncStatusLabel(
   presentation: ThreadContentPresentation["kind"],
   resolve: MessageResolver = m,
 ): string | null {
-  if (status !== "empty" && status !== "cached" && status !== "synchronizing") return null;
-  if (presentation === "ready") return resolve(msg("Syncing messages…"));
-  return presentation === "loading" ? resolve(msg("Loading messages…")) : null;
+  switch (status) {
+    case "live":
+    case "cached":
+    case "deleted":
+      return null;
+    case "reconnecting":
+      return resolve(msg("Reconnecting…"));
+    case "stale":
+      return presentation === "ready" ? resolve(msg("Showing what was read before.")) : null;
+    case "offline":
+      return presentation === "ready" ? resolve(msg("Offline")) : null;
+    case "synchronizing":
+      if (presentation === "ready") return resolve(msg("Syncing messages…"));
+      return presentation === "loading" ? resolve(msg("Loading messages…")) : null;
+    case "empty":
+      return presentation === "loading" ? resolve(msg("Loading messages…")) : null;
+  }
 }

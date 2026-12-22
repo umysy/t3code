@@ -13,7 +13,14 @@ export function threadRouteIsHydrating(input: {
   readonly detailStatus: EnvironmentThreadStatus;
   readonly detailHasError: boolean;
 }): boolean {
-  if (input.detailStatus === "deleted" || input.shellHasError || input.detailHasError) {
+  if (
+    input.detailStatus === "deleted" ||
+    input.detailStatus === "stale" ||
+    input.detailStatus === "offline" ||
+    input.detailStatus === "reconnecting" ||
+    input.shellHasError ||
+    input.detailHasError
+  ) {
     return false;
   }
   if (input.isLoadingConnections) {
@@ -54,6 +61,9 @@ export function threadRouteOpensDraft(input: {
 }): boolean {
   if (input.detailStatus === "deleted") {
     return true;
+  }
+  if (input.detailStatus === "reconnecting") {
+    return false;
   }
   return input.connectionState !== "reconnecting" && input.connectionState !== "connecting";
 }

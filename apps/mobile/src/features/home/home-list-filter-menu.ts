@@ -1,3 +1,4 @@
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
@@ -11,6 +12,27 @@ import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly connectionState?: EnvironmentConnectionPhase;
+}
+
+function environmentFilterSubtitle(
+  connectionState: EnvironmentConnectionPhase | undefined,
+  resolve: MessageResolver,
+): string | undefined {
+  switch (connectionState) {
+    case "connecting":
+    case "reconnecting":
+      return resolve(msg("Reconnecting…"));
+    case "offline":
+      return resolve(msg("Offline"));
+    case "error":
+    case "available":
+    case "unsupported":
+      return resolve(msg("Not connected"));
+    case "connected":
+    case undefined:
+      return undefined;
+  }
 }
 
 export function homeListFilterEnvironments(environments: ReadonlyArray<WorkspaceEnvironment>) {
@@ -54,12 +76,16 @@ export function buildHomeListFilterMenuItems(
           selected: props.selectedEnvironmentId === null,
           onPress: () => props.onEnvironmentChange(null),
         },
-        ...props.environments.map((environment) => ({
-          id: `environment:${environment.environmentId}`,
-          title: environment.label,
-          selected: props.selectedEnvironmentId === environment.environmentId,
-          onPress: () => props.onEnvironmentChange(environment.environmentId),
-        })),
+        ...props.environments.map((environment) => {
+          const subtitle = environmentFilterSubtitle(environment.connectionState, resolve);
+          return {
+            id: `environment:${environment.environmentId}`,
+            title: environment.label,
+            ...(subtitle === undefined ? {} : { subtitle }),
+            selected: props.selectedEnvironmentId === environment.environmentId,
+            onPress: () => props.onEnvironmentChange(environment.environmentId),
+          };
+        }),
       ],
     },
   ];

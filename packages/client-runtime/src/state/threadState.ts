@@ -3,7 +3,15 @@ import * as Option from "effect/Option";
 
 import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 
-export type EnvironmentThreadStatus = "empty" | "cached" | "synchronizing" | "live" | "deleted";
+export type EnvironmentThreadStatus =
+  | "empty"
+  | "cached"
+  | "synchronizing"
+  | "reconnecting"
+  | "stale"
+  | "offline"
+  | "live"
+  | "deleted";
 
 export interface EnvironmentThreadState {
   readonly data: Option.Option<OrchestrationV2ThreadProjection>;
