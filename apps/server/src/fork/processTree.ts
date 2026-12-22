@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsKillJob, type WindowsKillJob } from "../process/windowsJob.ts";
 
 const TASKKILL_SYNC_TIMEOUT_MS = 3_000;
 const REAP_QUERY_TIMEOUT_MS = 5_000;
@@ -141,143 +142,11 @@ export function registerWindowsExitTreeCleanup(
   };
 }
 
-const JOB_BROKER_SCRIPT = [
-  "$ErrorActionPreference = 'SilentlyContinue'",
-  "Add-Type -TypeDefinition @'",
-  "using System;",
-  "using System.Collections.Generic;",
-  "using System.Runtime.InteropServices;",
-  "public static class T3WinJob {",
-  "  [StructLayout(LayoutKind.Sequential)]",
-  "  public struct JOBOBJECT_BASIC_LIMIT_INFORMATION {",
-  "    public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit;",
-  "    public uint LimitFlags; public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize;",
-  "    public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass;",
-  "  }",
-  "  [StructLayout(LayoutKind.Sequential)]",
-  "  public struct IO_COUNTERS {",
-  "    public ulong ReadOperationCount; public ulong WriteOperationCount; public ulong OtherOperationCount;",
-  "    public ulong ReadTransferCount; public ulong WriteTransferCount; public ulong OtherTransferCount;",
-  "  }",
-  "  [StructLayout(LayoutKind.Sequential)]",
-  "  public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION {",
-  "    public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;",
-  "    public IO_COUNTERS IoInfo;",
-  "    public UIntPtr ProcessMemoryLimit; public UIntPtr JobMemoryLimit;",
-  "    public UIntPtr PeakProcessMemoryUsed; public UIntPtr PeakJobMemoryUsed;",
-  "  }",
-  '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateJobObjectW(IntPtr attr, string name);',
-  '  [DllImport("kernel32.dll")] public static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint len);',
-  '  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);',
-  '  [DllImport("kernel32.dll")] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);',
-  '  [DllImport("kernel32.dll")] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);',
-  '  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);',
-  "  private static readonly Dictionary<string, IntPtr> Jobs = new Dictionary<string, IntPtr>();",
-  "  public static bool Assign(string id, int pid) {",
-  "    IntPtr job;",
-  "    if (!Jobs.TryGetValue(id, out job)) {",
-  "      job = CreateJobObjectW(IntPtr.Zero, null);",
-  "      if (job == IntPtr.Zero) return false;",
-  "      var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();",
-  "      info.BasicLimitInformation.LimitFlags = 0x2000;", // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-  "      if (!SetInformationJobObject(job, 9, ref info, (uint)Marshal.SizeOf(info))) { CloseHandle(job); return false; }",
-  "      Jobs[id] = job;",
-  "    }",
-  "    var proc = OpenProcess(0x0100 | 0x0001 | 0x0400, false, pid);", // PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION
-  "    if (proc == IntPtr.Zero) return false;",
-  "    try { return AssignProcessToJobObject(job, proc); } finally { CloseHandle(proc); }",
-  "  }",
-  "  public static void Terminate(string id) {",
-  "    IntPtr job;",
-  "    if (!Jobs.TryGetValue(id, out job)) return;",
-  "    Jobs.Remove(id);",
-  "    TerminateJobObject(job, 1);",
-  "    CloseHandle(job);",
-  "  }",
-  "}",
-  "'@",
-  "while ($null -ne ($line = [Console]::In.ReadLine())) {",
-  "  $parts = $line.Split(' ')",
-  "  if ($parts.Length -eq 4 -and $parts[0] -eq 'ASSIGN') {",
-  "    $ok = [T3WinJob]::Assign($parts[2], [int]$parts[3])",
-  "    [Console]::Out.WriteLine($parts[1] + ' ' + $(if ($ok) { '1' } else { '0' }))",
-  "    [Console]::Out.Flush()",
-  "  } elseif ($parts.Length -eq 3 -and $parts[0] -eq 'TERMINATE') {",
-  "    [T3WinJob]::Terminate($parts[2])",
-  "    [Console]::Out.WriteLine($parts[1] + ' 1')",
-  "    [Console]::Out.Flush()",
-  "  }",
-  "}",
-].join("\n");
-
-let jobBroker: NodeChildProcess.ChildProcess | undefined;
-let jobBrokerSeq = 0;
-let jobBrokerStdoutBuf = "";
-const jobBrokerPending = new Map<string, (ok: boolean) => void>();
-
-function flushJobBrokerPending(ok: boolean): void {
-  for (const resolve of jobBrokerPending.values()) {
-    resolve(ok);
-  }
-  jobBrokerPending.clear();
-}
-
-function ensureWindowsJobBroker(): NodeChildProcess.ChildProcess | undefined {
-  if (HostProcess.Platform.defaultValue() !== "win32") return undefined;
-  if (jobBroker && jobBroker.exitCode === null && !jobBroker.killed && jobBroker.stdin?.writable) {
-    return jobBroker;
-  }
-  try {
-    const encoded = Buffer.from(JOB_BROKER_SCRIPT, "utf16le").toString("base64");
-    const child = NodeChildProcess.spawn(
-      windowsSystem32Path(process.env, "WindowsPowerShell\\v1.0\\powershell.exe"),
-      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
-      {
-        stdio: ["pipe", "pipe", "ignore"],
-        windowsHide: true,
-      },
-    );
-    jobBrokerStdoutBuf = "";
-    child.stdin?.on("error", () => {});
-    child.stdout?.on("error", () => {});
-    (child.stdin as { unref?: () => void } | null)?.unref?.();
-    (child.stdout as { unref?: () => void } | null)?.unref?.();
-    child.stdout?.on("data", (chunk: Buffer) => {
-      jobBrokerStdoutBuf += chunk.toString("utf8");
-      let idx: number;
-      while ((idx = jobBrokerStdoutBuf.indexOf("\n")) !== -1) {
-        const line = jobBrokerStdoutBuf.slice(0, idx).trim();
-        jobBrokerStdoutBuf = jobBrokerStdoutBuf.slice(idx + 1);
-        const [reqId, flag] = line.split(" ");
-        if (!reqId) continue;
-        const cb = jobBrokerPending.get(reqId);
-        if (cb) {
-          jobBrokerPending.delete(reqId);
-          cb(flag === "1");
-        }
-      }
-    });
-    child.on("error", () => {
-      if (jobBroker === child) jobBroker = undefined;
-      flushJobBrokerPending(false);
-    });
-    child.on("exit", () => {
-      if (jobBroker === child) jobBroker = undefined;
-      flushJobBrokerPending(false);
-    });
-    child.unref();
-    jobBroker = child;
-    return child;
-  } catch {
-    return undefined;
-  }
-}
+const nativeWindowsJobs = new Map<string, WindowsKillJob>();
 
 /**
  * Assigns a spawned Windows process to a kernel Job Object configured with
- * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Descendants created after assignment stay in the job even
- * if intermediate parents exit; `reapWindowsDirectChildren` remains as a fallback for anything
- * spawned before post-spawn assignment completes.
+ * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` via the native `windowsJob.ts` FFI layer.
  */
 export function assignWindowsProcessToJob(
   jobId: string,
@@ -293,21 +162,19 @@ export function assignWindowsProcessToJob(
     onDone?.(false);
     return false;
   }
-  const broker = ensureWindowsJobBroker();
-  if (!broker?.stdin?.writable) {
-    onDone?.(false);
-    return false;
-  }
-  const reqId = String(++jobBrokerSeq);
-  if (onDone) jobBrokerPending.set(reqId, onDone);
-  try {
-    broker.stdin.write(`ASSIGN ${reqId} ${jobId} ${pid}\n`);
+  const existing = nativeWindowsJobs.get(jobId);
+  if (existing !== undefined) {
+    onDone?.(true);
     return true;
-  } catch {
-    jobBrokerPending.delete(reqId);
+  }
+  const job = windowsKillJob(pid);
+  if (job === undefined) {
     onDone?.(false);
     return false;
   }
+  nativeWindowsJobs.set(jobId, job);
+  onDone?.(true);
+  return true;
 }
 
 export function terminateWindowsJob(jobId: string, onDone?: () => void): void {
@@ -315,29 +182,15 @@ export function terminateWindowsJob(jobId: string, onDone?: () => void): void {
     onDone?.();
     return;
   }
-  if (!jobBroker?.stdin?.writable) {
-    onDone?.();
-    return;
-  }
-  const reqId = String(++jobBrokerSeq);
-  if (onDone) jobBrokerPending.set(reqId, () => onDone());
-  try {
-    jobBroker.stdin.write(`TERMINATE ${reqId} ${jobId}\n`);
-  } catch {
-    jobBrokerPending.delete(reqId);
-    onDone?.();
-  }
+  const job = nativeWindowsJobs.get(jobId);
+  nativeWindowsJobs.delete(jobId);
+  job?.stop();
+  onDone?.();
 }
 
 export function closeWindowsJobBroker(): void {
-  if (!jobBroker) return;
-  const current = jobBroker;
-  jobBroker = undefined;
-  flushJobBrokerPending(false);
-  try {
-    current.stdin?.end();
-  } catch {}
-  try {
-    current.kill();
-  } catch {}
+  for (const job of nativeWindowsJobs.values()) {
+    job.stop();
+  }
+  nativeWindowsJobs.clear();
 }
