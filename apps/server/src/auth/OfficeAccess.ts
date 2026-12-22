@@ -9,6 +9,7 @@ import {
   type AuthSessionId,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -43,6 +44,20 @@ const decodeTrustedDevices = Schema.decodeUnknownEffect(TrustedDevicesJson);
 const encodeTrustedDevices = Schema.encodeUnknownEffect(TrustedDevicesJson);
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
+
+const OFFICE_SOCKET_CONNECT_WINDOW_MS = 60_000;
+
+const normalizeHostname = (hostname: string) => hostname.toLowerCase().replace(/\.+$/, "");
+
+const isOfficeTrustedManagementPath = (request: HttpServerRequest.HttpServerRequest) =>
+  Option.exists(
+    requestUrl(request),
+    (url) =>
+      url.pathname === "/api/auth/session" ||
+      url.pathname === "/api/auth/office-trusted-devices" ||
+      url.pathname === "/api/auth/office-trusted-devices/add" ||
+      url.pathname === "/api/auth/office-trusted-devices/remove",
+  );
 
 export class OfficeTrustedAdminRequiredError extends Schema.TaggedError<OfficeTrustedAdminRequiredError>()(
   "ServerAuthOfficeTrustedAdminRequiredError",
@@ -128,10 +143,25 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     yield* secretStore.set(TRUSTED_DEVICES_SECRET_NAME, textEncoder.encode(encoded));
   });
 
-  const isOfficeRequest = (request: HttpServerRequest.HttpServerRequest) =>
+  const isConfiguredOfficeOrigin = (request: HttpServerRequest.HttpServerRequest) =>
     Option.exists(officeOrigin, (office) =>
-      Option.exists(requestUrl(request), (url) => url.origin === office.origin),
+      Option.exists(
+        requestUrl(request),
+        (url) =>
+          url.protocol === office.protocol &&
+          normalizeHostname(url.hostname) === normalizeHostname(office.hostname) &&
+          url.port === office.port,
+      ),
     );
+
+  // Default-deny policy: once office mode is enabled, every non-loopback request
+  // (including Host variants and T3 Connect) is governed by office policy.
+  const isOfficeProtectedRequest = (request: HttpServerRequest.HttpServerRequest) => {
+    if (Option.isNone(officeOrigin)) return false;
+    return !Option.exists(requestUrl(request), (url) =>
+      isLocalLoopbackHost(normalizeHostname(url.hostname)),
+    );
+  };
 
   const isOfficeTrustedDeviceAdmin = (
     session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
@@ -161,6 +191,7 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     credential: string,
     nowMs: number,
   ) =>
+    isConfiguredOfficeOrigin(request) &&
     Option.exists(officeOrigin, (url) => request.headers.origin === url.origin) &&
     Option.exists(verifyTotp, (verify) => verify(credential, nowMs));
 
@@ -170,7 +201,7 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     }
     officeSessions.set(sessionId, {
       expiresAt: expiresAtMs,
-      connectBy: nowMs + 15_000,
+      connectBy: nowMs + OFFICE_SOCKET_CONNECT_WINDOW_MS,
       connected: false,
     });
   };
@@ -198,31 +229,32 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     session: Pick<OfficeAccessSessionLike, "sessionId" | "subject" | "proofKeyThumbprint">,
   ) {
     const officeSession = session.subject === OFFICE_SESSION_SUBJECT;
-    const officeRequest = isOfficeRequest(request);
-    if (officeSession && !officeRequest) return false;
-    if (!officeSession && officeRequest) {
-      if (session.proofKeyThumbprint === undefined) return false;
-      return yield* isTrustedThumbprint(session.proofKeyThumbprint);
-    }
     if (officeSession) {
+      if (!isConfiguredOfficeOrigin(request)) return false;
       const active = officeSessions.get(session.sessionId);
       const now = yield* DateTime.now;
-      if (
-        active === undefined ||
-        (!active.connected && active.connectBy <= now.epochMilliseconds)
-      ) {
-        return false;
-      }
+      return active !== undefined && (active.connected || active.connectBy > now.epochMilliseconds);
     }
-    return true;
+    if (!isOfficeProtectedRequest(request)) return true;
+    if (session.proofKeyThumbprint === undefined) return false;
+    if (yield* isTrustedThumbprint(session.proofKeyThumbprint)) return true;
+    return isOfficeTrustedDeviceAdmin(session) && isOfficeTrustedManagementPath(request);
   });
 
   const isTokenExchangeAllowedForRequest = (
     request: HttpServerRequest.HttpServerRequest | undefined,
     proofKeyThumbprint: string | undefined,
   ) => {
-    if (request === undefined || !isOfficeRequest(request)) return Effect.succeed(true);
+    if (request === undefined || !isOfficeProtectedRequest(request)) return Effect.succeed(true);
     if (proofKeyThumbprint === undefined) return Effect.succeed(false);
+    if (
+      Option.exists(
+        configuredOfficeAdminThumbprint,
+        (adminThumbprint) => adminThumbprint === proofKeyThumbprint,
+      )
+    ) {
+      return Effect.succeed(true);
+    }
     return isTrustedThumbprint(proofKeyThumbprint);
   };
 
@@ -282,7 +314,8 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
   });
 
   return {
-    isOfficeRequest,
+    isConfiguredOfficeOrigin,
+    isOfficeProtectedRequest,
     canManageOfficeTrustedDevices,
     verifyOfficeRequestCode,
     registerOfficeSession,

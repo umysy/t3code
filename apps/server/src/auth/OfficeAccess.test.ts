@@ -222,17 +222,32 @@ it.effect(
       expect(serverState.authenticated).toBe(true);
       expect(serverState.canManageOfficeTrustedDevices).toBeUndefined();
 
-      expect(
-        (yield* Effect.flip(
-          serverAuth.authenticateHttpRequest(
-            makeDpopRequest(serverKey, serverToken.access_token, {
-              host: "office.example.test",
-              proto: "https",
-              path: "/api/auth/session",
-            }),
-          ),
-        ))._tag,
-      ).toBe("ServerAuthInvalidCredentialError");
+      // Before allowlisting, non-loopback hosts (including trailing-dot Host variants and
+      // alternate remote hosts) all enforce office policy by default (Option A).
+      for (const host of ["office.example.test", "office.example.test.", "other.example.test"]) {
+        expect(
+          (yield* Effect.flip(
+            serverAuth.authenticateHttpRequest(
+              makeDpopRequest(serverKey, serverToken.access_token, {
+                host,
+                proto: "https",
+                path: "/api/auth/session",
+              }),
+            ),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }
+
+      // Designated admin can still inspect allowlist remotely before adding itself.
+      const remoteAdminState = yield* serverAuth.getSessionState(
+        makeDpopRequest(adminKey, adminToken.access_token, {
+          host: "office.example.test",
+          proto: "https",
+          path: "/api/auth/session",
+        }),
+      );
+      expect(remoteAdminState.authenticated).toBe(true);
+      expect(remoteAdminState.canManageOfficeTrustedDevices).toBe(true);
 
       const addedAdmin = yield* serverAuth.addOfficeTrustedDevice(adminSession, {
         proofKeyThumbprint: adminKey.thumbprint,
@@ -279,7 +294,54 @@ it.effect(
         >[0];
         const wsSession = yield* serverAuth.authenticateWebSocketUpgrade(wsUpgrade, "rpc");
         expect(wsSession.proofKeyThumbprint).toBe(key.thumbprint);
+
+        // Media tickets omit jkt; office mode resolves the session's bound thumbprint.
+        const mediaTicket = yield* serverAuth.issueWebSocketTicket(session, { use: "media" });
+        const mediaUpgrade = {
+          method: "GET",
+          protocol: "https",
+          url: `/api/media?wsTicket=${Redacted.value(mediaTicket.ticket)}`,
+          cookies: {},
+          headers: { host: "office.example.test" },
+        } as unknown as Parameters<
+          EnvironmentAuth.EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"]
+        >[0];
+        const mediaSession = yield* serverAuth.authenticateWebSocketUpgrade(mediaUpgrade, "media");
+        expect(mediaSession.sessionId).toBe(session.sessionId);
       }
+
+      // MCP bearer tokens are rejected on office-protected remote routes (M1).
+      const mcpIssued = yield* serverAuth.issueMcpClientSession({
+        access: "read-only",
+        label: "Remote MCP",
+        peerLink: false,
+        client: requestMetadata,
+      });
+      expect(
+        (yield* Effect.flip(
+          serverAuth.authenticateMcpClient({
+            method: "POST",
+            protocol: "https",
+            url: "/mcp",
+            cookies: {},
+            headers: {
+              host: "office.example.test",
+              authorization: `Bearer ${mcpIssued.token}`,
+            },
+          } as never),
+        ))._tag,
+      ).toBe("ServerAuthInvalidCredentialError");
+      const loopbackMcp = yield* serverAuth.authenticateMcpClient({
+        method: "POST",
+        protocol: "http",
+        url: "/mcp",
+        cookies: {},
+        headers: {
+          host: "127.0.0.1:3773",
+          authorization: `Bearer ${mcpIssued.token}`,
+        },
+      } as never);
+      expect(loopbackMcp.access).toBe("read-only");
 
       const officePairing = yield* serverAuth.issuePairingCredential({ label: "Office PC" });
       const officeOriginRequest = {
@@ -340,17 +402,19 @@ it.effect(
       expect(yield* serverAuth.removeOfficeTrustedDevice(adminSession, serverKey.thumbprint)).toBe(
         true,
       );
-      expect(
-        (yield* Effect.flip(
-          serverAuth.authenticateHttpRequest(
-            makeDpopRequest(serverKey, serverToken.access_token, {
-              host: "office.example.test",
-              proto: "https",
-              path: "/api/auth/session",
-            }),
-          ),
-        ))._tag,
-      ).toBe("ServerAuthInvalidCredentialError");
+      for (const host of ["office.example.test", "office.example.test.", "other.example.test"]) {
+        expect(
+          (yield* Effect.flip(
+            serverAuth.authenticateHttpRequest(
+              makeDpopRequest(serverKey, serverToken.access_token, {
+                host,
+                proto: "https",
+                path: "/api/auth/session",
+              }),
+            ),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }
 
       const serverTicketAfterRemove = yield* serverAuth.issueWebSocketTicket(serverSession, {
         use: "rpc",
@@ -376,6 +440,36 @@ it.effect(
           ),
         ))._tag,
       ).toBe("ServerAuthInvalidCredentialError");
+
+      const serverMediaAfterRemove = yield* serverAuth.issueWebSocketTicket(serverSession, {
+        use: "media",
+      });
+      expect(
+        (yield* Effect.flip(
+          serverAuth.authenticateWebSocketUpgrade(
+            {
+              method: "GET",
+              protocol: "https",
+              url: `/api/media?wsTicket=${Redacted.value(serverMediaAfterRemove.ticket)}`,
+              cookies: {},
+              headers: { host: "office.example.test" },
+            } as never,
+            "media",
+          ),
+        ))._tag,
+      ).toBe("ServerAuthInvalidCredentialError");
+
+      expect(
+        (yield* Effect.flip(
+          serverAuth.renewAccessToken(serverToken.access_token, serverKey.thumbprint, Effect.void, {
+            method: "POST",
+            protocol: "https",
+            url: "/oauth/token",
+            cookies: {},
+            headers: { host: "office.example.test" },
+          } as never),
+        ))._tag,
+      ).toBe("ServerAuthInvalidCredentialError");
     }).pipe(
       Effect.provide(
         layerOfficeAuth({
@@ -386,6 +480,70 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect(
+  "fails closed on allowlist management when admin thumbprint is unset and enforces TOTP skew and rate limiting",
+  () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const key = makeDpopKey();
+      const pairing = yield* serverAuth.issuePairingCredential({ label: "Unconfigured Admin" });
+      const token = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+        pairing.credential,
+        undefined,
+        requestMetadata,
+        { proofKeyThumbprint: key.thumbprint },
+      );
+      const session = yield* sessions.verify(token.access_token);
+
+      expect((yield* Effect.flip(serverAuth.listOfficeTrustedDevices(session)))._tag).toBe(
+        "ServerAuthOfficeTrustedAdminRequiredError",
+      );
+
+      const login = HttpServerRequest.fromWeb(
+        new Request(OFFICE_ORIGIN + "/api/auth/browser-session", {
+          headers: {
+            host: "office.example.test",
+            origin: OFFICE_ORIGIN,
+            "x-forwarded-proto": "https",
+          },
+        }),
+      );
+      // Step 2 (60s-89s) accepts step 1's code ("287082") for mild phone clock skew.
+      yield* TestClock.setTime(65_000);
+      const acceptedSkew = yield* serverAuth.createBrowserSession(
+        "287082",
+        requestMetadata,
+        undefined,
+        login,
+      );
+      expect(acceptedSkew.response.authenticated).toBe(true);
+
+      // Five consecutive wrong attempts lock out further attempts in the 15-minute window.
+      yield* TestClock.setTime(120_000);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect(
+          (yield* Effect.flip(
+            serverAuth.createBrowserSession("000000", requestMetadata, undefined, login),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }
+      yield* TestClock.setTime(150_000);
+      expect(
+        (yield* Effect.flip(
+          serverAuth.createBrowserSession("000000", requestMetadata, undefined, login),
+        ))._tag,
+      ).toBe("ServerAuthInvalidCredentialError");
+    }).pipe(
+      Effect.provide(
+        layerOfficeAuth({
+          T3CODE_OFFICE_ORIGIN: OFFICE_ORIGIN,
+          T3CODE_OFFICE_TOTP_SECRET: OFFICE_SECRET,
+        }),
+      ),
+    ),
 );
 
 // The web handler runs on its own runtime, so proofs need wall-clock time.

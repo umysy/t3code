@@ -25,10 +25,12 @@ const configureWindow = (origin: string, partition: string, onInvalidated: () =>
   storage.on("will-download", (event) => event.preventDefault());
 
   const statusUrl = new URL("/api/auth/session", origin).href;
+  const maxConsecutiveTransportFailures = 3;
   let closed = false;
   let check: NodeJS.Timeout | undefined;
   let signedIn = false;
   let loaded = false;
+  let consecutiveTransportFailures = 0;
   const scheduleCheck = () => {
     // @effect-diagnostics-next-line globalTimers:off - The temporary window owns this timer outside the desktop Effect runtime.
     check = setTimeout(() => void checkSession(), 1_000);
@@ -42,7 +44,17 @@ const configureWindow = (origin: string, partition: string, onInvalidated: () =>
         redirect: "error",
         signal: AbortSignal.timeout(2_000),
       });
-      const state: unknown = response.ok ? await response.json() : null;
+      if (closed) return;
+      if (!response.ok) {
+        if (wasSignedIn && ++consecutiveTransportFailures >= maxConsecutiveTransportFailures) {
+          onInvalidated();
+          return;
+        }
+        scheduleCheck();
+        return;
+      }
+      consecutiveTransportFailures = 0;
+      const state: unknown = await response.json();
       const officeMode =
         typeof state === "object" &&
         state !== null &&
@@ -74,8 +86,10 @@ const configureWindow = (origin: string, partition: string, onInvalidated: () =>
       }
     } catch {
       if (wasSignedIn && !closed) {
-        onInvalidated();
-        return;
+        if (++consecutiveTransportFailures >= maxConsecutiveTransportFailures) {
+          onInvalidated();
+          return;
+        }
       }
     }
     if (!closed) scheduleCheck();
@@ -120,6 +134,7 @@ export async function runOfficeDesktop(setting: string, platform: NodeJS.Platfor
 
   let window: BrowserWindow | undefined;
   let locked = false;
+  let suspended = false;
   let replacing = false;
   let nextPartition = 0;
   const hideWindow = () => {
@@ -128,7 +143,7 @@ export async function runOfficeDesktop(setting: string, platform: NodeJS.Platfor
     current?.destroy();
   };
   const showWindow = () => {
-    if (locked || window !== undefined) return;
+    if (locked || suspended || window !== undefined) return;
     const next = configureWindow(url.origin, "office-" + nextPartition++, () => {
       replacing = true;
       hideWindow();
@@ -143,7 +158,7 @@ export async function runOfficeDesktop(setting: string, platform: NodeJS.Platfor
 
   await app.whenReady();
   app.on("window-all-closed", () => {
-    if (!locked && !replacing && window === undefined) app.quit();
+    if (!locked && !suspended && !replacing && window === undefined) app.quit();
   });
   powerMonitor.on("lock-screen", () => {
     locked = true;
@@ -151,6 +166,15 @@ export async function runOfficeDesktop(setting: string, platform: NodeJS.Platfor
   });
   powerMonitor.on("unlock-screen", () => {
     locked = false;
+    showWindow();
+  });
+  powerMonitor.on("suspend", () => {
+    suspended = true;
+    hideWindow();
+  });
+  powerMonitor.on("resume", () => {
+    suspended = false;
+    locked = powerMonitor.getSystemIdleState(1) === "locked";
     showWindow();
   });
   locked = powerMonitor.getSystemIdleState(1) === "locked";

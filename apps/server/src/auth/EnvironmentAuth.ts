@@ -374,6 +374,17 @@ export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuth
   }
 }
 
+export class ServerAuthOfficeAccessError extends Schema.TaggedError<ServerAuthOfficeAccessError>()(
+  "ServerAuthOfficeAccessError",
+  {
+    ...serverAuthInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to access office trusted devices.";
+  }
+}
+
 export const ServerAuthInternalError = Schema.Union([
   ServerAuthBootstrapCredentialValidationError,
   ServerAuthSessionCredentialValidationError,
@@ -398,6 +409,7 @@ export const ServerAuthInternalError = Schema.Union([
   ServerAuthCloudHealthJwtSigningError,
   ServerAuthCloudMintJwtSigningError,
   ServerAuthConnectDevicesError,
+  ServerAuthOfficeAccessError,
 ]);
 export type ServerAuthInternalError = typeof ServerAuthInternalError.Type;
 export const isServerAuthInternalError = Schema.is(ServerAuthInternalError);
@@ -924,7 +936,7 @@ export const make = Effect.gen(function* () {
         Effect.fnUntraced(function* (session) {
           const allowed = yield* officeAccess
             .isSessionAllowedForRequest(request, session)
-            .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+            .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
           if (!allowed) return yield* new ServerAuthInvalidCredentialError({});
         }),
       ),
@@ -962,7 +974,7 @@ export const make = Effect.gen(function* () {
   };
 
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) => {
-    const auth = officeAccess.isOfficeRequest(request)
+    const auth = officeAccess.isOfficeProtectedRequest(request)
       ? { ...descriptor, officeSessionRequired: true as const }
       : descriptor;
     return authenticateRequest(request).pipe(
@@ -992,7 +1004,7 @@ export const make = Effect.gen(function* () {
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
   )(function* (credential, requestMetadata, previousSessionToken, request) {
-    if (request !== undefined && officeAccess.isOfficeRequest(request)) {
+    if (request !== undefined && officeAccess.isOfficeProtectedRequest(request)) {
       const now = yield* DateTime.now;
       if (
         !ManagedLimits.allowsRemoteClients(managedPolicy) ||
@@ -1170,7 +1182,7 @@ export const make = Effect.gen(function* () {
   )(function* (accessToken, proofKeyThumbprint, consumeProof, request) {
     const allowed = yield* officeAccess
       .isTokenExchangeAllowedForRequest(request, proofKeyThumbprint)
-      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+      .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
     if (!allowed) {
       return yield* new ServerAuthInvalidCredentialError({});
     }
@@ -1196,7 +1208,7 @@ export const make = Effect.gen(function* () {
       return officeAccess
         .isTokenExchangeAllowedForRequest(input?.request, input?.proofKeyThumbprint)
         .pipe(
-          Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+          Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })),
           Effect.filterOrFail(
             (allowed) => allowed,
             () => new ServerAuthInvalidCredentialError({}),
@@ -1433,7 +1445,7 @@ export const make = Effect.gen(function* () {
 
   const isOfficeTrustedAdminRequiredError = Schema.is(OfficeAccess.OfficeTrustedAdminRequiredError);
   const mapOfficeTrustedError = (cause: unknown) =>
-    isOfficeTrustedAdminRequiredError(cause) ? cause : new ServerAuthConnectDevicesError({ cause });
+    isOfficeTrustedAdminRequiredError(cause) ? cause : new ServerAuthOfficeAccessError({ cause });
 
   const listOfficeTrustedDevices: EnvironmentAuth["Service"]["listOfficeTrustedDevices"] = (
     caller,
@@ -1665,9 +1677,22 @@ export const make = Effect.gen(function* () {
           if (session.subject === OFFICE_SESSION_SUBJECT) {
             return yield* new ServerAuthInvalidCredentialError({});
           }
+          const resolvedThumbprint =
+            session.proofKeyThumbprint ??
+            Option.getOrUndefined(
+              yield* sessions
+                .proofKeyThumbprintOf(session.sessionId)
+                .pipe(mapSessionVerificationErrors),
+            );
           const allowed = yield* officeAccess
-            .isSessionAllowedForRequest(request, session)
-            .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+            .isSessionAllowedForRequest(request, {
+              sessionId: session.sessionId,
+              subject: session.subject,
+              ...(resolvedThumbprint !== undefined
+                ? { proofKeyThumbprint: resolvedThumbprint }
+                : {}),
+            })
+            .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
           if (!allowed) {
             return yield* new ServerAuthInvalidCredentialError({});
           }
@@ -1738,6 +1763,13 @@ export const make = Effect.gen(function* () {
   });
 
   const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
+    if (officeAccess.isOfficeProtectedRequest(request)) {
+      return Effect.fail(
+        new ServerAuthInvalidCredentialError({
+          diagnostic: "MCP bearer tokens are not accepted on office-protected routes.",
+        }),
+      );
+    }
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
     return sessions.verify(token).pipe(

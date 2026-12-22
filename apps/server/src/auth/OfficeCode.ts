@@ -23,6 +23,15 @@ export const decodeOfficeAuthenticatorSecret = (value: string): Uint8Array | und
   return secret;
 };
 
+const totpForStep = (secret: Uint8Array, step: number): string => {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const digest = NodeCrypto.createHmac("sha1", secret).update(counter).digest();
+  const offset = digest[19]! & 0x0f;
+  const value = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return value.toString().padStart(6, "0");
+};
+
 export const makeOfficeCodeVerifier = (secret: Uint8Array, startedAt: number) => {
   // Skip the startup step so a code accepted before a restart cannot be reused.
   let lastAcceptedStep = Math.floor(startedAt / STEP_MS);
@@ -41,15 +50,18 @@ export const makeOfficeCodeVerifier = (secret: Uint8Array, startedAt: number) =>
     if (attempts >= MAX_ATTEMPTS) return false;
     attempts += 1;
 
-    const counter = Buffer.alloc(8);
-    counter.writeBigUInt64BE(BigInt(currentStep));
-    const digest = NodeCrypto.createHmac("sha1", secret).update(counter).digest();
-    const offset = digest[19]! & 0x0f;
-    const value = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
-    const expected = value.toString().padStart(6, "0");
-    if (!NodeCrypto.timingSafeEqual(Buffer.from(code), Buffer.from(expected))) return false;
-    lastAcceptedStep = currentStep;
-    attempts = 0;
-    return true;
+    const codeBuffer = Buffer.from(code);
+    // Accept the current step or the immediately preceding step (for mild phone clock skew),
+    // while strictly advancing lastAcceptedStep so no step can ever be replayed.
+    for (const candidateStep of [currentStep, currentStep - 1]) {
+      if (candidateStep <= lastAcceptedStep) continue;
+      const expected = totpForStep(secret, candidateStep);
+      if (NodeCrypto.timingSafeEqual(codeBuffer, Buffer.from(expected))) {
+        lastAcceptedStep = candidateStep;
+        attempts = 0;
+        return true;
+      }
+    }
+    return false;
   };
 };

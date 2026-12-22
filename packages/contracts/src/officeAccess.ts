@@ -2,9 +2,14 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+/** Base64url-encoded SHA-256 JWK thumbprint (43 characters). */
+export const OfficeDeviceThumbprint = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/),
+);
+
 /** A device identity allowed to bypass office TOTP on the office origin. */
 export const AuthOfficeTrustedDevice = Schema.Struct({
-  proofKeyThumbprint: TrimmedNonEmptyString,
+  proofKeyThumbprint: OfficeDeviceThumbprint,
   verificationCode: TrimmedNonEmptyString,
   label: Schema.optionalKey(TrimmedNonEmptyString),
   addedAt: Schema.DateTimeUtc,
@@ -17,7 +22,7 @@ export const AuthOfficeTrustedDeviceListResult = Schema.Struct({
 export type AuthOfficeTrustedDeviceListResult = typeof AuthOfficeTrustedDeviceListResult.Type;
 
 export const AuthAddOfficeTrustedDeviceInput = Schema.Struct({
-  proofKeyThumbprint: TrimmedNonEmptyString,
+  proofKeyThumbprint: OfficeDeviceThumbprint,
   label: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthAddOfficeTrustedDeviceInput = typeof AuthAddOfficeTrustedDeviceInput.Type;
@@ -28,7 +33,7 @@ export const AuthAddOfficeTrustedDeviceResult = Schema.Struct({
 export type AuthAddOfficeTrustedDeviceResult = typeof AuthAddOfficeTrustedDeviceResult.Type;
 
 export const AuthRemoveOfficeTrustedDeviceInput = Schema.Struct({
-  proofKeyThumbprint: TrimmedNonEmptyString,
+  proofKeyThumbprint: OfficeDeviceThumbprint,
 });
 export type AuthRemoveOfficeTrustedDeviceInput = typeof AuthRemoveOfficeTrustedDeviceInput.Type;
 

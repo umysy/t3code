@@ -59,16 +59,39 @@ it("keeps the office window on minimize and replaces its temporary profile after
     const secondWindow = vi.mocked(BrowserWindow).mock.instances[1];
     const secondSession = vi.mocked(session.fromPartition).mock.results[1]?.value;
     expect(secondWindow?.loadURL).toHaveBeenCalledWith("https://office.example.test");
-    vi.mocked(secondSession!.fetch).mockRejectedValueOnce(new Error("Network disconnected"));
-    await vi.advanceTimersByTimeAsync(1_000);
 
+    // Suspend clears the window even if Windows resumes without locking.
+    powerMonitor.emit("suspend");
     expect(secondWindow?.destroy).toHaveBeenCalledOnce();
     expect(secondSession!.clearStorageData).toHaveBeenCalledOnce();
+    app.emit("window-all-closed");
+    expect(app.quit).not.toHaveBeenCalled();
+    powerMonitor.emit("resume");
+    await vi.advanceTimersByTimeAsync(0);
+
+    const thirdWindow = vi.mocked(BrowserWindow).mock.instances[2];
+    const thirdSession = vi.mocked(session.fromPartition).mock.results[2]?.value;
+    expect(thirdWindow?.loadURL).toHaveBeenCalledWith("https://office.example.test");
+
+    // A single transient network failure does not destroy the window.
+    vi.mocked(thirdSession!.fetch).mockRejectedValueOnce(new Error("Transient timeout"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(thirdWindow?.destroy).not.toHaveBeenCalled();
+
+    // Three consecutive transport failures replace the temporary profile.
+    vi.mocked(thirdSession!.fetch)
+      .mockRejectedValueOnce(new Error("Network disconnected"))
+      .mockRejectedValueOnce(new Error("Network disconnected"))
+      .mockRejectedValueOnce(new Error("Network disconnected"));
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(thirdWindow?.destroy).toHaveBeenCalledOnce();
+    expect(thirdSession!.clearStorageData).toHaveBeenCalledOnce();
     const partitions = vi.mocked(session.fromPartition).mock.calls.map(([partition]) => partition);
-    expect(partitions).toHaveLength(3);
-    expect(new Set(partitions).size).toBe(3);
+    expect(partitions).toHaveLength(4);
+    expect(new Set(partitions).size).toBe(4);
     expect(partitions.every((partition) => !partition.startsWith("persist:"))).toBe(true);
-    vi.mocked(BrowserWindow).mock.instances[2]?.destroy();
+    vi.mocked(BrowserWindow).mock.instances[3]?.destroy();
   } finally {
     vi.useRealTimers();
   }
