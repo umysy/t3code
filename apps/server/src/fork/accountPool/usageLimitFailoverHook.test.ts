@@ -85,6 +85,7 @@ const provider = (
 
 const candidate: ProjectionLimitRecoveryCandidate = {
   id: ThreadId.make("thread:limited"),
+  providerInstanceId: primary,
   status: "failed",
   lastErrorClass: "usage_limit",
   latestRunId: RunId.make("run:limited"),
