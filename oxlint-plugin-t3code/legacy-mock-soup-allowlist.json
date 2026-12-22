@@ -1,5 +1,6 @@
 [
   "apps/desktop/gnome-extension/captureFeedback.test.js",
+  "apps/desktop/src/OfficeDesktop.test.ts",
   "apps/desktop/src/app/DesktopApp.test.ts",
   "apps/desktop/src/app/DesktopClerk.test.ts",
   "apps/desktop/src/app/DesktopCustomFrontend.test.ts",

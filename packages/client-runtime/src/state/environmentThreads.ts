@@ -1707,7 +1707,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         if (resumeCache.owner !== owner) return;
         resumeCache.retry = undefined;
         const current = yield* SubscriptionRef.get(state);
-        if (current.status === "live" && Option.isSome(current.data)) {
+        if (
+          current.status === "live" &&
+          Option.isSome(current.data) &&
+          !(yield* Ref.get(resumingLive)) &&
+          !(yield* Ref.get(awaitingCompletion))
+        ) {
           committed = {
             ...committed,
             state: current,

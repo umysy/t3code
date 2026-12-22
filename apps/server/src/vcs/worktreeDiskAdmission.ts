@@ -65,6 +65,7 @@ export const probeVolumeAvailableSpace: DiskSpaceProbe = async (targetPath) => {
         return undefined;
       }
       const root = NodePath.parse(current).root || current;
+      // oxlint-disable-next-line t3code/no-global-process-runtime -- The Promise-based probe runs outside the Effect runtime.
       const volumeKey = process.platform === "win32" ? root.toLowerCase() : root;
       return {
         volumeKey,
@@ -144,7 +145,7 @@ export function makeWorktreeDiskAdmissionGate(defaults?: WorktreeDiskAdmissionOp
               `(${formatGiB(effectiveAvailable)} GiB available` +
               `${alreadyReserved > 0 ? ` after ${formatGiB(alreadyReserved)} GiB reserved by concurrent creations` : ""}; ` +
               `requires at least ${formatGiB(requiredBytes)} GiB including the ${formatGiB(minFreeBytes)} GiB safety floor). ` +
-              `Free disk space or run Storage Cleanup (Settings → Storage Cleanup) and try again.`,
+              `Free disk space or run Storage Cleanup (Settings → Maintenance → Cleanup) and try again.`,
           });
         }
 

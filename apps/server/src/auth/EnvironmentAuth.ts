@@ -1558,12 +1558,10 @@ export const make = Effect.gen(function* () {
   ) =>
     officeAccess.removeTrustedDevice(caller, proofKeyThumbprint, request).pipe(
       Effect.mapError(mapOfficeTrustedError),
-      Effect.tap((removed) =>
-        removed
-          ? sessions
-              .revokeByProofKey(proofKeyThumbprint)
-              .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })))
-          : Effect.void,
+      Effect.tap(() =>
+        sessions
+          .revokeByProofKey(proofKeyThumbprint)
+          .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause }))),
       ),
     );
 
