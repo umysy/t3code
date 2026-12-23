@@ -5107,7 +5107,7 @@ export const makeWsRoute = <E, R>(
         ),
       );
       // Desktop bootstrap sessions connect to their own backend, including same-machine WSL.
-      if (session.subject === "desktop-bootstrap") {
+      if (session.subject === PairingGrantStore.DESKTOP_BOOTSTRAP_SUBJECT) {
         delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
       }
       const clientAnalyticsProps = readClientAnalyticsProps(request);

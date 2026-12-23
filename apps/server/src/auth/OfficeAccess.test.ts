@@ -7,6 +7,7 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -37,6 +38,12 @@ import * as SessionStore from "./SessionStore.ts";
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
 const OFFICE_ORIGIN = "https://office.example.test";
 const OFFICE_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const DESKTOP_BOOTSTRAP_SECRET = "desktop-secret";
+
+interface DesktopRoute {
+  readonly peer: string | undefined;
+  readonly headers?: Record<string, string>;
+}
 
 const requestMetadata = {
   deviceType: "desktop" as const,
@@ -45,7 +52,10 @@ const requestMetadata = {
   ipAddress: "192.168.1.23",
 };
 
-const layerOfficeAuth = (env: Record<string, string>) => {
+const layerOfficeAuth = (
+  env: Record<string, string>,
+  overrides?: Partial<ServerConfig.ServerConfig["Service"]>,
+) => {
   const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
   const configLayer = Layer.effect(
     ServerConfig.ServerConfig,
@@ -56,6 +66,7 @@ const layerOfficeAuth = (env: Record<string, string>) => {
         mode: "web" as const,
         devUrl: new URL("http://127.0.0.1:5173"),
         devAuthToken: Redacted.make(DEV_TOKEN),
+        ...overrides,
       } satisfies ServerConfig.ServerConfig["Service"];
     }),
   ).pipe(
@@ -868,4 +879,97 @@ it.effect("accepts a +1 step phone clock skew office code once without allowing 
       }),
     ),
   ),
+);
+
+it.effect(
+  "keeps the host's own desktop app signed in without admitting its credential elsewhere",
+  () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const now = yield* DateTime.now;
+      const desktopToken = yield* currentDesktopBootstrapToken(
+        DESKTOP_BOOTSTRAP_SECRET,
+        now.epochMilliseconds,
+      );
+      const request = (path: string, route: DesktopRoute, headers?: Record<string, string>) =>
+        ({
+          method: "GET",
+          protocol: "http",
+          url: path,
+          cookies: {},
+          source: { socket: { remoteAddress: route.peer } },
+          headers: { host: "127.0.0.1:3773", ...route.headers, ...headers },
+        }) as unknown as HttpServerRequest.HttpServerRequest;
+      const exchange = (credential: string, route: DesktopRoute) =>
+        serverAuth.exchangeBootstrapCredentialForAccessToken(
+          credential,
+          undefined,
+          requestMetadata,
+          {
+            request: request("/oauth/token", route),
+          },
+        );
+
+      const issued = yield* exchange(desktopToken, { peer: "127.0.0.1" });
+      const bearer = { authorization: `Bearer ${issued.access_token}` };
+      const session = yield* sessions.verify(issued.access_token);
+      const upgrade = (route: DesktopRoute) =>
+        serverAuth
+          .issueWebSocketTicket(session, { use: "rpc" })
+          .pipe(
+            Effect.flatMap(({ ticket }) =>
+              serverAuth.authenticateWebSocketUpgrade(
+                request(`/ws?wsTicket=${Redacted.value(ticket)}`, route),
+                "rpc",
+              ),
+            ),
+          );
+      for (const peer of ["127.0.0.1", "::ffff:127.0.0.1", "::1"]) {
+        expect(
+          (yield* serverAuth.authenticateHttpRequest(request("/api/state", { peer }, bearer)))
+            .sessionId,
+        ).toBe(session.sessionId);
+        expect((yield* upgrade({ peer })).sessionId).toBe(session.sessionId);
+      }
+
+      const elsewhere: ReadonlyArray<DesktopRoute> = [
+        { peer: "100.64.0.9" },
+        { peer: undefined },
+        { peer: "127.0.0.1", headers: { "x-forwarded-for": "100.64.0.9" } },
+        { peer: "127.0.0.1", headers: { forwarded: "for=100.64.0.9" } },
+        { peer: "127.0.0.1", headers: { "cf-ray": "8f1a" } },
+        { peer: "127.0.0.1", headers: { host: "office.example.test" } },
+      ];
+      for (const route of elsewhere) {
+        const denied = [
+          yield* Effect.flip(exchange(desktopToken, route)),
+          yield* Effect.flip(
+            serverAuth.authenticateHttpRequest(request("/api/state", route, bearer)),
+          ),
+          yield* Effect.flip(upgrade(route)),
+        ];
+        expect(denied.map((error) => error._tag)).toEqual(
+          denied.map(() => "ServerAuthInvalidCredentialError"),
+        );
+      }
+
+      // Loopback alone proves nothing: other credentials still need a trusted device.
+      const pairing = yield* serverAuth.issuePairingCredential({ label: "Local browser" });
+      for (const credential of [pairing.credential, DEV_TOKEN]) {
+        expect((yield* Effect.flip(exchange(credential, { peer: "127.0.0.1" })))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerOfficeAuth(
+            { T3CODE_OFFICE_ORIGIN: OFFICE_ORIGIN, T3CODE_OFFICE_TOTP_SECRET: OFFICE_SECRET },
+            { mode: "desktop", desktopBootstrapSecret: DESKTOP_BOOTSTRAP_SECRET },
+          ),
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
 );

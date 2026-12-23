@@ -64,6 +64,8 @@ import {
 import { requestUrl } from "../requestUrl.ts";
 
 export const OFFICE_SESSION_SUBJECT = OfficeAccess.OFFICE_SESSION_SUBJECT;
+// Clients see the same rejection as for a wrong credential; only the server's trace tells them apart.
+const OFFICE_ACCESS_REFUSED = "Office access does not admit this client on this route.";
 export const ServerAuthOfficeTrustedAdminRequiredError =
   OfficeAccess.OfficeTrustedAdminRequiredError;
 export type ServerAuthOfficeTrustedAdminRequiredError =
@@ -993,7 +995,11 @@ export const make = Effect.gen(function* () {
           const allowed = yield* officeAccess
             .isSessionAllowedForRequest(request, session)
             .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
-          if (!allowed) return yield* new ServerAuthInvalidCredentialError({});
+          if (!allowed) {
+            return yield* new ServerAuthInvalidCredentialError({
+              diagnostic: OFFICE_ACCESS_REFUSED,
+            });
+          }
         }),
       ),
       Effect.flatMap((session) => {
@@ -1260,7 +1266,7 @@ export const make = Effect.gen(function* () {
       .isTokenExchangeAllowedForRequest(request, proofKeyThumbprint)
       .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
     if (!allowed) {
-      return yield* new ServerAuthInvalidCredentialError({});
+      return yield* new ServerAuthInvalidCredentialError({ diagnostic: OFFICE_ACCESS_REFUSED });
     }
     const session = yield* sessions
       .renew(accessToken, {
@@ -1283,12 +1289,16 @@ export const make = Effect.gen(function* () {
     (credential, requestedScopes, requestMetadata, input) => {
       const exchangeSince = (revocationsAtStart: number) =>
         officeAccess
-          .isTokenExchangeAllowedForRequest(input?.request, input?.proofKeyThumbprint)
+          .isTokenExchangeAllowedForRequest(
+            input?.request,
+            input?.proofKeyThumbprint,
+            bootstrapCredentials.isDesktopBootstrapCredential(credential),
+          )
           .pipe(
             Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })),
             Effect.filterOrFail(
               (allowed) => allowed,
-              () => new ServerAuthInvalidCredentialError({}),
+              () => new ServerAuthInvalidCredentialError({ diagnostic: OFFICE_ACCESS_REFUSED }),
             ),
             Effect.andThen(
               resolveBootstrapGrant(credential, {
@@ -1804,7 +1814,9 @@ export const make = Effect.gen(function* () {
             })
             .pipe(Effect.mapError((cause) => new ServerAuthOfficeAccessError({ cause })));
           if (!allowed) {
-            return yield* new ServerAuthInvalidCredentialError({});
+            return yield* new ServerAuthInvalidCredentialError({
+              diagnostic: OFFICE_ACCESS_REFUSED,
+            });
           }
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({

@@ -199,6 +199,9 @@ export function isDirectRouteRequest(request: HttpServerRequest.HttpServerReques
   );
 }
 
+const hasForwardedClient = (request: HttpServerRequest.HttpServerRequest) =>
+  request.headers["x-forwarded-for"] !== undefined || request.headers["forwarded"] !== undefined;
+
 /**
  * Whether the peer itself has a Tailscale address and nothing forwarded the request. The client
  * is then on a direct Tailscale route whatever host name it dialed, such as a short MagicDNS name.
@@ -208,8 +211,21 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
   return (
     peer !== undefined &&
     (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
-    request.headers["x-forwarded-for"] === undefined &&
-    request.headers["forwarded"] === undefined
+    !hasForwardedClient(request)
+  );
+}
+
+/**
+ * Whether the peer is on this machine and does not say it forwards for another client. Tailscale
+ * Serve and Cloudflare say so; a proxy that adds no header or a raw port forward looks local.
+ */
+export function isLoopbackPeerRequest(request: HttpServerRequest.HttpServerRequest): boolean {
+  const peer = readRemoteAddressFromSource(request.source);
+  return (
+    peer !== undefined &&
+    isLoopbackIpAddress(peer) &&
+    !hasForwardedClient(request) &&
+    request.headers["cf-ray"] === undefined
   );
 }
 

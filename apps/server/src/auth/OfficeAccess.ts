@@ -22,7 +22,9 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import { requestUrl } from "../requestUrl.ts";
 import { decodeOfficeAuthenticatorSecret, makeOfficeCodeVerifier } from "./OfficeCode.ts";
+import { DESKTOP_BOOTSTRAP_SUBJECT } from "./PairingGrantStore.ts";
 import type * as ServerSecretStore from "./ServerSecretStore.ts";
+import { isLoopbackPeerRequest } from "./utils.ts";
 
 export const OFFICE_SESSION_SUBJECT = "office-browser-session";
 export const OFFICE_SESSION_TTL = Duration.hours(8);
@@ -187,6 +189,11 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     return true;
   };
 
+  // The desktop app that launched this server has no DPoP key to trust. Any client can send a
+  // loopback Host, so its launch credential also has to arrive from a loopback peer.
+  const isSameMachineRequest = (request: HttpServerRequest.HttpServerRequest) =>
+    isLoopbackRequest(request) && isLoopbackPeerRequest(request);
+
   const isOfficeTrustedDeviceAdmin = (
     session: Pick<OfficeAccessSessionLike, "proofKeyThumbprint" | "subject">,
     request?: HttpServerRequest.HttpServerRequest,
@@ -265,6 +272,9 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
     }
     if (!isOfficeProtectedRequest(request)) return true;
     if (session.proofKeyThumbprint === undefined) {
+      if (session.subject === DESKTOP_BOOTSTRAP_SUBJECT && isSameMachineRequest(request)) {
+        return true;
+      }
       return isOfficeTrustedDeviceAdmin(session, request) && isOfficeTrustedManagementPath(request);
     }
     if (yield* isTrustedThumbprint(session.proofKeyThumbprint)) return true;
@@ -276,11 +286,14 @@ export const makeOfficeAccess = Effect.fn("OfficeAccess.make")(function* (
   )(function* (
     request: HttpServerRequest.HttpServerRequest | undefined,
     proofKeyThumbprint: string | undefined,
+    checkDesktopCredential: Effect.Effect<boolean> = Effect.succeed(false),
   ) {
     if (Option.isNone(officeOrigin)) return true;
     if (request === undefined) return false;
     if (!isOfficeProtectedRequest(request)) return true;
-    if (proofKeyThumbprint === undefined) return false;
+    if (proofKeyThumbprint === undefined) {
+      return isSameMachineRequest(request) && (yield* checkDesktopCredential);
+    }
     if (
       Option.exists(
         configuredOfficeAdminThumbprint,
