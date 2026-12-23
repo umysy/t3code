@@ -10,6 +10,7 @@ import { getMessages, msg } from "gt-react";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../i18n/messages";
+import { isDevDeskIncompatible, refreshDevDeskStatus } from "./devDeskStatus";
 
 /** One checkout of a project. The name is only for people: DevDesk finds it by the identifiers. */
 export interface DevDeskProject {
@@ -37,6 +38,7 @@ export async function openDevDesk(project?: DevDeskProject): Promise<void> {
   const result = await host.open(target).catch((): DevDeskOpenResult => "unavailable");
   // A later click has replaced this one, and its own answer is the one that counts.
   if (request !== lastRequest) return;
+  if (result === "incompatible") void refreshDevDeskStatus();
   if (result === "accepted" && (project === undefined || target.kind === "project")) return;
   const m = await getMessages();
   if (result !== "accepted") {
@@ -60,6 +62,9 @@ export async function openDevDesk(project?: DevDeskProject): Promise<void> {
 // What the launch request of DevDesk accepts.
 const canLocate = (project: DevDeskProject) =>
   /^[A-Za-z0-9_-]{1,64}$/.test(project.environmentId) && /^[A-Za-z0-9._-]{1,128}$/.test(project.id);
+
+/** Why an entry is disabled: DevDesk and this app were updated apart from each other. */
+export const incompatibleHint = (m: MessageResolver) => failure("incompatible", m);
 
 function failure(result: Exclude<DevDeskOpenResult, "accepted">, m: MessageResolver) {
   switch (result) {
@@ -111,6 +116,11 @@ export function devDeskMenuItems(
 ): Array<ContextMenuItem<DevDeskMenuId>> {
   if (!canOpenDevDesk() || projects.length === 0) return [];
   const label = m(msg("Go to the workshop"));
+  // For the next menu; the sidebar keeps the answer fresh meanwhile.
+  void refreshDevDeskStatus();
+  if (isDevDeskIncompatible()) {
+    return [{ id: "devdesk:0", label: `${label} · ${incompatibleHint(m).title}`, disabled: true }];
+  }
   if (projects.length === 1) return [{ id: "devdesk:0", label }];
   return [
     {

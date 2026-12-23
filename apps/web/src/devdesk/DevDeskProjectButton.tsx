@@ -5,9 +5,11 @@ import type { MouseEvent } from "react";
 import { Button } from "../components/ui/button";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { readLocalApi } from "../localApi";
+import { useDevDeskIncompatible } from "./devDeskStatus";
 import {
   canOpenDevDesk,
   devDeskMenuItems,
+  incompatibleHint,
   openDevDesk,
   openDevDeskMenuItem,
   type DevDeskProject,
@@ -27,12 +29,15 @@ export function DevDeskProjectButton(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const incompatible = useDevDeskIncompatible();
   if (props.project === null || !canOpenDevDesk()) return null;
   const { displayName: name, memberProjects: projects } = props.project;
+  const hint = incompatible ? incompatibleHint(messages) : null;
   const open = (event: MouseEvent<HTMLElement>) => {
     // The row behind the button must not take the click.
     event.preventDefault();
     event.stopPropagation();
+    if (incompatible) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     const source = contextMenuSourceOf(event);
     const position =
@@ -50,13 +55,18 @@ export function DevDeskProjectButton(props: {
       .then((id) => openDevDeskMenuItem(projects, id))
       .catch(() => undefined);
   };
-  const label = gt`Go to the workshop of ${{ project: name }}`;
+  const label =
+    hint === null
+      ? gt`Go to the workshop of ${{ project: name }}`
+      : `${hint.title}. ${hint.description}`;
   return (
     // Shown like the settings action beside it, and next to it at the end of the row.
     <span className="ml-auto flex shrink-0 pointer-fine:invisible pointer-fine:focus-within:visible pointer-fine:in-data-highlighted:visible [&+*]:ml-0!">
       <Button
         size="icon-xs"
         variant="ghost-muted"
+        // Not `disabled`, which would also hide the reason.
+        aria-disabled={incompatible}
         aria-label={label}
         title={label}
         onPointerDown={(event) => event.stopPropagation()}

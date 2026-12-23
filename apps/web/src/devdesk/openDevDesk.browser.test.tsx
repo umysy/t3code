@@ -1,6 +1,7 @@
 import {
   type DesktopBridge,
   type DevDeskOpenResult,
+  type DevDeskStatus,
   type DevDeskTarget,
   EnvironmentId,
   ProjectId,
@@ -19,6 +20,7 @@ import { ToastProvider } from "../components/ui/toast";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import { DevDeskProjectButton } from "./DevDeskProjectButton";
 import { devDeskMenuItems, openDevDesk, openDevDeskMenuItem } from "./openDevDesk";
+import { refreshDevDeskStatus } from "./devDeskStatus";
 import { SidebarSummaryView } from "./SidebarSummary";
 
 const summary = {
@@ -54,6 +56,7 @@ type Menu = ReadonlyArray<{ readonly id: string; readonly label: string }>;
 function desktop(answer: () => Promise<DevDeskOpenResult> = async () => "accepted") {
   const bridge = {
     answer,
+    status: "ready" as DevDeskStatus,
     opened: [] as Array<DevDeskTarget>,
     menus: [] as Array<Menu>,
     places: [] as Array<{ readonly position: { x: number; y: number }; readonly source: string }>,
@@ -66,6 +69,7 @@ function desktop(answer: () => Promise<DevDeskOpenResult> = async () => "accepte
         bridge.opened.push(target);
         return bridge.answer();
       },
+      status: async () => bridge.status,
     },
     getClientPlatform: () => "win32",
     showContextMenu: async (items: Menu, position: { x: number; y: number }, source: string) => {
@@ -247,6 +251,57 @@ describe("opening DevDesk from T3", () => {
     await openDevDesk(project("server", "a b"));
     expect(bridge.opened).toEqual([{ kind: "overview" }]);
     await expect.element(page.getByText("The factory opened")).toBeVisible();
+  });
+
+  it("disables every entry, and says why, until DevDesk matches again", async () => {
+    using bridge = desktop();
+    bridge.status = "incompatible";
+    const onOpen = vi.fn();
+    await using screen = await render(
+      app(
+        <>
+          <SidebarSummaryView summary={summary} />
+          <HighlightedRow project={row(project("server"))} onOpen={onOpen} />
+        </>,
+      ),
+    );
+    const entry = screen.getByTitle(/^DevDesk and T3 Code do not match/);
+    await expect.element(entry).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(entry, { force: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /No threads yet/ }));
+    await expect.element(page.getByRole("button", { name: "Open the factory" })).toBeDisabled();
+    await expect
+      .element(page.getByText(/^DevDesk and T3 Code do not match. Update both apps/))
+      .toBeVisible();
+    const items = [project("laptop"), project("server")];
+    for (const projects of [items, items.slice(1)]) {
+      expect(devDeskMenuItems(projects, messages)).toEqual([
+        {
+          id: "devdesk:0",
+          label: "Go to the workshop · DevDesk and T3 Code do not match",
+          disabled: true,
+        },
+      ]);
+    }
+    expect(bridge.opened).toEqual([]);
+
+    // The user comes back from installing a version that matches.
+    bridge.status = "ready";
+    window.dispatchEvent(new Event("focus"));
+    await userEvent.click(page.getByRole("button", { name: "Open the factory" }));
+    expect(bridge.opened).toEqual([{ kind: "overview" }]);
+    await userEvent.click(screen.getByTitle("Go to the workshop of Alpha"));
+    expect(bridge.opened).toHaveLength(2);
+  });
+
+  it("keeps the entry for a DevDesk that is missing, because a click explains it", async () => {
+    using bridge = desktop();
+    bridge.status = "not-installed";
+    await refreshDevDeskStatus();
+    expect(devDeskMenuItems([project("server")], messages)).toEqual([
+      { id: "devdesk:0", label: "Go to the workshop" },
+    ]);
   });
 
   it("reports only the last of several clicks", async () => {

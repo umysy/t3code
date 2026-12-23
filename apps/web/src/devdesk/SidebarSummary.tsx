@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
   CircleAlertIcon,
@@ -18,7 +18,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../components/ui/popover";
-import { canOpenDevDesk, openDevDesk } from "./openDevDesk";
+import { useDevDeskIncompatible } from "./devDeskStatus";
+import { canOpenDevDesk, incompatibleHint, openDevDesk } from "./openDevDesk";
 import type {
   EnvironmentSummary,
   SidebarSummary as Summary,
@@ -86,17 +87,32 @@ export function SidebarSummaryView({ summary }: { readonly summary: Summary }) {
             ))}
           </ul>
         ) : null}
-        {canOpenDevDesk() ? (
-          <PopoverClose
-            render={<Button variant="outline" size="compact" className="mt-2 w-full" />}
-            onClick={() => void openDevDesk()}
-          >
-            <PanelsTopLeftIcon />
-            <T>Open the factory</T>
-          </PopoverClose>
-        ) : null}
+        {canOpenDevDesk() ? <OpenFactoryEntry /> : null}
       </PopoverPopup>
     </Popover>
+  );
+}
+
+function OpenFactoryEntry() {
+  const messages = useMessages();
+  const incompatible = useDevDeskIncompatible();
+  const hint = incompatible ? incompatibleHint(messages) : null;
+  return (
+    <>
+      <PopoverClose
+        render={<Button variant="outline" size="compact" className="mt-2 w-full" />}
+        disabled={incompatible}
+        onClick={() => void openDevDesk()}
+      >
+        <PanelsTopLeftIcon />
+        <T>Open the factory</T>
+      </PopoverClose>
+      {hint === null ? null : (
+        <p className="mt-1 text-2xs text-muted-foreground">
+          {hint.title}. {hint.description}
+        </p>
+      )}
+    </>
   );
 }
 
