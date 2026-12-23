@@ -1,5 +1,5 @@
 import type { DevDeskStatus } from "@t3tools/contracts";
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 // Unknown counts as usable: a click then finds out and explains.
 let status: DevDeskStatus | undefined;
@@ -24,14 +24,12 @@ const refresh = () => void refreshDevDeskStatus();
 function subscribe(listener: () => void) {
   if (listeners.size === 0) window.addEventListener("focus", refresh);
   listeners.add(listener);
+  refresh();
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) window.removeEventListener("focus", refresh);
   };
 }
 
-/** Checks when the entry appears and when the user comes back to the window. */
-export function useDevDeskIncompatible(): boolean {
-  useEffect(refresh, []);
-  return useSyncExternalStore(subscribe, isDevDeskIncompatible);
-}
+/** Checked when the entry appears and when the user comes back to the window. */
+export const useDevDeskIncompatible = () => useSyncExternalStore(subscribe, isDevDeskIncompatible);
