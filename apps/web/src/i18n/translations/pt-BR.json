@@ -6843,6 +6843,7 @@
   "4959f93cc44b0b17": "Caminhos no estilo Windows só são compatíveis com ambientes Windows.",
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
   "4963c6955bddfb92": "Carregando a thread…",
+  "3e8cec578528682a": ["A requisição ao ambiente principal falhou durante ", ["operation"], "."],
   "496930dfc50ced50": "Nenhum arquivo correspondente.",
   "496bff2884345755": [
     [

@@ -218,6 +218,7 @@ describe("server ownership", () => {
             Effect.flip,
           );
           assert.equal(refused._tag, "ServerAlreadyRunningError");
+          assert.include(refused.message, `PID ${process.pid}, port 3773`);
           assert.include(refused.message, "do not delete it while a server is running");
           assert.equal(yield* fs.readFileString(statePath), before);
         }),

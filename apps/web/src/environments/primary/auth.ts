@@ -44,7 +44,8 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
   "PrimaryEnvironmentRequestError",
   {
     operation: PrimaryEnvironmentRequestOperation,
-    status: Schema.Number,
+    /** Absent when the request failed before any server answered it. */
+    status: Schema.optional(Schema.Number),
     pairingLinkId: Schema.optional(Schema.String),
     sessionId: Schema.optional(Schema.String),
     cause: Schema.Defect(),
@@ -56,10 +57,10 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
     readonly pairingLinkId?: string;
     readonly sessionId?: string;
   }): PrimaryEnvironmentRequestError {
-    const status = readHttpApiStatus(input.cause) ?? 500;
+    const status = readHttpApiStatus(input.cause);
     return new PrimaryEnvironmentRequestError({
       operation: input.operation,
-      status,
+      ...(status !== null ? { status } : {}),
       ...(input.pairingLinkId !== undefined ? { pairingLinkId: input.pairingLinkId } : {}),
       ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
       cause: input.cause,
@@ -72,7 +73,9 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Primary environment request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
+      this.status === undefined
+        ? msg`Primary environment request failed during ${{ operation: this.operation }}.`
+        : msg`Primary environment request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
     ];
   }
 }
@@ -318,7 +321,10 @@ function waitForBootstrapRetry(delayMs: number): Promise<void> {
 
 function isTransientBootstrapError(error: unknown): boolean {
   if (isPrimaryEnvironmentRequestError(error)) {
-    return TRANSIENT_BOOTSTRAP_STATUS_CODES.has(error.status) || isTransportError(error.cause);
+    return (
+      (error.status !== undefined && TRANSIENT_BOOTSTRAP_STATUS_CODES.has(error.status)) ||
+      isTransportError(error.cause)
+    );
   }
 
   if (error instanceof TypeError) {

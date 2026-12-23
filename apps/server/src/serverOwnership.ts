@@ -43,13 +43,18 @@ import {
 
 export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyRunningError>()(
   "ServerAlreadyRunningError",
-  { stateDir: Schema.String },
+  {
+    stateDir: Schema.String,
+    /** The live server recorded for the directory; absent while it is still starting. */
+    owner: Schema.optionalKey(Schema.Struct({ pid: Schema.Int, port: Schema.Int })),
+  },
 ) {
   // Distinct exit codes let supervisors stop restarting an already-owned server.
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_STATE_DIR_OWNED;
 
   override get message(): string {
-    return `A T3 Code server already owns ${this.stateDir}. Stop that server, or use a separate T3 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
+    const owner = this.owner ? ` (PID ${this.owner.pid}, port ${this.owner.port})` : "";
+    return `A T3 Code server${owner} already owns ${this.stateDir}. Stop that server, or use a separate T3 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
   }
 }
 
@@ -291,6 +296,14 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
   );
 });
 
+const alreadyRunning = (stateDir: string, recorded: Option.Option<PersistedServerRuntimeState>) =>
+  new ServerAlreadyRunningError({
+    stateDir,
+    ...(Option.isSome(recorded) && isProcessAlive(recorded.value.pid)
+      ? { owner: { pid: recorded.value.pid, port: recorded.value.port } }
+      : {}),
+  });
+
 /** Hold an exclusive lock on the state directory until the scope closes. */
 export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(function* (
   statePath: string,
@@ -304,7 +317,17 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
   // A slow service-manager probe under the lock can make the launcher's own trial exit 78.
   const service = yield* bootServiceForStateDir(stateDir);
   yield* checkBootService(service);
-  const lock = yield* Effect.acquireRelease(openOwnershipLock(stateDir), ({ db }) =>
+  const openLock = openOwnershipLock(stateDir).pipe(
+    Effect.catchTags({
+      ServerAlreadyRunningError: Effect.fnUntraced(function* () {
+        const recorded = yield* readPersistedServerRuntimeState(statePath).pipe(
+          Effect.orElseSucceed(() => Option.none<PersistedServerRuntimeState>()),
+        );
+        return yield* alreadyRunning(stateDir, recorded);
+      }),
+    }),
+  );
+  const lock = yield* Effect.acquireRelease(openLock, ({ db }) =>
     readPersistedServerRuntimeState(statePath).pipe(
       Effect.flatMap((state) =>
         Option.isSome(state) && state.value.ownerId === ownerId
@@ -324,7 +347,7 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
     previous.value.ownerId === undefined &&
     (yield* legacyOwnerIsLive(previous.value))
   ) {
-    return yield* new ServerAlreadyRunningError({ stateDir });
+    return yield* alreadyRunning(stateDir, previous);
   }
   // Recheck under the lock. A launcher can mark an update pending while we wait for its child.
   yield* checkBootService(service);

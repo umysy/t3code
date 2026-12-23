@@ -6875,6 +6875,11 @@
   "4959f93cc44b0b17": "Windows-Pfade werden nur in Windows-Umgebungen unterstützt.",
   "495adccdce09ec07": "Das Gerät konnte nicht widerrufen werden",
   "4963c6955bddfb92": "Thread wird geladen…",
+  "3e8cec578528682a": [
+    "Anfrage an die primäre Umgebung während ",
+    ["operation"],
+    " fehlgeschlagen."
+  ],
   "496930dfc50ced50": "Keine passenden Dateien.",
   "496bff2884345755": [
     [

@@ -6863,6 +6863,7 @@
   "4959f93cc44b0b17": "Las rutas de estilo Windows solo son compatibles en entornos Windows.",
   "495adccdce09ec07": "No se pudo revocar el dispositivo",
   "4963c6955bddfb92": "Cargando el hilo…",
+  "3e8cec578528682a": ["Falló una solicitud al entorno principal durante ", ["operation"], "."],
   "496930dfc50ced50": "No hay archivos que coincidan.",
   "496bff2884345755": [
     [

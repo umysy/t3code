@@ -77,6 +77,14 @@ function installTestBrowser(url: string) {
   return testWindow;
 }
 
+// What FetchHttpClient yields when nothing listens on the backend port.
+const connectionRefused = new HttpClientError.HttpClientError({
+  reason: new HttpClientError.TransportError({
+    request: HttpClientRequest.get("http://localhost:3773/api/auth/session"),
+    cause: new TypeError("Failed to fetch"),
+  }),
+});
+
 function sequence<A>(...values: ReadonlyArray<A>) {
   let index = 0;
   return () => values[Math.min(index++, values.length - 1)]!;
@@ -175,13 +183,6 @@ describe("resolveInitialServerAuthGateState", () => {
       session: nextSession,
       browserSession: () => Effect.succeed(browserSession(["orchestration:read", "access:write"])),
     });
-    // What FetchHttpClient yields when nothing listens on the backend port.
-    const connectionRefused = new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({
-        request: HttpClientRequest.get("http://localhost:3773/api/auth/session"),
-        cause: new TypeError("Failed to fetch"),
-      }),
-    });
     let unreachableAttempts = 1;
     __setPrimaryHttpRunnerForTests((effect) => {
       if (unreachableAttempts > 0) {
@@ -212,6 +213,19 @@ describe("resolveInitialServerAuthGateState", () => {
       vi.advanceTimersByTimeAsync(1_000),
     ]);
     expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
+  });
+
+  it("names no HTTP status when no server ever answered", async () => {
+    __setPrimaryHttpRunnerForTests(() => Promise.reject(connectionRefused));
+    const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    await Promise.all([
+      expect(resolveInitialServerAuthGateState()).rejects.toThrow(
+        "Primary environment request failed during fetch-session-state.",
+      ),
+      vi.advanceTimersByTimeAsync(16_000),
+    ]);
   });
 
   it("takes a pairing token from the location hash and strips it immediately", async () => {

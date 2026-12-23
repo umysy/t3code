@@ -7283,6 +7283,11 @@
   "4959f93cc44b0b17": "Ścieżki w stylu Windows są obsługiwane tylko w środowiskach Windows.",
   "495adccdce09ec07": "Nie udało się unieważnić urządzenia",
   "4963c6955bddfb92": "Wczytywanie wątku…",
+  "3e8cec578528682a": [
+    "Żądanie do głównego środowiska nie powiodło się podczas ",
+    ["operation"],
+    "."
+  ],
   "496930dfc50ced50": "Brak pasujących plików.",
   "496bff2884345755": [
     [

@@ -292,6 +292,8 @@ describe("DesktopLocalEnvironmentAuth", () => {
       const error = yield* Fiber.join(fiber);
 
       assert.strictEqual(error._tag, "DesktopLocalEnvironmentAuthSessionBootstrapError");
+      // Electron IPC carries only the message to the renderer's error screen.
+      assert.include(error.message, "rejected the desktop app's credential");
       assert.strictEqual(yield* Ref.get(requestCount), 1);
     }).pipe(Effect.provide(TestClock.layer())),
   );

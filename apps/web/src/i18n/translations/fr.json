@@ -6880,6 +6880,11 @@
   "4959f93cc44b0b17": "Les chemins de style Windows ne sont pris en charge que dans les environnements Windows.",
   "495adccdce09ec07": "Impossible de révoquer l’appareil",
   "4963c6955bddfb92": "Chargement du fil…",
+  "3e8cec578528682a": [
+    "La requête vers l’environnement principal a échoué pendant ",
+    ["operation"],
+    "."
+  ],
   "496930dfc50ced50": "Aucun fichier correspondant.",
   "496bff2884345755": [
     [

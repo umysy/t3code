@@ -2,6 +2,7 @@ import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorizat
 import type { RemoteEnvironmentRequestError } from "@t3tools/client-runtime/rpc";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
+import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -43,12 +44,46 @@ export class DesktopLocalEnvironmentAuthBackendNotConfiguredError extends Schema
   }
 }
 
+const BootstrapFailureReason = Schema.Literals([
+  "rejected",
+  "timed-out",
+  "unreachable",
+  "unexpected-response",
+]);
+type BootstrapFailureReason = typeof BootstrapFailureReason.Type;
+
+const BOOTSTRAP_FAILURE_COPY: Record<BootstrapFailureReason, string> = {
+  rejected: "The local T3 Code server rejected the desktop app's credential.",
+  "timed-out": "The local T3 Code server did not answer in time.",
+  unreachable: "The desktop app could not reach the local T3 Code server.",
+  "unexpected-response": "The local T3 Code server answered with an unexpected error.",
+};
+
+const bootstrapFailureReason = (
+  error: RemoteEnvironmentRequestError | Cause.TimeoutError,
+): BootstrapFailureReason => {
+  switch (error._tag) {
+    case "EnvironmentAuthInvalidError":
+    case "EnvironmentScopeRequiredError":
+    case "EnvironmentOperationForbiddenError":
+      return "rejected";
+    case "RemoteEnvironmentAuthTimeoutError":
+    case "TimeoutError":
+      return "timed-out";
+    case "RemoteEnvironmentAuthFetchError":
+      return "unreachable";
+    default:
+      return "unexpected-response";
+  }
+};
+
 export class DesktopLocalEnvironmentAuthSessionBootstrapError extends Schema.TaggedError<DesktopLocalEnvironmentAuthSessionBootstrapError>()(
   "DesktopLocalEnvironmentAuthSessionBootstrapError",
-  { cause: Schema.Defect() },
+  { reason: BootstrapFailureReason, cause: Schema.Defect() },
 ) {
+  // Electron IPC carries only the message to the renderer's error screen, so it names the reason.
   override get message(): string {
-    return "Failed to create the local desktop bearer session.";
+    return `Failed to create the local desktop bearer session. ${BOOTSTRAP_FAILURE_COPY[this.reason]}`;
   }
 }
 
@@ -127,7 +162,10 @@ export const make = Effect.gen(function* () {
           Effect.mapError((cause) =>
             cause._tag === "DesktopLocalEnvironmentAuthBackendNotConfiguredError"
               ? cause
-              : new DesktopLocalEnvironmentAuthSessionBootstrapError({ cause }),
+              : new DesktopLocalEnvironmentAuthSessionBootstrapError({
+                  reason: bootstrapFailureReason(cause),
+                  cause,
+                }),
           ),
         );
         yield* Ref.set(tokenRef, Option.some(session.access_token));
