@@ -1,7 +1,7 @@
 # 办公模式：在我的电脑上开关，按设备要求验证码
 
-Status: ready-for-agent
-Recorded: 2026-12-24。尚未实现。
+Status: ready-for-human
+Recorded: 2026-12-24。已在分支 `feat/require-verification-code` 实现，只剩真人检查（任务 16）。
 
 取代旧规格《Windows 办公模式授权与对话恢复》（`office-mode-session-recovery.md`）。两份有冲突时以本文为准。
 
@@ -48,6 +48,7 @@ Recorded: 2026-12-24。尚未实现。
 | 改用内存窗口前 | Before you unlock {host}, T3 Code has to stop saving conversations on this computer. This erases what it saved here, including messages you haven’t sent. From then on, drafts are also lost when this computer locks or sleeps. | 解锁 {host} 前，T3 Code 要停止在这台电脑上保存对话。这会清除已保存在这里的内容，包括没有发送的消息。以后这台电脑锁屏或睡眠时，草稿也会丢失。 |
 | 旧版本配对过   | This computer was paired by an older version of T3 Code, so you need to pair it again afterwards.                                                                                                                                | 这台电脑是用旧版 T3 Code 配对的，之后要重新配对一次。                                                                                        |
 | 确认按钮       | Erase and continue                                                                                                                                                                                                               | 清除并继续                                                                                                                                   |
+| 旧配对失效后   | The old pairing between this computer and {host} no longer works. Pair them again, then enter a code. / Pair again                                                                                                               | 这台电脑和 {host} 之前的配对已失效。请重新配对，再输入验证码。/ 重新配对                                                                     |
 | 旧设置         | Your old office mode settings no longer work. Turn on “Require verification code” here.                                                                                                                                          | 旧的办公模式设置已不起作用，请在这里开启“要求验证码”。                                                                                       |
 
 ## Problem Statement
@@ -298,6 +299,23 @@ Recorded: 2026-12-24。尚未实现。
 | 重新打开的时间                         | 6 到 7.5 秒，普通窗口约 3 秒。多出的时间花在从头加载程序，所以改为锁屏后预先加载。预先加载还没有验证 |
 
 内置预览浏览器、T3 Connect 和真实的 Win+L、睡眠没有包含在这次验证里。
+
+### 完整检查的结果（2026-12-24）
+
+用正式代码和两套真正的桌面程序检查：一套当被控制的电脑，一套当办公电脑，数据目录都是独立的。锁屏和睡眠用模拟的系统事件触发。
+
+| 要确认的事                       | 结果                                                                              |
+| -------------------------------- | --------------------------------------------------------------------------------- |
+| 开启 → 锁定 → 清除 → 输码 → 使用 | 通过。开启后办公电脑立即锁定；输对后 1.5 秒看到对话                               |
+| 强制结束后残留为零               | 通过。普通窗口能搜到正文、标题和草稿；解锁使用中强制结束，1245 个文件里一处也没有 |
+| 锁屏和睡眠                       | 通过。窗口 21 毫秒内关闭，弹出窗口一起关闭；期间没有到被控制电脑的连接            |
+| 回来后的时间                     | 0.4 秒看到输码界面。刚锁就解锁时要等几秒加载                                      |
+| 第一次切换                       | 4.6 秒，深色主题保留                                                              |
+| 内存占用                         | 295 到 330 MB，普通窗口 371 MB                                                    |
+| 旧版配对过的办公电脑             | 重新配对一次后正常使用                                                            |
+| 改成免验证码、关闭开关           | 通过。办公电脑回到窗口时自动连上，下次打开程序恢复普通存储                        |
+
+没有检查：真实的 Win+L 和睡眠、断开 Tailscale、真手机，以及连续使用一个工作日。
 
 ### 前置条件
 
