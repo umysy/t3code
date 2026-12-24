@@ -23,6 +23,7 @@ import {
 } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as DeviceLocks from "../fork/verificationCode/DeviceLocks.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -483,6 +484,34 @@ it.effect("resolves a link at its answering address without waiting out a sleepi
 
       // The clock no longer moves: a resolve that probes the sleeping address first never returns.
       expect((yield* a.links.resolve(box.environmentId)).url).toBe(elsewhere);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+// fork hook
+it.effect("tells the agent when the peer needs a code that a link cannot enter", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      const pairing = yield* b.auth.issuePairingCredential();
+      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+      yield* probe(a);
+
+      yield* b.locks.turnOn({ key: "A".repeat(32), acceptedStep: 0 });
+      const refused = yield* probe(a).pipe(Effect.flip);
+      expect(refused.message).toContain("On Box, set this link to “No code needed”");
+      // Not final, so a task there goes on once the link is exempt.
+      expect(refused.code).toBe("orchestration_error");
+
+      const [session] = yield* linkedSessions(b);
+      yield* b.locks.setCodeRequired(DeviceLocks.deviceIdOfSession(session!.sessionId), false);
+      yield* probe(a);
+
+      const again = yield* b.auth.issuePairingCredential();
+      yield* b.locks.exemptPairing(again.credential);
+      yield* a.links.link({ url: b.url, pairingCode: again.credential, access: "auto" });
+      yield* probe(a);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

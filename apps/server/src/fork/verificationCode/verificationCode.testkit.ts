@@ -2,7 +2,11 @@
 import * as NodeCrypto from "node:crypto";
 import * as TestCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { AuthClientMetadata, VerificationCodeDeviceId } from "@t3tools/contracts";
+import type {
+  AuthClientMetadata,
+  AuthWebSocketTicketUse,
+  VerificationCodeDeviceId,
+} from "@t3tools/contracts";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
@@ -76,7 +80,7 @@ export const layer = (env: Record<string, string> = {}) => {
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provideMerge(layerSecrets),
     Layer.provide(ServerEnvironment.layerIdentity),
-    Layer.provide(layerConfig),
+    Layer.provideMerge(layerConfig),
     Layer.provideMerge(layerPlatform),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
   );
@@ -106,6 +110,10 @@ const makeRequest = ({ path, route, headers, cookies }: RequestInput) =>
     headers: { host: route.host ?? HOST, ...route.headers, ...headers },
   }) as unknown as HttpServerRequest.HttpServerRequest;
 
+/** From this machine, as far as the server can tell. */
+export const bearerRequest = (token: string) =>
+  makeRequest({ path: "/mcp", route: LOCAL, headers: { authorization: `Bearer ${token}` } });
+
 export const phone: AuthClientMetadata = { deviceType: "mobile", os: "iOS" };
 export const officePc: AuthClientMetadata = { deviceType: "desktop", os: "Windows" };
 
@@ -131,20 +139,18 @@ export const openHostApp = Effect.fn("testkit.openHostApp")(function* (route: Ro
 export const pairDevice = Effect.fn("testkit.pairDevice")(function* (
   client: AuthClientMetadata,
   credentialKind: "key" | "cookie" = "key",
+  pairingCode?: string,
 ) {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const sessions = yield* SessionStore.SessionStore;
-  const pairing = yield* auth.issuePairingCredential();
+  const code = pairingCode ?? (yield* auth.issuePairingCredential()).credential;
   const key = makeDpopKey();
   let token =
     credentialKind === "key"
-      ? (yield* auth.exchangeBootstrapCredentialForAccessToken(
-          pairing.credential,
-          undefined,
-          client,
-          { proofKeyThumbprint: key.thumbprint },
-        )).access_token
-      : (yield* auth.createBrowserSession(pairing.credential, client)).sessionToken;
+      ? (yield* auth.exchangeBootstrapCredentialForAccessToken(code, undefined, client, {
+          proofKeyThumbprint: key.thumbprint,
+        })).access_token
+      : (yield* auth.createBrowserSession(code, client)).sessionToken;
   const paired = yield* sessions.verify(token);
   const id = (
     credentialKind === "key" ? `key:${key.thumbprint}` : `session:${paired.sessionId}`
@@ -182,19 +188,20 @@ export const pairDevice = Effect.fn("testkit.pairDevice")(function* (
   const get = (credential: string = token) =>
     requestWith(credential).pipe(Effect.flatMap(auth.authenticateHttpRequest));
   /** Opens `/ws` the way apps do: a ticket over HTTP, then a proof for it. */
-  const connect = Effect.fnUntraced(function* (credential: string = token) {
+  const connect = Effect.fnUntraced(function* (
+    credential: string = token,
+    use: AuthWebSocketTicketUse = "rpc",
+  ) {
     if (credentialKind === "cookie") {
-      return yield* auth.authenticateWebSocketUpgrade(yield* requestWith(credential, "/ws"), "rpc");
+      return yield* auth.authenticateWebSocketUpgrade(yield* requestWith(credential, "/ws"), use);
     }
     const session = yield* get(credential);
-    const ticket = Redacted.value(
-      (yield* auth.issueWebSocketTicket(session, { use: "rpc" })).ticket,
-    );
+    const ticket = Redacted.value((yield* auth.issueWebSocketTicket(session, { use })).ticket);
     const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
     const dpop = key.sign({ method: "GET", url: `http://${HOST}/ws`, token: ticket, iat });
     return yield* auth.authenticateWebSocketUpgrade(
       makeRequest({ path: `/ws?wsTicket=${ticket}&dpop=${dpop}`, route: REMOTE }),
-      "rpc",
+      use,
     );
   });
   const unlock = Effect.fnUntraced(function* (code: string) {

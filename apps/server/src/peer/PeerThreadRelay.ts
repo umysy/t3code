@@ -27,6 +27,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import {
+  lockedLinkMessage,
+  VERIFICATION_CODE_REQUIRED,
+} from "../fork/verificationCode/lockedClientRefusal.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -115,7 +119,9 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
       message:
         code === "linked_environments_off"
           ? `${label} has linked environments turned off. If it runs an older T3 Code version, update it or turn them on in its Settings → Labs.`
-          : `${label} refused the read. Its link may have been revoked there; link it again.`,
+          : code === VERIFICATION_CODE_REQUIRED // fork hook
+            ? lockedLinkMessage(label)
+            : `${label} refused the read. Its link may have been revoked there; link it again.`,
     });
   }
   return unreachable(label, `HTTP ${status}`);

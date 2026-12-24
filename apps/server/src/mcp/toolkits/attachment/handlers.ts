@@ -6,6 +6,7 @@ import * as Hex from "effect/encoding/Hex";
 import type { Tool } from "effect/ai";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
+import { mcpClientCaller } from "../../../fork/verificationCode/DeviceLocks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as Upload from "../../../assets/AttachmentUpload.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -80,11 +81,17 @@ export const layer = McpToolAccess.toLayer(
       t3_attachment_prepare_upload: McpToolAccess.writes(
         (input) =>
           Effect.gen(function* () {
+            const scope = yield* McpInvocationContext.McpInvocationContext;
             const result = yield* Upload.issueAttachmentUploadUrl(input.upload).pipe(
-              Effect.provideService(AssetSigner.AssetSigner, assetSigner),
+              // fork hook: an outside client's link opens only while that client is not locked.
+              Effect.provideService(
+                AssetSigner.AssetSigner,
+                scope.client === undefined
+                  ? assetSigner
+                  : assetSigner.ownedBy(mcpClientCaller(scope.client.sessionId)),
+              ),
               Effect.mapError(unavailable),
             );
-            const scope = yield* McpInvocationContext.McpInvocationContext;
             yield* uploadOwners.record(
               result.attachmentId,
               McpInvocationContext.pendingUploadOwner(scope),

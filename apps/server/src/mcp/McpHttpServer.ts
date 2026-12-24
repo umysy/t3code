@@ -173,9 +173,10 @@ const unauthorized = (input: {
 export class McpClientAuthenticator extends Context.Service<
   McpClientAuthenticator,
   {
-    readonly authenticate: (
-      request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    readonly authenticate: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<
+      // fork hook: the answer for a client that must not get in, whoever it is.
+      McpInvocationContext.McpInvocationScope | HttpServerResponse.HttpServerResponse | undefined
+    >;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -446,6 +447,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
+    if (HttpServerResponse.isHttpServerResponse(invocation)) return invocation; // fork hook
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:

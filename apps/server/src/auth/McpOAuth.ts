@@ -35,6 +35,7 @@ import { HttpServerRequest } from "effect/http";
 
 import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { lockedClientRefusal } from "../fork/verificationCode/lockedClientRefusal.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -200,6 +201,8 @@ interface PendingCode {
   readonly resource: string;
   readonly access: AuthMcpClientAccess;
   readonly approvedAtRevocationCount: number;
+  /** fork hook: the code that approved the sign-in, when one did. */
+  readonly pairingCode?: string;
   readonly expiresAtMs: number;
 }
 
@@ -451,6 +454,7 @@ const make = Effect.gen(function* () {
     authorization: AuthorizationRequest,
     access: AuthMcpClientAccess,
     approvedAtRevocationCount: number,
+    pairingCode: string | undefined, // fork hook
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -465,6 +469,7 @@ const make = Effect.gen(function* () {
         resource: authorization.resource,
         access,
         approvedAtRevocationCount,
+        ...(pairingCode === undefined ? {} : { pairingCode }), // fork hook
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
       return next;
@@ -515,7 +520,12 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    const code = yield* mintCode(input.authorization, access, approvedAtRevocationCount);
+    const code = yield* mintCode(
+      input.authorization,
+      access,
+      approvedAtRevocationCount,
+      decision._tag === "pairing-code" ? decision.code.trim() : undefined, // fork hook
+    );
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
       access,
@@ -582,6 +592,7 @@ const make = Effect.gen(function* () {
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
+          ...(pending.pairingCode === undefined ? {} : { pairingCode: pending.pairingCode }), // fork hook
         })
         .pipe(
           Effect.catch((cause) =>
@@ -659,6 +670,10 @@ export const layerMcpClientAuthenticator = Layer.effect(
                 ]),
                 issuedAt,
               }),
+            ),
+            // fork hook
+            Effect.catchIf(EnvironmentAuth.isVerificationCodeRequired, () =>
+              Effect.succeed(lockedClientRefusal),
             ),
             Effect.catch((error) =>
               (EnvironmentAuth.isServerAuthCredentialError(error)

@@ -96,6 +96,11 @@ export class VerificationCode extends Context.Service<
       device: VerificationCodeDeviceId,
       required: boolean,
     ) => Effect.Effect<void, HostOperationError>;
+    /** Makes the device that will spend this unused pairing code need no code. */
+    readonly exemptPairing: (
+      caller: VerificationCodeCaller,
+      pairingCode: string,
+    ) => Effect.Effect<void, VerificationCodeHostOnlyError>;
     /** Lets a device that was stopped for too many wrong codes try again. */
     readonly restore: (
       caller: VerificationCodeCaller,
@@ -243,6 +248,9 @@ const make = Effect.gen(function* () {
       Effect.andThen(locks.setCodeRequired(device, required).pipe(failed("change"))),
     );
 
+  const exemptPairing: VerificationCode["Service"]["exemptPairing"] = (caller, pairingCode) =>
+    requireHostApp(caller).pipe(Effect.andThen(locks.exemptPairing(pairingCode)));
+
   const restore: VerificationCode["Service"]["restore"] = (caller, device) =>
     requireHostApp(caller).pipe(Effect.andThen(locks.restore(device).pipe(failed("change"))));
 
@@ -283,6 +291,7 @@ const make = Effect.gen(function* () {
     confirm,
     turnOff,
     setCodeRequired,
+    exemptPairing,
     restore,
     unlock,
   });

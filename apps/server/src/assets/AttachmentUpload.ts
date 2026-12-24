@@ -95,20 +95,23 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     attachmentType === "file" ? attachmentFileExtension(name) : undefined,
   );
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
+  const signer = yield* AssetSigner.AssetSigner;
   const encodedPayload = base64UrlEncode(
-    encodeAttachmentUploadClaims({
-      version: 1,
-      kind: "attachment-upload",
-      type: attachmentType,
-      attachmentId,
-      name,
-      mimeType: input.mimeType,
-      sizeBytes: input.sizeBytes,
-      expiresAt,
-    }),
+    // fork hook
+    signer.nameOwner(
+      encodeAttachmentUploadClaims({
+        version: 1,
+        kind: "attachment-upload",
+        type: attachmentType,
+        attachmentId,
+        name,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        expiresAt,
+      }),
+    ),
   );
 
-  const signer = yield* AssetSigner.AssetSigner;
   const signature = yield* signer
     .sign(encodedPayload)
     .pipe(Effect.mapError((cause) => new AttachmentUploadSigningKeyError({ cause })));

@@ -27,6 +27,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as DeviceLocks from "../fork/verificationCode/DeviceLocks.ts";
 import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
@@ -154,6 +155,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     return {
       url,
       auth,
+      /** fork hook: which paired devices have to enter a verification code. */
+      locks: Context.get(authContext, DeviceLocks.DeviceLocks),
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       descriptor,
       bearers,

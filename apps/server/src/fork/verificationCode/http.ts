@@ -113,6 +113,15 @@ export const layer = HttpApiBuilder.group(
         }, Effect.catchTags(operationFailed)),
       )
       .handle(
+        "exemptPairing",
+        Effect.fn("environment.verificationCode.exemptPairing")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          const from = yield* caller;
+          yield* verificationCode.exemptPairing(from, Redacted.value(args.payload.credential));
+          return yield* verificationCode.settings(from);
+        }, Effect.catchTags(operationFailed)),
+      )
+      .handle(
         "restoreDevice",
         Effect.fn("environment.verificationCode.restoreDevice")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);

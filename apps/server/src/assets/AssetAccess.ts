@@ -979,8 +979,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
-  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;
+  const encodedPayload = base64UrlEncode(signer.nameOwner(encodeAssetClaims(claims))); // fork hook
   const signature = yield* signer
     .sign(encodedPayload)
     .pipe(

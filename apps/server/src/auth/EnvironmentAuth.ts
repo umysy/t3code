@@ -455,6 +455,13 @@ export const serverAuthCredentialFailureReason = (
 ): EnvironmentAuthCredentialFailureReasonType | undefined =>
   error._tag === "ServerAuthInvalidCredentialError" ? error.credentialFailureReason : undefined;
 
+/** fork hook: a paired device that has to enter a verification code first. */
+export const isVerificationCodeRequired = (
+  error: ServerAuthCredentialError | ServerAuthInternalError,
+): error is ServerAuthInvalidCredentialError =>
+  error._tag === "ServerAuthInvalidCredentialError" &&
+  error.credentialFailureReason === "verification_code_required";
+
 export const serverAuthDpopFailureReason = (
   error: ServerAuthCredentialError,
 ): DpopFailureReasonType | undefined =>
@@ -690,6 +697,8 @@ export class EnvironmentAuth extends Context.Service<
        * refused when "revoke all others" has run since.
        */
       readonly approvedAtRevocationCount?: number;
+      /** fork hook: the code that approved the sign-in, when one did. */
+      readonly pairingCode?: string;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -885,16 +894,15 @@ export const make = Effect.gen(function* () {
   // fork hook: require verification code
   const deviceLocks = yield* DeviceLocks.DeviceLocks;
 
-  const lockOf = (
-    session: Pick<AuthenticatedSession, "sessionId" | "subject" | "proofKeyThumbprint">,
-    request: HttpServerRequest.HttpServerRequest,
-  ) =>
+  type LockableSession = Pick<
+    AuthenticatedSession,
+    "sessionId" | "subject" | "proofKeyThumbprint"
+  > & { readonly peerLink?: boolean };
+  const lockOf = (session: LockableSession, request: HttpServerRequest.HttpServerRequest) =>
     deviceLocks
       .lockOf({ ...session, proofKeyThumbprint: session.proofKeyThumbprint }, request)
       .pipe(Effect.mapError((cause) => new ServerAuthVerificationCodeError({ cause })));
-  const requireUnlocked = <
-    S extends Pick<AuthenticatedSession, "sessionId" | "subject" | "proofKeyThumbprint">,
-  >(
+  const requireUnlocked = <S extends LockableSession>(
     session: S,
     request: HttpServerRequest.HttpServerRequest,
   ) =>
@@ -1141,6 +1149,7 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
     );
+    yield* deviceLocks.paired(credential, session); // fork hook
     return {
       response: {
         authenticated: true,
@@ -1313,6 +1322,7 @@ export const make = Effect.gen(function* () {
                 : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
             }),
           ),
+          Effect.tap((session) => deviceLocks.paired(credential, session)), // fork hook
           Effect.flatMap(toAccessTokenResult),
           (exchange) =>
             input?.proofKeyThumbprint ? connectTrustLock.withPermits(1)(exchange) : exchange,
@@ -1864,7 +1874,15 @@ export const make = Effect.gen(function* () {
       input.approvedAtRevocationCount === undefined
         ? issue
         : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
-    ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
+    ).pipe(
+      // fork hook
+      Effect.tap((session) =>
+        input.pairingCode === undefined
+          ? Effect.void
+          : deviceLocks.paired(input.pairingCode, session),
+      ),
+      Effect.withSpan("EnvironmentAuth.issueMcpClientSession"),
+    );
   };
 
   const consumeMcpApprovalCode: EnvironmentAuth["Service"]["consumeMcpApprovalCode"] = (

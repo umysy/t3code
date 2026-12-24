@@ -34,6 +34,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TestClock } from "effect/testing";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as DeviceLocks from "../fork/verificationCode/DeviceLocks.ts";
 import * as ServerHttp from "../http.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -306,6 +307,23 @@ it.effect("tells a client why a linked environment's thread cannot be read", () 
       expect(yield* reasonOf()).toEqual({ reason: "incompatible", label: "Box" });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       yield* Ref.set(b.descriptor, box);
+
+      // fork hook
+      const open = yield* Deferred.make<void>();
+      const cut = yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach(() => Deferred.succeed(open, undefined)),
+        Effect.flip,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(open);
+      yield* b.locks.turnOn({ key: "A".repeat(32), acceptedStep: 0 });
+      yield* Fiber.join(cut);
+      expect(yield* a.relay.subscribe(input).pipe(Stream.runHead, Effect.flip)).toMatchObject({
+        reason: "rejected",
+        message: expect.stringContaining("On Box, set this link to “No code needed”"),
+      });
+      yield* b.locks.setCodeRequired(DeviceLocks.deviceIdOfSession(session), false);
+      yield* a.relay.subscribe(input).pipe(Stream.runHead);
 
       yield* b.auth.revokeSession(session);
       expect(yield* reasonOf()).toEqual({ reason: "rejected", label: "Box" });

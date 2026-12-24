@@ -14,6 +14,7 @@ import * as DeviceLocks from "./DeviceLocks.ts";
 import * as VerificationCode from "./VerificationCode.ts";
 import {
   authenticatorCode,
+  bearerRequest,
   layer,
   officePc,
   openHostApp,
@@ -281,6 +282,35 @@ it.effect("cuts open connections at once when the host tightens something", () =
   }).pipe(Effect.provide(layer())),
 );
 
+it.effect("exempts the device that spends a pairing code the host made for one", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const service = yield* verificationCode;
+    const { host } = yield* requireCodes();
+    const usual = yield* pairDevice(officePc);
+    for (const kind of ["key", "cookie"] as const) {
+      const { credential } = yield* auth.issuePairingCredential();
+      expect(
+        (yield* Effect.flip(
+          service.exemptPairing(
+            { session: usual.session, request: yield* usual.requestWith(usual.token) },
+            credential,
+          ),
+        ))._tag,
+      ).toBe("VerificationCodeHostOnlyError");
+      yield* service.exemptPairing(host, credential);
+      const device = yield* pairDevice(phone, kind, credential);
+      yield* device.get();
+      // The choice belongs to that device alone, until its pairing ends.
+      expect(yield* refusal((yield* pairDevice(phone, kind)).get())).toBe(
+        "verification_code_required",
+      );
+      yield* auth.revokeClient(device.session.sessionId);
+      expect((yield* Effect.exit(device.get()))._tag).toBe("Failure");
+    }
+  }).pipe(Effect.provide(layer())),
+);
+
 it.effect("ends what a revoked pairing unlocked, and forgets that it was exempt", () =>
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -311,6 +341,57 @@ it.effect("ends what a revoked pairing unlocked, and forgets that it was exempt"
         expect((yield* state)?.exemptDevices).toEqual([]);
       }
     }
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("holds every way in to the same decision", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const service = yield* verificationCode;
+    const sessions = yield* SessionStore.SessionStore;
+    const { host, secret } = yield* requireCodes();
+    const office = yield* pairDevice(officePc);
+    const link = yield* auth.issueMcpClientSession({
+      label: "T3 Code · Office",
+      access: "full-access",
+      peerLink: true,
+      client: { deviceType: "bot" },
+    });
+    const linkId = DeviceLocks.deviceIdOfSession(link.sessionId);
+    // Forwarded to a loopback address, a link looks local. It still is no program of this machine.
+    const mcp = auth.authenticateMcpClient(bearerRequest(link.token));
+    const outcome = <A, E>(entry: Effect.Effect<A, E>) =>
+      entry.pipe(
+        Effect.as("admitted"),
+        Effect.catch(() => refusal(entry)),
+      );
+    const waysIn = (credential?: string) =>
+      Effect.all({
+        request: outcome(office.get(credential)),
+        socket: outcome(office.connect(credential)),
+        media: outcome(office.connect(credential, "media")),
+      });
+    const everyWay = (result: string) => ({ request: result, socket: result, media: result });
+
+    expect(yield* waysIn()).toEqual(everyWay("verification_code_required"));
+    expect(yield* outcome(mcp)).toBe("verification_code_required");
+
+    yield* service.setCodeRequired(host, office.id, false);
+    yield* service.setCodeRequired(host, linkId, false);
+    expect(yield* waysIn()).toEqual(everyWay("admitted"));
+    expect(yield* outcome(mcp)).toBe("admitted");
+
+    yield* service.setCodeRequired(host, office.id, true);
+    yield* service.setCodeRequired(host, linkId, true);
+    expect(yield* waysIn()).toEqual(everyWay("verification_code_required"));
+    expect(yield* outcome(mcp)).toBe("verification_code_required");
+
+    const { token } = (yield* office.unlock(yield* nextCode(secret))).session;
+    expect(yield* waysIn(token)).toEqual(everyWay("admitted"));
+    const { sessionId } = yield* office.connect(token);
+    yield* sessions.markConnected(sessionId);
+    yield* sessions.markDisconnected(sessionId);
+    expect(yield* waysIn(token)).toEqual(everyWay("verification_code_required"));
   }).pipe(Effect.provide(layer())),
 );
 

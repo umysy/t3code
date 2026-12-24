@@ -265,6 +265,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import * as AssetSigner from "./assets/AssetSigner.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -5230,6 +5231,18 @@ export const layer = Layer.unwrap(
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
+              // fork hook: links this client asks for open only while its device is not locked.
+              Layer.provide(
+                Layer.effect(
+                  AssetSigner.AssetSigner,
+                  Effect.map(AssetSigner.AssetSigner, (signer) =>
+                    signer.ownedBy({
+                      ...connection.session,
+                      proofKeyThumbprint: connection.session.proofKeyThumbprint,
+                    }),
+                  ),
+                ),
+              ),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.

@@ -1,5 +1,5 @@
 import {
-  type AuthSessionId,
+  AuthSessionId,
   VerificationCodeDeviceId,
   type VerificationCodeLock,
   VerificationCodeRefusedError,
@@ -82,7 +82,16 @@ export interface PairedCaller {
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly proofKeyThumbprint: string | undefined;
+  /** A linked environment. One that seems to run on this machine may be reached through it. */
+  readonly peerLink?: boolean;
 }
+
+/** An outside agent or a linked environment, neither of which has a key. */
+export const mcpClientCaller = (sessionId: string): PairedCaller => ({
+  sessionId: AuthSessionId.make(sessionId),
+  subject: MCP_CLIENT_SUBJECT,
+  proofKeyThumbprint: undefined,
+});
 
 export const deviceIdOfKey = (proofKeyThumbprint: string) =>
   VerificationCodeDeviceId.make(`key:${proofKeyThumbprint}`);
@@ -95,6 +104,7 @@ export const deviceIdOf = (caller: Omit<PairedCaller, "subject">) =>
     : deviceIdOfKey(caller.proofKeyThumbprint);
 
 const MAX_SAME_MACHINE_CLIENTS = 1_000;
+const MAX_EXEMPT_PAIRINGS = 100;
 
 const NO_TRIES: StoredTries = { wrongAt: [] };
 const triesOf = (state: DeviceLocksState, device: VerificationCodeDeviceId): StoredTries =>
@@ -160,6 +170,16 @@ export class DeviceLocks extends Context.Service<
     readonly restore: (
       device: VerificationCodeDeviceId,
     ) => Effect.Effect<void, DeviceLocksStorageError>;
+    /** Makes the device that will spend this pairing code exempt. A restart forgets it. */
+    readonly exemptPairing: (pairingCode: string) => Effect.Effect<void>;
+    /** Tells which session a pairing code was spent on. */
+    readonly paired: (
+      pairingCode: string,
+      session: {
+        readonly sessionId: AuthSessionId;
+        readonly proofKeyThumbprint?: string | undefined;
+      },
+    ) => Effect.Effect<void>;
     /**
      * Forgets that devices were exempt and locks what they unlocked, as their pairing is gone.
      * Their wrong codes stay counted.
@@ -217,6 +237,7 @@ const make = Effect.gen(function* () {
   const connections = new Map<AuthSessionId, { readonly paired: AuthSessionId; count: number }>();
   // Streams outlive the request that proved where they came from.
   const sameMachineClients = new Set<AuthSessionId>();
+  const exemptPairings = new Set<string>();
   let cached: { readonly state: DeviceLocksState | undefined } | undefined;
 
   const announce = SubscriptionRef.update(changes, (count) => count + 1);
@@ -276,7 +297,7 @@ const make = Effect.gen(function* () {
     caller: PairedCaller,
     request: HttpServerRequest.HttpServerRequest | undefined,
   ) => {
-    const mcpClient = caller.subject === MCP_CLIENT_SUBJECT;
+    const mcpClient = caller.subject === MCP_CLIENT_SUBJECT && caller.peerLink !== true;
     if (!mcpClient && !isHostSubject(caller.subject)) return false;
     if (request === undefined) return !mcpClient || sameMachineClients.has(caller.sessionId);
     if (!isSameMachineRequest(request)) return false;
@@ -380,6 +401,30 @@ const make = Effect.gen(function* () {
       }));
     },
   );
+
+  const exemptPairing: DeviceLocks["Service"]["exemptPairing"] = (pairingCode) =>
+    Effect.sync(() => {
+      const [oldest] = exemptPairings;
+      if (oldest !== undefined && exemptPairings.size >= MAX_EXEMPT_PAIRINGS) {
+        exemptPairings.delete(oldest);
+      }
+      exemptPairings.add(pairingCode);
+    });
+
+  const paired: DeviceLocks["Service"]["paired"] = (pairingCode, session) =>
+    Effect.suspend(() =>
+      exemptPairings.delete(pairingCode)
+        ? setCodeRequired(
+            deviceIdOf({ ...session, proofKeyThumbprint: session.proofKeyThumbprint }),
+            false,
+          ).pipe(
+            // The code is spent, so the device stays paired. The host can still exempt it.
+            Effect.catch((cause) =>
+              Effect.logError("Could not exempt a newly paired device.", { cause }),
+            ),
+          )
+        : Effect.void,
+    );
 
   const unpaired: DeviceLocks["Service"]["unpaired"] = Effect.fn("DeviceLocks.unpaired")(
     function* (isUnpaired) {
@@ -506,6 +551,8 @@ const make = Effect.gen(function* () {
     turnOff,
     setCodeRequired,
     restore,
+    exemptPairing,
+    paired,
     unpaired,
     unlock,
     connected,

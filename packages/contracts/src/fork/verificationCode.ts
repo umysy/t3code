@@ -54,6 +54,12 @@ export const VerificationCodeDeviceInput = Schema.Struct({
 });
 export type VerificationCodeDeviceInput = typeof VerificationCodeDeviceInput.Type;
 
+/** A pairing code nobody used yet, for a device that needs no verification code. */
+export const VerificationCodePairingInput = Schema.Struct({
+  credential: Schema.RedactedFromValue(TrimmedNonEmptyString),
+});
+export type VerificationCodePairingInput = typeof VerificationCodePairingInput.Type;
+
 /** Only the environment's own app may see or change these settings. */
 export class VerificationCodeHostOnlyError extends Schema.TaggedError<VerificationCodeHostOnlyError>()(
   "VerificationCodeHostOnlyError",

@@ -19,6 +19,8 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
+import { DeviceLocks, mcpClientCaller } from "../fork/verificationCode/DeviceLocks.ts";
+import { lockedClientRefusal } from "../fork/verificationCode/lockedClientRefusal.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -48,11 +50,17 @@ const admitLink = Effect.gen(function* () {
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const locks = yield* DeviceLocks;
   // Verifying renews the link's session, as each `/mcp` call does.
-  const verify = auth.authenticateMcpClient(request).pipe(Effect.option);
+  const verify = auth.authenticateMcpClient(request).pipe(Effect.result);
   const client = yield* verify;
-  if (client._tag === "None") return refusal(401, "unauthorized");
-  if (!client.value.peerLink) return refusal(403, "not_a_link_session");
+  if (client._tag === "Failure") {
+    // fork hook
+    return EnvironmentAuth.isVerificationCodeRequired(client.failure)
+      ? lockedClientRefusal
+      : refusal(401, "unauthorized");
+  }
+  if (!client.success.peerLink) return refusal(403, "not_a_link_session");
   if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
     return refusal(403, "linked_environments_off");
   }
@@ -68,13 +76,15 @@ const admitLink = Effect.gen(function* () {
   return {
     threadId: shell.value.id,
     params,
-    linkExpiresAt: client.value.linkExpiresAt,
+    linkExpiresAt: client.success.linkExpiresAt,
     /** Completes once the link's session no longer admits it. */
     revoked: verify.pipe(
       Effect.repeat({
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-        until: (current) => current._tag === "None",
+        until: (current) => current._tag === "Failure",
       }),
+      // fork hook
+      Effect.raceFirst(locks.awaitLock(mcpClientCaller(client.success.sessionId))),
     ),
   };
 });

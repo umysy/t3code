@@ -17,8 +17,13 @@ import * as Schema from "effect/Schema";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import {
+  isLockedClientRefusal,
+  lockedLinkMessage,
+} from "../fork/verificationCode/lockedClientRefusal.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -143,6 +148,21 @@ const linkedEnvironmentsOffThere = new OrchestratorMcpFailure({
     "The linked environment has linked environments turned off, by its organization's policy or, on an older version, in its Settings → Labs.",
 });
 
+// fork hook
+const refusedThere = (response: HttpClientResponse.HttpClientResponse, label: string) =>
+  isLockedClientRefusal(response).pipe(
+    Effect.flatMap((locked) =>
+      Effect.fail(
+        locked
+          ? new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: lockedLinkMessage(label),
+            })
+          : linkedEnvironmentsOffThere,
+      ),
+    ),
+  );
+
 /** The body of an MCP response: JSON, or a single server-sent event carrying JSON. */
 const responseJson = (contentType: string | undefined, text: string) =>
   contentType?.includes("text/event-stream") === true
@@ -213,7 +233,7 @@ const make = Effect.gen(function* () {
         limitHeader,
       );
       const sessionId = initialized.headers["mcp-session-id"];
-      if (initialized.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (initialized.status === 403) return yield* refusedThere(initialized, link.label);
       if (initialized.status >= 500) {
         return yield* new PeerGatewayError({ status: initialized.status, toolRequestSent: false });
       }
@@ -316,7 +336,7 @@ const make = Effect.gen(function* () {
             "The linked environment no longer accepts this link. It may have been revoked there; link it again.",
         });
       }
-      if (response.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (response.status === 403) return yield* refusedThere(response, resolved.link.label);
       if (response.status >= 500) {
         return yield* new PeerGatewayError({ status: response.status, toolRequestSent: true });
       }
