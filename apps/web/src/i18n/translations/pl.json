@@ -9926,6 +9926,15 @@
   "fb93f06c1ed734e0": "Czy to urządzenie potrzebuje kodu weryfikacyjnego?",
   "955217ccfc4e0953": "Dla Twojego telefonu lub komputera, z którego korzystasz tylko Ty.",
   "ae7b113ada110594": "Dla komputera, do którego dostęp mogą mieć inne osoby.",
+  "6996a4ebc5176fcb": [
+    "Poprzednie parowanie tego komputera z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " już nie działa. Sparuj je ponownie, a potem wpisz kod."
+  ],
+  "ecf6034d7dbbc739": "Sparuj ponownie",
   "ec3d88b86e64f02f": "Kod QR do aplikacji uwierzytelniającej",
   "f28d601e48dec763": "Włącz",
   "f98e25eb79e096f2": "Użyj tej aplikacji",

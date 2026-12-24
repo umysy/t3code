@@ -9358,6 +9358,15 @@
   "fb93f06c1ed734e0": "Cet appareil a-t-il besoin d’un code de vérification ?",
   "955217ccfc4e0953": "Pour votre téléphone ou un ordinateur que vous utilisez seul.",
   "ae7b113ada110594": "Pour un ordinateur auquel d’autres personnes peuvent accéder.",
+  "6996a4ebc5176fcb": [
+    "L’ancien appairage entre cet ordinateur et ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne fonctionne plus. Appairez-les à nouveau, puis saisissez un code."
+  ],
+  "ecf6034d7dbbc739": "Appairer à nouveau",
   "ec3d88b86e64f02f": "Code QR pour votre app d’authentification",
   "f28d601e48dec763": "Activer",
   "f98e25eb79e096f2": "Utiliser cette app",

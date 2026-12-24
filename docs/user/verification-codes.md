@@ -29,7 +29,7 @@ Before the first unlock, T3 Code asks you to choose **Erase and continue**. From
 - Websites opened in the built-in preview browser need a new sign-in after each lock (sign-ins saved before you switched stay on disk).
 - Screenshots and recordings from the preview browser are deleted when it locks or quits; save a copy elsewhere to keep one. Files you downloaded stay.
 - System notifications only say **"A thread needs your attention"**.
-- Computers paired by an older version of T3 Code must be paired once more.
+- A computer that was paired by an older version of T3 Code has to be paired once more: choose **Pair again**, then create a pairing link with **Code required** on the other machine.
 
 An ordinary web browser does not erase its storage and can briefly show saved content before it is refused, so use the T3 Code desktop app on a shared or work computer.
 

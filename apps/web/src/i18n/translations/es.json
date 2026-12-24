@@ -9321,6 +9321,15 @@
   "fb93f06c1ed734e0": "¿Este dispositivo necesita un código de verificación?",
   "955217ccfc4e0953": "Para tu teléfono o un ordenador que solo uses tú.",
   "ae7b113ada110594": "Para un ordenador al que puedan acceder otras personas.",
+  "6996a4ebc5176fcb": [
+    "El emparejamiento anterior entre este ordenador y ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ya no funciona. Vuelve a emparejarlos y luego introduce un código."
+  ],
+  "ecf6034d7dbbc739": "Volver a emparejar",
   "ec3d88b86e64f02f": "Código QR para tu app de autenticación",
   "f28d601e48dec763": "Activar",
   "f98e25eb79e096f2": "Usar esta app",

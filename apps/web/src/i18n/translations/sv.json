@@ -9252,6 +9252,15 @@
   "fb93f06c1ed734e0": "Behöver den här enheten en verifieringskod?",
   "955217ccfc4e0953": "För din telefon eller en dator som bara du använder.",
   "ae7b113ada110594": "För en dator som andra kan komma åt.",
+  "6996a4ebc5176fcb": [
+    "Den gamla parkopplingen mellan den här datorn och ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fungerar inte längre. Parkoppla dem igen och ange sedan en kod."
+  ],
+  "ecf6034d7dbbc739": "Parkoppla igen",
   "ec3d88b86e64f02f": "QR-kod för din autentiseringsapp",
   "f28d601e48dec763": "Slå på",
   "f98e25eb79e096f2": "Använd den här appen",

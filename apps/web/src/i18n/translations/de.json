@@ -9329,6 +9329,15 @@
   "fb93f06c1ed734e0": "Benötigt dieses Gerät einen Bestätigungscode?",
   "955217ccfc4e0953": "Für dein Smartphone oder einen Computer, den nur du nutzt.",
   "ae7b113ada110594": "Für einen Computer, auf den auch andere zugreifen können.",
+  "6996a4ebc5176fcb": [
+    "Die alte Kopplung zwischen diesem Computer und ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " funktioniert nicht mehr. Kopple sie erneut und gib dann einen Code ein."
+  ],
+  "ecf6034d7dbbc739": "Erneut koppeln",
   "ec3d88b86e64f02f": "QR-Code für deine Authenticator-App",
   "f28d601e48dec763": "Aktivieren",
   "f98e25eb79e096f2": "Diese App verwenden",

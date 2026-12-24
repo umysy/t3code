@@ -26,7 +26,8 @@ import { isElectron } from "~/env";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { memoryWindowBridge } from "../memoryWindow/bridge";
 import { EraseStorageNotice } from "../memoryWindow/EraseStorageNotice";
-import { environmentUnlock, useLockedHosts } from "./state";
+import { PairAgainNotice } from "./PairAgainNotice";
+import { environmentUnlock, mustPairAgainAtom, useLockedHosts } from "./state";
 import { UnlockForm } from "./UnlockForm";
 
 interface LockedHostProps {
@@ -38,6 +39,8 @@ const isRefusal = Schema.is(VerificationCodeRefusedError);
 
 function Unlock(props: LockedHostProps) {
   const memoryWindow = memoryWindowBridge();
+  const mustPairAgain = useAtomValue(mustPairAgainAtom(props.environmentId));
+  if (mustPairAgain) return <PairAgainNotice {...props} />;
   return memoryWindow?.active === false ? (
     <EraseStorageNotice host={props.host} memoryWindow={memoryWindow} />
   ) : (

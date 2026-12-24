@@ -9301,6 +9301,15 @@
   "fb93f06c1ed734e0": "Este dispositivo precisa de um código de verificação?",
   "955217ccfc4e0953": "Para o seu celular ou um computador que só você usa.",
   "ae7b113ada110594": "Para um computador que outras pessoas podem acessar.",
+  "6996a4ebc5176fcb": [
+    "O pareamento antigo entre este computador e ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não funciona mais. Pareie-os novamente e depois digite um código."
+  ],
+  "ecf6034d7dbbc739": "Parear novamente",
   "ec3d88b86e64f02f": "Código QR para seu app autenticador",
   "f28d601e48dec763": "Ativar",
   "f98e25eb79e096f2": "Usar este app",
