@@ -1674,6 +1674,13 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("localhost loopback port forwarding open on this device browser tabs stream security"),
     ],
   },
+  // fork hook
+  {
+    id: "verification-code",
+    title: msg("Require verification code"),
+    to: "/settings/access",
+    searchTerms: [msg("totp authenticator app two-factor 2fa office mode lock unlock devices")],
+  },
   {
     id: "connections-environment",
     title: msg("This machine"),

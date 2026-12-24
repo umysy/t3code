@@ -148,7 +148,7 @@ const make = Effect.gen(function* () {
     const now = (yield* DateTime.now).epochMilliseconds;
     const devices = new Map<
       VerificationCodeDeviceId,
-      { readonly client?: AuthClientMetadata; readonly linkedEnvironment: boolean }
+      Pick<VerificationCodeDevice, "client" | "connectCode" | "linkedEnvironment">
     >();
     const active = yield* sessions.listActive();
     for (const session of active.toSorted(
@@ -170,10 +170,11 @@ const make = Effect.gen(function* () {
     // A T3 Connect device stays paired between its short sessions.
     for (const device of yield* pairingGrants.listConnectDevices()) {
       const id = DeviceLocks.deviceIdOfKey(device.proofKeyThumbprint);
-      if (devices.has(id)) continue;
       devices.set(id, {
         ...(device.client ? { client: device.client } : {}),
         linkedEnvironment: false,
+        ...devices.get(id),
+        connectCode: device.verificationCode,
       });
     }
     return [...devices].map(([id, device]): VerificationCodeDevice => {

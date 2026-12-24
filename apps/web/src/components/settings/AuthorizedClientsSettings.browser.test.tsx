@@ -5,11 +5,12 @@ import {
   managedCapabilityDenial,
   type ManagedPolicySummary,
 } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { verificationCodeEnvironment } from "../../fork/verificationCode/state";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { render } from "../../../test/render";
 import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
@@ -117,6 +118,56 @@ describe("AuthorizedClientsHeaderAction", () => {
     expect(state.createPairingCredential).toHaveBeenCalledWith(
       expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
     );
+  });
+});
+
+describe("AuthorizedClientsHeaderAction while the environment requires verification codes", () => {
+  it("makes a link only once it is clear whether its device needs a code", async () => {
+    setup([]);
+    const run = state.createPairingCredential;
+    run.mockReset();
+    run.mockResolvedValue(AsyncResult.success({ id: "link", credential: "PAIRCODE" }));
+    const onCreated = vi.fn();
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          verificationCodeEnvironment.settings({ environmentId: localId, input: null }),
+          AsyncResult.success({ enabled: true, legacyOfficeMode: false, devices: [] }),
+        ],
+      ],
+    });
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <AuthorizedClientsHeaderAction
+          environmentId={localId}
+          onPairingLinkCreated={onCreated}
+          clientSessions={null}
+          isRevokingOtherClients={false}
+          onRevokeOtherClients={() => {}}
+          delegatableScopes={[...AuthStandardClientScopes]}
+        />
+      </RegistryContext.Provider>,
+    );
+    const open = screen.getByRole("button", { name: "Create link" });
+    const create = page.getByRole("dialog").getByRole("button", { name: "Create link" });
+
+    await open.click();
+    await expect.element(create).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    expect(run).not.toHaveBeenCalled();
+    await page.getByRole("radio", { name: /^No code needed/u }).click();
+    await create.click();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenLastCalledWith({ environmentId: localId, input: "PAIRCODE" });
+
+    // The next link asks again.
+    await open.click();
+    await expect.element(create).toBeDisabled();
+    await page.getByRole("radio", { name: /^Code required/u }).click();
+    await create.click();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(2));
+    expect(run).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -79,6 +79,7 @@ import {
   endpointShareHint,
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { usePairingLinkCodeChoice } from "~/fork/verificationCode/newDevices";
 
 function AccessScopeSummary({
   scopes,
@@ -656,12 +657,15 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   const terminalSelected = selectedScopes.includes(AuthTerminalOperateScope);
   const relayAdminSelected = selectedScopes.includes(AuthRelayConfigureScope);
   const [isCreatingPairingLink, setIsCreatingPairingLink] = useState(false);
+  const codeChoice = usePairingLinkCodeChoice(environmentId, isCreatingPairingLink); // fork hook
+  const canCreateLink = selectedScopes.length > 0 && !codeChoice.unanswered;
 
   const handlePairingDialogOpenChange = (open: boolean) => {
     setDialogOpen(open);
     if (!open) {
       pairingDialogSessionRef.current += 1;
       setPairingLabel("");
+      codeChoice.reset();
       setPairingScopes(
         AuthStandardClientScopes.filter((scope) => delegatableScopes.includes(scope)),
       );
@@ -670,7 +674,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
 
   const handleCreatePairingLink = async () => {
     if (
-      selectedScopes.length === 0 ||
+      !canCreateLink ||
       !readEnvironmentScope(environmentId, AuthAccessWriteScope) ||
       !selectedScopes.every((scope) => readEnvironmentScope(environmentId, scope))
     )
@@ -683,6 +687,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       input: { ...(trimmedLabel ? { label: trimmedLabel } : {}), scopes: selectedScopes },
     });
     if (result._tag === "Success") {
+      await codeChoice.apply(result.value.credential);
       onPairingLinkCreated(result.value);
       if (dialogSession === pairingDialogSessionRef.current) {
         handlePairingDialogOpenChange(false);
@@ -779,10 +784,11 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                   if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                   if (event.keyCode === 229) return;
                   event.preventDefault();
-                  if (selectedScopes.length > 0) void handleCreatePairingLink();
+                  if (canCreateLink) void handleCreatePairingLink();
                 }}
               />
             </label>
+            {codeChoice.field}
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -882,7 +888,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               <T>Cancel</T>
             </Button>
             <Button
-              disabled={isCreatingPairingLink || selectedScopes.length === 0}
+              disabled={isCreatingPairingLink || !canCreateLink}
               onClick={() => void handleCreatePairingLink()}
             >
               {isCreatingPairingLink ? gt`Creating…` : gt`Create link`}

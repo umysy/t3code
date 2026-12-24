@@ -13,6 +13,8 @@ export type VerificationCodeDeviceId = typeof VerificationCodeDeviceId.Type;
 export const VerificationCodeDevice = Schema.Struct({
   id: VerificationCodeDeviceId,
   client: Schema.optionalKey(AuthClientMetadata),
+  /** What T3 Connect showed when this device asked to connect. */
+  connectCode: Schema.optionalKey(TrimmedNonEmptyString),
   /** Another environment that runs agents here. It has no screen to enter a code on. */
   linkedEnvironment: Schema.Boolean,
   codeRequired: Schema.Boolean,

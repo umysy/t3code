@@ -1,11 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { VerificationCodeRefusedError } from "@t3tools/contracts";
+import type { VerificationCodeRefusedError, VerificationCodeSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Result from "effect/Result";
 
 import { EnvironmentUnlock } from "../src/fork/verificationCode/EnvironmentUnlock.ts";
-import type { HostRef } from "../testkit/story/Runner.ts";
+import { createVerificationCodeAtoms } from "../src/fork/verificationCode/settings.ts";
+import { runAtomCommand } from "../src/state/runtime.ts";
+import {
+  atomRegistry,
+  awaitAtomSuccess,
+  type HostRef,
+  makeAtomRuntime,
+} from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Auth, Client, Connection } = Story;
@@ -102,7 +110,116 @@ const expectPassNotStored = Story.do("no pass in storage", (state) => {
   expect(JSON.stringify(stored)).not.toContain(PASS);
 });
 
+const SETTINGS_PATH = "/api/auth/verification-code";
+
+/** Runs `use` with the settings of a connected host that lists one T3 Connect device. */
+const withSettings = (
+  label: string,
+  box: HostRef,
+  use: (context: {
+    readonly atoms: ReturnType<typeof createVerificationCodeAtoms>;
+    readonly registry: AtomRegistry.AtomRegistry;
+    readonly posted: ReadonlyArray<string>;
+  }) => Effect.Effect<void>,
+  read?: () => Response,
+) =>
+  Story.do(label, (state) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const posted: Array<string> = [];
+        const device = {
+          id: "key:laptop",
+          connectCode: "ABCD-EFGH",
+          linkedEnvironment: false,
+          codeRequired: true,
+          stopped: false,
+          wrongCodes: 0,
+        };
+        const answer = () =>
+          Response.json({
+            enabled: true,
+            legacyOfficeMode: false,
+            devices: [{ ...device, codeRequired: posted.length === 0 }],
+          });
+        const host = state.host(box);
+        host.setHttpHandler(SETTINGS_PATH, () => Effect.sync(read ?? answer));
+        host.setHttpHandler(`${SETTINGS_PATH}/device`, ({ body }) =>
+          Effect.sync(() => {
+            posted.push(body ?? "");
+            return answer();
+          }),
+        );
+        const registry = yield* atomRegistry();
+        const nobodyPairs = Atom.make(AsyncResult.initial<never>());
+        const atoms = createVerificationCodeAtoms(yield* makeAtomRuntime(state), () => nobodyPairs);
+        yield* use({ atoms, registry, posted });
+      }),
+    ),
+  );
+
 describe("Spec: Hosts that require a verification code", () => {
+  it.effect("reads the settings again after changing them", () => {
+    const box = Story.Host.define("env-settings", {
+      label: "Server",
+      httpBaseUrl: "http://100.101.102.90:3773",
+    });
+    const target = { environmentId: box.environmentId, input: null };
+    return Story.make({ name: "verification-code-settings", hosts: [box] })(
+      Client.registerBearer(box),
+      Client.awaitConnected(box),
+      withSettings("exempt an approved T3 Connect device", box, ({ atoms, registry, posted }) =>
+        Effect.gen(function* () {
+          const settings = atoms.settings(target);
+          yield* Effect.acquireRelease(
+            Effect.sync(() => registry.mount(settings)),
+            (unmount) => Effect.sync(unmount),
+          );
+          const needsCode = (value: VerificationCodeSettings | null) =>
+            value?.devices?.[0]?.codeRequired;
+          yield* awaitAtomSuccess(registry, settings, (value) => needsCode(value) === true);
+          const exempt = (connectCode: string) =>
+            Effect.promise(() =>
+              runAtomCommand(registry, atoms.exemptConnectDevice, {
+                environmentId: box.environmentId,
+                input: connectCode,
+              }),
+            );
+          expect(AsyncResult.isSuccess(yield* exempt("ZZZZ-ZZZZ"))).toBe(true);
+          expect(posted).toEqual([]);
+          expect(AsyncResult.isSuccess(yield* exempt("ABCD-EFGH"))).toBe(true);
+          expect(posted.map((body) => JSON.parse(body))).toEqual([
+            { id: "key:laptop", codeRequired: false },
+          ]);
+          yield* awaitAtomSuccess(registry, settings, (value) => needsCode(value) === false);
+        }).pipe(Effect.scoped),
+      ),
+    );
+  });
+
+  it.effect.each([
+    ["a missing path", () => new Response("Not Found", { status: 404 })],
+    ["its web app", () => new Response("<!doctype html>", { status: 200 })],
+  ] as const)("has no settings on a host that answers with %s", ([, response]) => {
+    const box = Story.Host.define("env-older", {
+      label: "Server",
+      httpBaseUrl: "http://100.101.102.90:3773",
+    });
+    return Story.make({ name: "verification-code-older-host", hosts: [box] })(
+      Client.registerBearer(box),
+      Client.awaitConnected(box),
+      withSettings(
+        "read the settings",
+        box,
+        ({ atoms, registry }) =>
+          Effect.gen(function* () {
+            const settings = atoms.settings({ environmentId: box.environmentId, input: null });
+            expect(yield* awaitAtomSuccess(registry, settings)).toBeNull();
+          }),
+        response,
+      ),
+    );
+  });
+
   it.effect("locks without retrying, connects after a right code, and locks when it drops", () => {
     const locked = Story.Host.define("env-locked", {
       label: "Server",

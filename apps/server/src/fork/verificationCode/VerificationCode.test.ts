@@ -1,4 +1,8 @@
-import { AuthAccessWriteScope, AuthRelayWriteScope } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthRelayWriteScope,
+  connectDeviceVerificationCode,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -8,6 +12,7 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as DeviceLocks from "./DeviceLocks.ts";
@@ -119,6 +124,28 @@ it.effect("lets only the host's own app see or change the settings", () =>
       }
     }
     expect((yield* service.settings(host)).devices).toHaveLength(2);
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("lists a T3 Connect device before its first session, by the code it showed", () =>
+  Effect.gen(function* () {
+    const service = yield* verificationCode;
+    const pairingGrants = yield* PairingGrantStore.PairingGrantStore;
+    const { host } = yield* requireCodes();
+    const thumbprint = "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDE";
+    const client = { deviceType: "desktop", label: "Office PC" } as const;
+    yield* pairingGrants.trustConnectDevice(thumbprint, client);
+    expect((yield* service.settings(host)).devices).toEqual([
+      {
+        id: DeviceLocks.deviceIdOfKey(thumbprint),
+        client,
+        connectCode: connectDeviceVerificationCode(thumbprint),
+        linkedEnvironment: false,
+        codeRequired: true,
+        stopped: false,
+        wrongCodes: 0,
+      },
+    ]);
   }).pipe(Effect.provide(layer())),
 );
 

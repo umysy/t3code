@@ -150,6 +150,7 @@ import {
   NetworkAccessDescription,
   PairingClientsList,
 } from "./AuthorizedClientsSettings";
+import { VerificationCodeSettings } from "~/fork/verificationCode/VerificationCodeSettings";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
   CloudLinkRow,
@@ -1489,6 +1490,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
+          {/* fork hook */}
+          {accessEnvironment ? (
+            <VerificationCodeSettings
+              environmentId={accessEnvironment.environmentId}
+              host={accessEnvironment.label}
+            />
+          ) : null}
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"

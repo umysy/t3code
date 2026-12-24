@@ -11,6 +11,7 @@ import { useState } from "react";
 import type { ServerPairingLinkRecord } from "~/environments/primary";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { ApproveConnectDeviceButton } from "~/fork/verificationCode/newDevices";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -111,11 +112,13 @@ export function ConnectDeviceApprovalSettings({
                 >
                   <T>Deny</T>
                 </Button>
-                <Button
-                  size="xs"
+                {/* fork hook */}
+                <ApproveConnectDeviceButton
+                  environmentId={environmentId}
+                  connectCode={connectRequest.verificationCode}
                   disabled={!canWrite || busy}
-                  onClick={() =>
-                    void run(request.id, async () => {
+                  onApprove={() =>
+                    run(request.id, async () => {
                       return reportFailure(
                         gt`Could not approve the device`,
                         await approve({ environmentId, input: { pairingLinkId: request.id } }),
@@ -125,7 +128,7 @@ export function ConnectDeviceApprovalSettings({
                   }
                 >
                   {busy ? gt`Saving…` : gt`Approve`}
-                </Button>
+                </ApproveConnectDeviceButton>
               </div>
             </div>
           </div>
