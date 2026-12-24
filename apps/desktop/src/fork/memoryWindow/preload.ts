@@ -34,7 +34,11 @@ export function startMemoryWindow(
 
   return {
     active,
-    setHosts: (hosts) => ipcRenderer.invoke(Channels.SET_HOSTS_CHANNEL, hosts),
+    setHosts: (hosts) => {
+      // The answer can be that this window goes away.
+      keepAppearance();
+      return ipcRenderer.invoke(Channels.SET_HOSTS_CHANNEL, hosts);
+    },
     getDeviceKey: () => ipcRenderer.invoke(Channels.GET_DEVICE_KEY_CHANNEL),
     setDeviceKey: (key) => ipcRenderer.invoke(Channels.SET_DEVICE_KEY_CHANNEL, key),
   };
