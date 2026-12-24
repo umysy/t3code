@@ -19,6 +19,8 @@ import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { useLockedHost } from "../fork/verificationCode/state"; // fork hook
+import { UnlockPage } from "../fork/verificationCode/Unlock"; // fork hook
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
@@ -100,6 +102,8 @@ export function ThreadRouteView({
   );
   const serverThreadRef = target.kind === "server" ? target.threadRef : null;
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
+  const lockableEnvironmentId = (serverThreadRef ?? draftSession)?.environmentId ?? null; // fork hook
+  const lockedHost = useLockedHost(lockableEnvironmentId); // fork hook
   // One view per thread: its own window has the chat, so this one offers the way back.
   const poppedOut = useThreadPopout(serverThreadRef) !== undefined;
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
@@ -267,6 +271,10 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
+  }
+  // fork hook
+  if (lockableEnvironmentId !== null && lockedHost !== null) {
+    view = <UnlockPage environmentId={lockableEnvironmentId} host={lockedHost} />;
   }
 
   return (

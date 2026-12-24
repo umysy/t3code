@@ -46,6 +46,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import { forgetWhenLocked, hideWhileLocked } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
@@ -2024,6 +2025,14 @@ const make = Effect.gen(function* () {
             entries.delete(key);
             if (entries.size === 0) activeResumes.delete(environmentId);
           }),
+      ).pipe(
+        // fork hook
+        Effect.tap((cache) =>
+          forgetWhenLocked(registry, parseThreadKey(key).environmentId, () => {
+            cache.snapshot = undefined;
+            cache.owner = undefined;
+          }),
+        ),
       ),
     idleTimeToLive: THREAD_SNAPSHOT_IDLE_TTL_MS,
   });
@@ -2063,8 +2072,12 @@ const make = Effect.gen(function* () {
       );
       yield* followStreamInEnvironment(
         environmentId,
-        Stream.unwrap(
-          makeEnvironmentThreadState(threadId, resume).pipe(Effect.map(SubscriptionRef.changes)),
+        // fork hook
+        hideWhileLocked(
+          Stream.unwrap(
+            makeEnvironmentThreadState(threadId, resume).pipe(Effect.map(SubscriptionRef.changes)),
+          ),
+          EMPTY_ENVIRONMENT_THREAD_STATE,
         ),
         {
           onRemoved: Stream.fromEffect(

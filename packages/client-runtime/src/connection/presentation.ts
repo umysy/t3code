@@ -5,6 +5,7 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
+import { presentLock } from "../fork/verificationCode/refusal.ts"; // fork hook
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
@@ -29,6 +30,8 @@ export interface EnvironmentConnectionPresentation {
    * says where to approve it and shows the code, and is not a failure.
    */
   readonly awaitingApproval?: true;
+  /** fork hook: set while the host wants a verification code from this device. */
+  readonly locked?: true;
 }
 
 /**
@@ -58,7 +61,10 @@ function failureError(
 
 export function presentConnectionState(
   state: SupervisorConnectionState,
+  host?: string,
 ): EnvironmentConnectionPresentation {
+  const lock = presentLock(state, host); // fork hook
+  if (lock !== undefined) return lock;
   if (
     (state.phase === "connecting" || state.phase === "backoff") &&
     state.lastFailure?.reason === "approval-pending"
@@ -110,6 +116,7 @@ export function connectionStatusText(
   resolve: M = mSource,
 ): string {
   const error = connectionErrorText(connection, resolve);
+  if (connection.locked && error) return error; // fork hook
   switch (connection.phase) {
     case "available":
       return resolve(msg({ context: "connection status" })`Available`);
@@ -141,6 +148,9 @@ export function connectionStatusTitle(
 ): string {
   if (connection.awaitingApproval) {
     return resolve(msg("Waiting for approval"));
+  }
+  if (connection.locked) {
+    return resolve(msg({ context: "a machine that wants a verification code" })`Locked`); // fork hook
   }
   if (connection.phase === "reconnecting" && connection.error) {
     return resolve(msg("Failed to connect. Reconnecting..."));

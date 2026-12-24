@@ -18,6 +18,8 @@ import {
   registerCommands,
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
+import { useLockedHost } from "../fork/verificationCode/state"; // fork hook
+import { UnlockPanel } from "../fork/verificationCode/Unlock"; // fork hook
 import { useQuietThreadShell } from "../state/entities";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
@@ -119,6 +121,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
   const shell = useQuietThreadShell(threadRef);
+  const lockedHost = useLockedHost(threadRef.environmentId); // fork hook
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.
   const unlistedDetail = useEnvironmentThread(
@@ -156,18 +159,22 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>{broadcasting ? APP_DISPLAY_NAME : shell?.title}</title>
+      <title>{broadcasting || lockedHost !== null ? APP_DISPLAY_NAME : shell?.title}</title>
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>
             <ConfirmDialogHost />
             <SharedTooltipProvider>
               <ComposerHandleContext value={composerRef}>
-                <ChatView
-                  environmentId={threadRef.environmentId}
-                  threadId={threadRef.threadId}
-                  routeKind="server"
-                />
+                {lockedHost !== null ? (
+                  <UnlockPanel environmentId={threadRef.environmentId} host={lockedHost} />
+                ) : (
+                  <ChatView
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    routeKind="server"
+                  />
+                )}
               </ComposerHandleContext>
             </SharedTooltipProvider>
           </PortalContainerContext>

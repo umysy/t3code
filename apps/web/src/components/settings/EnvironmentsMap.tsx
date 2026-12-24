@@ -1178,6 +1178,10 @@ function connectionStateText(
     case "unsupported":
       return gt`Client not supported`;
     case "error":
+      // fork hook
+      if (environment?.connection.locked) {
+        return gt({ context: "a machine that wants a verification code" })`Locked`;
+      }
       return gt`Connection failed`;
     case "offline":
       return gt`Offline`;

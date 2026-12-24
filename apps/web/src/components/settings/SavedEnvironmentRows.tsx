@@ -24,6 +24,7 @@ import {
   hasSavedBearerRoute,
   connectionErrorText,
   connectionStatusText,
+  connectionStatusTitle,
   environmentMcpUrl,
   localEnvironmentMcpUrl,
   type ConnectionCatalogEntry,
@@ -33,6 +34,7 @@ import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { UnlockButton } from "../../fork/verificationCode/Unlock"; // fork hook
 import { cn } from "../../lib/utils";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -104,6 +106,7 @@ export function savedBackendStatus(
   if (!environment.entry.enabled && environment.connection.phase !== "unsupported")
     return { text: resolve(msg({ context: "environment switched off" })`Off`), tone: "muted" };
   const { connection } = environment;
+  if (connection.locked) return { text: connectionStatusTitle(connection, resolve), tone: "muted" }; // fork hook
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "connected":
@@ -268,7 +271,9 @@ export function SavedBackendListRow({
       ? (connectionErrorText(environment.connection, messages) ??
         connectionStatusText(environment.connection, messages))
       : enabled
-        ? connectionStatusText(environment.connection, messages)
+        ? environment.connection.locked
+          ? status.text // fork hook
+          : connectionStatusText(environment.connection, messages)
         : gt`Switched off`
   }${
     versionMismatch
@@ -430,6 +435,10 @@ export function SavedBackendListRow({
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
           appearance="icon"
         />
+      ) : null}
+      {/* fork hook */}
+      {environment.connection.locked ? (
+        <UnlockButton environmentId={environmentId} host={environment.label} />
       ) : null}
       <span className="group/pin inline-flex">
         <SharedTooltipTrigger

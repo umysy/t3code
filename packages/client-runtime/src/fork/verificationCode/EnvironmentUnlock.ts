@@ -31,7 +31,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 export class EnvironmentUnlock extends Context.Service<
   EnvironmentUnlock,
   {
-    /** What keeps this device out right now, or undefined when nothing does anymore. */
+    /** What keeps this device out right now. When nothing does anymore, connects instead. */
     readonly lock: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<VerificationCodeLock | undefined, RemoteEnvironmentRequestError>;
@@ -90,6 +90,7 @@ const make = Effect.gen(function* () {
         timeoutMs: REQUEST_TIMEOUT_MS,
         request: ({ client, headers }) => client.session({ headers }),
       }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+      if (session.verificationCode === undefined) yield* passes.unlocked(environmentId, null);
       return session.verificationCode;
     }),
     unlock: Effect.fn("EnvironmentUnlock.unlock")(function* (environmentId, code) {

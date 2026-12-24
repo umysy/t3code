@@ -4,6 +4,8 @@ import { useGT } from "gt-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
+import { useLockedHost } from "../../fork/verificationCode/state"; // fork hook
+import { UnlockPanel } from "../../fork/verificationCode/Unlock"; // fork hook
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { linkedThreadRouteParams, linkedThreadSurface } from "../../linkedThreadSurface";
@@ -59,6 +61,7 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(threadRef);
+  const lockedHost = useLockedHost(threadRef.environmentId); // fork hook
   const snapshotLoaded = useEnvironmentShellHasSnapshot(threadRef.environmentId);
   const poppedOut = useThreadPopout(threadRef) !== undefined;
   const openFull = () => openThreadPage(threadRef);
@@ -68,6 +71,10 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
     openToolDiff: openFull,
     runShellCommand: openFull,
   };
+  // fork hook
+  if (lockedHost !== null) {
+    return <UnlockPanel environmentId={threadRef.environmentId} host={lockedHost} />;
+  }
   if (poppedOut) return <PoppedOutThreadState threadRef={threadRef} />;
   return shell === null ? (
     <p className="p-3 text-xs text-muted-foreground" role="status">

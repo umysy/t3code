@@ -13,6 +13,7 @@ import {
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
+import { LockedHostsInSidebar } from "../../fork/verificationCode/LockedHostsInSidebar"; // fork hook
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
@@ -340,6 +341,8 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
     <SidebarFooter className="@container">
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+        {/* fork hook */}
+        <LockedHostsInSidebar />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>

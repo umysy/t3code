@@ -35,6 +35,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import { hideWhileLocked } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import {
@@ -1351,7 +1352,11 @@ const make = Effect.gen(function* () {
       const state = yield* SubscriptionRef.make(EMPTY_SHELL_STATE);
       yield* followStreamInEnvironment(
         environmentId,
-        Stream.unwrap(makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes))),
+        // fork hook
+        hideWhileLocked(
+          Stream.unwrap(makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes))),
+          EMPTY_SHELL_STATE,
+        ),
         { onRemoved: Stream.make(EMPTY_SHELL_STATE) },
       ).pipe(
         Stream.runForEach((next) => SubscriptionRef.set(state, next)),

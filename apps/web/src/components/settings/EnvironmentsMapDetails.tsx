@@ -41,6 +41,7 @@ import {
   linkTroubleRank,
 } from "@t3tools/client-runtime/environments-map";
 import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
+import { UnlockButton } from "../../fork/verificationCode/Unlock"; // fork hook
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
 type GT = ReturnType<typeof useGT>;
@@ -623,14 +624,19 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted-foreground">{savedBackendStatus(environment, m).text}</span>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={phase === "connecting"}
-        onClick={() => void retryNow(environment.environmentId)}
-      >
-        {gt`Reconnect`}
-      </Button>
+      {/* fork hook */}
+      {environment.connection.locked ? (
+        <UnlockButton environmentId={environment.environmentId} host={environment.label} />
+      ) : (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={phase === "connecting"}
+          onClick={() => void retryNow(environment.environmentId)}
+        >
+          {gt`Reconnect`}
+        </Button>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   ConnectionTransientError,
   type SupervisorConnectionState,
 } from "./model.ts";
+import { verificationCodeRequiredError } from "../fork/verificationCode/refusal.ts";
 import {
   connectionStatusText,
   connectionStatusTitle,
@@ -157,5 +158,26 @@ describe("connection presentation", () => {
       "Approve this device on Mac mini. It shows code K7QM-2XFD.",
     );
     expect(connectionStatusTitle(awaitingApproval)).toBe("Waiting for approval");
+  });
+
+  it("shows a host that wants a verification code as locked, not as failed", () => {
+    const lastFailure = verificationCodeRequiredError({ via: "direct", traceId: "trace-locked" });
+    const locked = presentConnectionState(
+      supervisorState({ phase: "blocked", lastFailure }),
+      "Mac mini",
+    );
+    expect(locked).toMatchObject({ phase: "error", traceId: "trace-locked", locked: true });
+    expect(connectionStatusTitle(locked)).toBe("Locked");
+    // Phones cannot enter a code, so they show what to do instead.
+    expect(connectionStatusText(locked)).toBe(
+      "This device needs a code. Open T3 Code on Mac mini and set it to “No code needed”.",
+    );
+    // Asking the host again does not flicker, and being offline is its own state.
+    expect(
+      presentConnectionState(supervisorState({ phase: "connecting", lastFailure }), "Mac mini"),
+    ).toEqual(locked);
+    expect(
+      presentConnectionState(supervisorState({ phase: "offline", lastFailure }), "Mac mini"),
+    ).toEqual({ phase: "offline", error: null, traceId: null });
   });
 });

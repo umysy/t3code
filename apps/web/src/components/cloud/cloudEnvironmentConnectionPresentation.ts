@@ -1,5 +1,6 @@
 import {
   connectionStatusText,
+  connectionStatusTitle,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
 import { mSource, msg } from "gt-react";
@@ -17,6 +18,11 @@ export function presentSavedCloudEnvironmentConnection(
   connection: EnvironmentConnectionPresentation,
   resolve: MessageResolver = mSource,
 ): SavedCloudEnvironmentConnectionPresentation {
+  // fork hook
+  if (connection.locked) {
+    const locked = connectionStatusTitle(connection, resolve);
+    return { buttonLabel: locked, statusText: locked, tone: "idle" };
+  }
   switch (connection.phase) {
     case "connected":
       return {

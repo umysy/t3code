@@ -40,7 +40,10 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
   const relayOnly = routes.length === 1 && hasRelayRoute(environment.entry);
   const phase = environment.connection.phase;
   const diagnosis =
-    environment.entry.enabled && phase !== "connected" && phase !== "unsupported"
+    environment.entry.enabled &&
+    phase !== "connected" &&
+    phase !== "unsupported" &&
+    !environment.connection.locked // fork hook: nothing failed, and the row offers Unlock
       ? presentConnectionDiagnosis(
           {
             hostLabel: environment.label,

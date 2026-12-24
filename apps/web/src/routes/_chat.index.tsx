@@ -14,6 +14,8 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { useLockedHosts } from "../fork/verificationCode/state"; // fork hook
+import { UnlockAnyPage } from "../fork/verificationCode/Unlock"; // fork hook
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
@@ -50,6 +52,7 @@ function IndexDraftLanding() {
   const primary = usePrimaryEnvironment();
   const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
   const connected = useConnectedEnvironmentIds();
+  const anyLocked = useLockedHosts().size > 0; // fork hook
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   // Read at effect time; this page can stay mounted while the router is already navigating away.
@@ -118,6 +121,14 @@ function IndexDraftLanding() {
         }}
       />
     ) : null;
+  }
+  // fork hook
+  if (bootstrapped && anyLocked) {
+    return (
+      <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        <UnlockAnyPage />
+      </SidebarInset>
+    );
   }
   // A pending environment cannot prove the workspace is empty.
   return bootstrapped ? <NoProjectsHero /> : null;

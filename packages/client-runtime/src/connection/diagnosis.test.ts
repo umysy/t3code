@@ -151,6 +151,33 @@ describe("presentConnectionDiagnosis", () => {
     expect(revoked?.steps.join(" ")).toContain("access to Mac mini was revoked");
     expect(revoked?.facts).toContainEqual(["Cause", "session_revoked"]);
 
+    const locked = diagnose(
+      {
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        network: "online",
+        phase: "blocked",
+        attempt: 1,
+        lastFailure: mapRemoteEnvironmentError(
+          new EnvironmentAuthInvalidError({
+            code: "auth_invalid",
+            reason: "invalid_credential",
+            credentialFailureReason: "verification_code_required",
+            traceId: "trace-locked",
+          }),
+          "relay",
+        ),
+      },
+      "relay",
+    );
+    expect(locked?.headline).toBe("This device needs a code");
+    expect(locked?.steps).toEqual([
+      "On Mac mini, open Settings > Sharing & access and set this device to “No code needed”.",
+      "Then retry here. You don’t need to pair again.",
+    ]);
+    // The T3 Connect guide does not cover it.
+    expect(locked?.moreInfoUrl).toBeNull();
+
     const missing = diagnose(
       backoff(
         mapRemoteEnvironmentError(

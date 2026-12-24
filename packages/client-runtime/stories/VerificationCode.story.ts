@@ -1,18 +1,40 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { VerificationCodeRefusedError, VerificationCodeSettings } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadStreamItem,
+  ThreadId,
+  type VerificationCodeRefusedError,
+  type VerificationCodeSettings,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { EnvironmentUnlock } from "../src/fork/verificationCode/EnvironmentUnlock.ts";
 import { createVerificationCodeAtoms } from "../src/fork/verificationCode/settings.ts";
+import * as EnvironmentShells from "../src/state/environmentShells.ts";
+import * as EnvironmentThreads from "../src/state/environmentThreads.ts";
+import {
+  v2Projection,
+  v2ShellSnapshot,
+  v2ThreadId,
+  v2ThreadShell,
+} from "../src/state/orchestrationV2TestFixtures.ts";
 import { runAtomCommand } from "../src/state/runtime.ts";
 import {
   atomRegistry,
   awaitAtomSuccess,
+  awaitRef,
+  type ClientStoryState,
   type HostRef,
   makeAtomRuntime,
+  recordRpcStream,
 } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
@@ -157,7 +179,143 @@ const withSettings = (
     ),
   );
 
+const OTHER_THREAD_ID = ThreadId.make("thread-closed");
+const encodeShellItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellStreamItem));
+const encodeThreadItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+
+const projectionOf = ({ threadId }: Record<string, unknown>) =>
+  threadId === OTHER_THREAD_ID
+    ? { ...v2Projection, thread: { ...v2Projection.thread, id: OTHER_THREAD_ID } }
+    : v2Projection;
+
+/** What the sidebar and an open thread of `box` show, for as long as the story runs. */
+const watchThreads = (box: HostRef) => {
+  type Shown = { readonly list: string | null; readonly open: string | null };
+  let shown: SubscriptionRef.SubscriptionRef<Shown> | undefined;
+  const expectShown = (expected: Shown) =>
+    Story.do(`${box.environmentId} shows ${JSON.stringify(expected)}`, () =>
+      awaitRef(shown!, ({ list, open }) => list === expected.list && open === expected.open).pipe(
+        Effect.asVoid,
+      ),
+    );
+  const otherThread = (state: ClientStoryState) =>
+    Context.get(state.runtimeContext(), EnvironmentThreads.EnvironmentThreads)
+      .changes({ environmentId: box.environmentId, threadId: OTHER_THREAD_ID })
+      .pipe(Stream.map(({ data }) => Option.isSome(data)));
+  return {
+    openAndLeaveOther: Story.do(`open another thread of ${box.environmentId} and leave`, (state) =>
+      otherThread(state).pipe(Stream.filter(Boolean), Stream.runHead, Effect.asVoid),
+    ),
+    expectOther: (expected: "remembered" | "forgotten") =>
+      Story.do(`the thread left on ${box.environmentId} is ${expected}`, (state) =>
+        Effect.gen(function* () {
+          const shown = yield* Stream.runHead(otherThread(state));
+          expect(shown).toEqual(Option.some(expected === "remembered"));
+        }),
+      ),
+    open: Story.do(`open a thread of ${box.environmentId}`, (state) =>
+      Effect.gen(function* () {
+        yield* recordRpcStream<OrchestrationV2ShellStreamItem>(
+          state.host(box),
+          ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+          {
+            encode: encodeShellItem,
+            onSub: (sub) =>
+              sub.send({ kind: "snapshot", snapshot: v2ShellSnapshot }, { kind: "synchronized" }),
+          },
+        );
+        yield* recordRpcStream<OrchestrationV2ThreadStreamItem>(
+          state.host(box),
+          ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+          {
+            encode: encodeThreadItem,
+            onSub: (sub) =>
+              sub.send(
+                { kind: "snapshot", snapshotSequence: 1, projection: projectionOf(sub.input) },
+                { kind: "synchronized" },
+              ),
+          },
+        );
+        const current = yield* SubscriptionRef.make<Shown>({ list: null, open: null });
+        shown = current;
+        const { environmentId } = box;
+        const context = state.runtimeContext();
+        yield* Context.get(context, EnvironmentShells.EnvironmentShells)
+          .changes(environmentId)
+          .pipe(
+            Stream.runForEach(({ snapshot }) => {
+              const list = Option.getOrNull(snapshot)?.threads[0]?.title ?? null;
+              return SubscriptionRef.update(current, (value) => ({ ...value, list }));
+            }),
+            Effect.forkScoped,
+          );
+        yield* Context.get(context, EnvironmentThreads.EnvironmentThreads)
+          .changes({ environmentId, threadId: v2ThreadId })
+          .pipe(
+            Stream.runForEach(({ data }) => {
+              const open = Option.getOrNull(data)?.thread.title ?? null;
+              return SubscriptionRef.update(current, (value) => ({ ...value, open }));
+            }),
+            Effect.forkScoped,
+          );
+      }),
+    ),
+    expectVisible: expectShown({ list: v2ThreadShell.title, open: v2Projection.thread.title }),
+    expectHidden: expectShown({ list: null, open: null }),
+    expectCached: (expected: boolean) =>
+      Story.do(`${box.environmentId} is ${expected ? "" : "not "}in the cache`, ({ storage }) => {
+        expect({
+          list: storage.shellCache.has(box.environmentId),
+          threads: [...storage.threadCache.keys()].some((key) => key.startsWith(box.environmentId)),
+        }).toEqual({ list: expected, threads: expected });
+      }),
+  };
+};
+
 describe("Spec: Hosts that require a verification code", () => {
+  it.effect("shows no threads of a locked host, and leaves the other hosts alone", () => {
+    const locked = Story.Host.define("env-hidden", {
+      label: "Server",
+      httpBaseUrl: "http://100.101.102.90:3773",
+    });
+    const open = Story.Host.define("env-shown", {
+      label: "Home PC",
+      httpBaseUrl: "http://100.101.102.91:3773",
+    });
+    const lockedThreads = watchThreads(locked);
+    const openThreads = watchThreads(open);
+    return Story.make({ name: "verification-code-hides-threads", hosts: [locked, open] })(
+      requireCode(locked),
+      Client.registerBearer(locked, { bearerToken: "paired" }),
+      Client.registerBearer(open),
+      Client.awaitPhase(locked, "blocked"),
+      Client.awaitConnected(open),
+      lockedThreads.open,
+      openThreads.open,
+      openThreads.expectVisible,
+      enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
+      lockedThreads.expectVisible,
+      Story.advance("5 minutes"),
+      lockedThreads.expectCached(true),
+      lockedThreads.openAndLeaveOther,
+      lockedThreads.expectOther("remembered"),
+
+      Story.Host.dropSockets(locked),
+      Client.awaitPhase(locked, "backoff"),
+      Story.advance("1 second"),
+      Client.awaitPhase(locked, "blocked"),
+      lockedThreads.expectHidden,
+      lockedThreads.expectCached(false),
+      lockedThreads.expectOther("forgotten"),
+      openThreads.expectVisible,
+      Story.advance("5 minutes"),
+      openThreads.expectCached(true),
+
+      enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
+      lockedThreads.expectVisible,
+    );
+  });
+
   it.effect("reads the settings again after changing them", () => {
     const box = Story.Host.define("env-settings", {
       label: "Server",
@@ -253,6 +411,44 @@ describe("Spec: Hosts that require a verification code", () => {
       expectLocked(locked),
       ticketTokens(locked, ["paired", PASS, "paired"]),
       Client.expectConnected(open, { generation: 1 }),
+    );
+  });
+
+  it.effect.each([
+    ["on a retry", (box: HostRef) => Client.retryNow(box)],
+    [
+      "when an open lock screen asks again",
+      (box: HostRef) =>
+        Story.do("ask what keeps this device out", (state) =>
+          Effect.gen(function* () {
+            const unlock = Context.get(state.runtimeContext(), EnvironmentUnlock);
+            expect(yield* unlock.lock(box.environmentId)).toBeUndefined();
+          }),
+        ),
+    ],
+  ] as const)("connects an exempted device without pairing again, %s", ([, again]) => {
+    const box = Story.Host.define("env-exempted", {
+      label: "Server",
+      httpBaseUrl: "http://100.101.102.90:3773",
+    });
+    return Story.make({ name: "verification-code-exempted", hosts: [box] })(
+      requireCode(box),
+      Client.registerBearer(box, { bearerToken: "paired" }),
+      Client.awaitPhase(box, "blocked"),
+      expectLocked(box),
+      Story.Host.configure(box, "exempts this device", (host) => {
+        host.setHttpHandler(TICKET_PATH, () =>
+          Effect.succeed(
+            Response.json({ ticket: "ticket", expiresAt: "2099-01-01T00:00:00.000Z" }),
+          ),
+        );
+        host.setHttpHandler("/api/auth/session", () =>
+          Effect.succeed(Response.json({ authenticated: true, auth: host.serverConfig.auth })),
+        );
+      }),
+      again(box),
+      Client.awaitConnected(box),
+      ticketTokens(box, ["paired", "paired"]),
     );
   });
 

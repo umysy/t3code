@@ -11,6 +11,7 @@ import type {
   ConnectionHop,
   SupervisorConnectionState,
 } from "./model.ts";
+import { lockedHeadline, lockedSteps } from "../fork/verificationCode/refusal.ts"; // fork hook
 import { presentConnectionState } from "./presentation.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -112,6 +113,8 @@ function headline(
       return resolve(msg("This device is still loading its T3 Connect sign-in"));
     case "approval_pending":
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
+    case "verification_code_required": // fork hook
+      return lockedHeadline(resolve);
     case "outdated":
       return resolve(msg`${{ host }} runs an older T3 Code`);
     case "clock_skew":
@@ -211,6 +214,8 @@ function steps(
         ),
       ];
     }
+    case "verification_code_required": // fork hook
+      return lockedSteps(host, resolve);
     case "outdated":
       return [resolve(msg`Update T3 Code on ${{ host }}.`)];
     case "clock_skew":
@@ -349,8 +354,10 @@ function steps(
 function helpSection(
   located: Located,
   failure: ConnectionAttemptError | null,
-): T3ConnectTroubleshootingSection {
+): T3ConnectTroubleshootingSection | null {
   switch (located.cause) {
+    case "verification_code_required": // fork hook
+      return null;
     case "offline":
       return "this-device-cant-reach-t3-connect";
     case "outdated":
@@ -483,6 +490,8 @@ export function presentConnectionDiagnosis(
   add(resolve(msg("Host version")), input.serverVersion);
   add(resolve(msg({ context: "diagnostics field label" })`Error`), failure?.detail);
   add(resolve(msg("Trace ID")), failure?.traceId);
+  const section =
+    relayPath || located.cause === "session_pending" ? helpSection(located, failure) : null;
 
   return {
     headline: headline(host, located, failure, resolve),
@@ -491,10 +500,7 @@ export function presentConnectionDiagnosis(
     hops,
     steps: steps(host, located, failure, relayPath, resolve),
     facts,
-    moreInfoUrl:
-      relayPath || located.cause === "session_pending"
-        ? t3ConnectTroubleshootingUrl(helpSection(located, failure))
-        : null,
+    moreInfoUrl: section === null ? null : t3ConnectTroubleshootingUrl(section),
   };
 }
 

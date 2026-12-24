@@ -12,6 +12,8 @@ import {
   useClientSettings,
   useClientSettingsHydrationStatus,
 } from "../../hooks/useSettings";
+import { useLockedHost } from "../../fork/verificationCode/state"; // fork hook
+import { UnlockPage } from "../../fork/verificationCode/Unlock"; // fork hook
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
@@ -21,6 +23,7 @@ import {
   transitionFirstRunGateState,
   type FirstRunGateState,
 } from "../../onboarding/firstRun.logic";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
@@ -148,6 +151,8 @@ export function FirstRunGate({
     stalled: false,
   }));
   const { decision, stalled } = gateState;
+  const catalogPrimaryId = usePrimaryEnvironmentId(); // fork hook
+  const lockedPrimary = useLockedHost(catalogPrimaryId); // fork hook
   const settingsReadFailed = hydrationStatus === "failed" || hydrationStatus === "retrying";
   // The server's sole cwd-bootstrap project/thread still counts as fresh so npx t3 users see onboarding.
   const serverCwd = serverConfig?.cwd ?? null;
@@ -223,6 +228,14 @@ export function FirstRunGate({
   }
   if (decision === "wizard" && !wizardOwnsRoute) {
     return children;
+  }
+  // fork hook: a locked server cannot say whether this is a first run
+  if (decision !== "app" && catalogPrimaryId !== null && lockedPrimary !== null) {
+    return (
+      <main className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
+        <UnlockPage environmentId={catalogPrimaryId} host={lockedPrimary} />
+      </main>
+    );
   }
   if (decision !== "app") {
     return stalled ? <FirstRunRecovery reason="connection" /> : null;
