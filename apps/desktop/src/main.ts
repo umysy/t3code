@@ -286,13 +286,4 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
 
-const officeOrigin = HostProcess.Environment.defaultValue().T3CODE_DESKTOP_OFFICE_ORIGIN;
-if (officeOrigin === undefined) {
-  DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
-} else {
-  void import("./OfficeDesktop.ts")
-    .then(({ runOfficeDesktop }) =>
-      runOfficeDesktop(officeOrigin, HostProcess.Platform.defaultValue()),
-    )
-    .catch(() => Electron.app.exit(1));
-}
+DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);

@@ -5171,14 +5171,8 @@ export const makeWsRoute = <E, R>(
           }),
         ),
       );
-      const office = session.subject === EnvironmentAuth.OFFICE_SESSION_SUBJECT;
       return yield* Effect.acquireUseRelease(
-        Effect.gen(function* () {
-          if (office && !(yield* serverAuth.claimOfficeSocket(session))) {
-            return yield* failEnvironmentAuthInvalid("invalid_credential");
-          }
-          yield* sessions.markConnected(session.sessionId);
-        }),
+        sessions.markConnected(session.sessionId),
         () =>
           Effect.raceFirst(
             framedRpcWebSocketHttpEffect,
@@ -5190,12 +5184,7 @@ export const makeWsRoute = <E, R>(
               }),
             ),
           ),
-        () =>
-          office
-            ? serverAuth
-                .closeOfficeSocket(session)
-                .pipe(Effect.andThen(sessions.markDisconnected(session.sessionId)))
-            : sessions.markDisconnected(session.sessionId),
+        () => sessions.markDisconnected(session.sessionId),
       );
     }).pipe(
       Effect.catchTags({

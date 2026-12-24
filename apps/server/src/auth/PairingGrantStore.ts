@@ -250,8 +250,6 @@ export type BootstrapCredentialChange =
 export class PairingGrantStore extends Context.Service<
   PairingGrantStore,
   {
-    /** Whether only the desktop app that launched this server can hold the credential. Spends nothing. */
-    readonly isDesktopBootstrapCredential: (credential: string) => Effect.Effect<boolean>;
     readonly issueOneTimeToken: (input?: {
       readonly ttl?: Duration.Duration;
       readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
@@ -409,7 +407,7 @@ const make = Effect.gen(function* () {
   // Accept tokens derived from the rotating desktop secret; older desktops send only a token.
   const desktopBootstrapSecret = config.desktopBootstrapSecret;
   const mac = yield* Mac.Mac;
-  const isRotatingDesktopToken = (credential: string, nowMs: number) =>
+  const consumeRotatingDesktopToken = (credential: string, nowMs: number) =>
     desktopBootstrapSecret === undefined
       ? Effect.succeed(false)
       : isValidDesktopBootstrapToken(desktopBootstrapSecret, credential, nowMs).pipe(
@@ -429,14 +427,6 @@ const make = Effect.gen(function* () {
       remainingUses: "unbounded",
     });
   }
-
-  const isDesktopBootstrapCredential: PairingGrantStore["Service"]["isDesktopBootstrapCredential"] =
-    Effect.fn("PairingGrantStore.isDesktopBootstrapCredential")(function* (credential) {
-      const now = yield* DateTime.now;
-      if (yield* isRotatingDesktopToken(credential, now.epochMilliseconds)) return true;
-      const seeded = (yield* Ref.get(seededGrantsRef)).get(credential);
-      return seeded?.method === "desktop-bootstrap" && DateTime.isLessThan(now, seeded.expiresAt);
-    });
 
   const listActive: PairingGrantStore["Service"]["listActive"] = Effect.fn(
     "PairingGrantStore.listActive",
@@ -546,7 +536,7 @@ const make = Effect.gen(function* () {
   const consume: PairingGrantStore["Service"]["consume"] = Effect.fn("PairingGrantStore.consume")(
     function* (credential, input) {
       const now = yield* DateTime.now;
-      if (yield* isRotatingDesktopToken(credential, now.epochMilliseconds)) {
+      if (yield* consumeRotatingDesktopToken(credential, now.epochMilliseconds)) {
         return {
           method: "desktop-bootstrap",
           scopes: AuthAdministrativeClientScopes,
@@ -858,7 +848,6 @@ const make = Effect.gen(function* () {
     });
 
   return PairingGrantStore.of({
-    isDesktopBootstrapCredential,
     issueOneTimeToken,
     findPendingConnect,
     recordConnectRequestClient,

@@ -1,8 +1,6 @@
 import type {
   AuthAccessSnapshot,
-  AuthAddOfficeTrustedDeviceInput,
   AuthApproveConnectDeviceInput,
-  AuthRemoveOfficeTrustedDeviceInput,
   AuthRevokeConnectDeviceInput,
   AuthAccessStreamEvent,
   AuthAccessStreamSnapshotEvent,
@@ -158,41 +156,6 @@ export function createAuthEnvironmentAtoms<R, E>(
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
           request: ({ client, headers }) => client.revokeConnectDevice({ headers, payload: input }),
         }),
-    }),
-    listOfficeTrustedDevices: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-list-office-trusted-devices",
-      execute: (_input: null) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "GET",
-          url: (urls) => urls.listOfficeTrustedDevices(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.listOfficeTrustedDevices({ headers }),
-        }).pipe(Effect.map((result) => result.devices)),
-    }),
-    addOfficeTrustedDevice: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-add-office-trusted-device",
-      execute: (input: AuthAddOfficeTrustedDeviceInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.addOfficeTrustedDevice(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) =>
-            client.addOfficeTrustedDevice({ headers, payload: input }),
-        }).pipe(Effect.map((result) => result.device)),
-    }),
-    removeOfficeTrustedDevice: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-remove-office-trusted-device",
-      execute: (input: AuthRemoveOfficeTrustedDeviceInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.removeOfficeTrustedDevice(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) =>
-            client.removeOfficeTrustedDevice({ headers, payload: input }),
-        }).pipe(Effect.map((result) => result.removed)),
     }),
     accessChanges: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:auth-access-changes",

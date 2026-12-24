@@ -49,7 +49,6 @@ import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
-import { OfficeTrustedDevicesSettings } from "./OfficeTrustedDevicesSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
@@ -449,8 +448,6 @@ function ConnectionsSettingsContent({
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
-  const canManageOfficeTrustedDevices =
-    accessSessionState?.data?.canManageOfficeTrustedDevices === true;
   const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
@@ -1552,13 +1549,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               devices={connectDevices}
               canWrite={canWriteAccess}
               requestRevoke={requestConnectRevoke}
-            />
-          ) : null}
-          {canReadAccess && canManageOfficeTrustedDevices ? (
-            <OfficeTrustedDevicesSettings
-              environmentId={accessEnvironmentId}
-              connectDevices={connectDevices}
-              canWrite={canWriteAccess}
             />
           ) : null}
           <RevokeConnectDeviceDialog

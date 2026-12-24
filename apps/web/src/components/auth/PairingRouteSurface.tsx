@@ -42,8 +42,7 @@ export function PairingRouteSurface({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const office = auth.officeSessionRequired === true;
-  const [autoPairToken] = useState(() => (office ? undefined : peekPairingTokenFromUrl()));
+  const [autoPairToken] = useState(peekPairingTokenFromUrl);
   const [credential, setCredential] = useState(autoPairToken ?? "");
   const [errorMessage, setErrorMessage] = useState(initialErrorMessage ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -93,28 +92,24 @@ export function PairingRouteSurface({
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title={office ? gt`Sign in` : gt`Pair with this environment`}
-        description={office ? undefined : describeAuthGate(auth.bootstrapMethods, messages)}
+        title={gt`Pair with this environment`}
+        description={describeAuthGate(auth.bootstrapMethods, messages)}
       />
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="pairing-token">
-            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- Authenticator product name */}
-            {office ? "Google Authenticator" : <T>Pairing token</T>}
+            <T>Pairing token</T>
           </label>
           <Input
             id="pairing-token"
             autoCapitalize="none"
             autoComplete="off"
             autoCorrect="off"
-            inputMode={office ? "numeric" : undefined}
-            maxLength={office ? 6 : undefined}
-            type={office ? "password" : undefined}
             disabled={isSubmitting}
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
-            placeholder={office ? undefined : gt`Paste a one-time token or pairing secret`}
+            placeholder={gt`Paste a one-time token or pairing secret`}
             spellCheck={false}
             data-broadcast-field
             value={credential}
@@ -129,7 +124,7 @@ export function PairingRouteSurface({
 
         <div className="flex flex-wrap gap-2">
           <Button disabled={isSubmitting} size="sm" type="submit">
-            {isSubmitting && !office ? gt`Pairing...` : gt`Continue`}
+            {isSubmitting ? gt`Pairing...` : gt`Continue`}
           </Button>
           <Button
             disabled={isSubmitting}
@@ -142,11 +137,9 @@ export function PairingRouteSurface({
         </div>
       </form>
 
-      {office ? null : (
-        <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-          {describeSupportedMethods(auth.bootstrapMethods, messages)}
-        </div>
-      )}
+      <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+        {describeSupportedMethods(auth.bootstrapMethods, messages)}
+      </div>
     </StandalonePage>
   );
 }

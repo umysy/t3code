@@ -118,16 +118,7 @@ export async function installEnvironmentHttpTest(scenario: EnvironmentHttpTestSc
             .handle("revokeClient", () => unexpectedEndpoint("auth.revokeClient"))
             .handle("revokeOtherClients", () => unexpectedEndpoint("auth.revokeOtherClients"))
             .handle("approveConnectDevice", () => unexpectedEndpoint("auth.approveConnectDevice"))
-            .handle("revokeConnectDevice", () => unexpectedEndpoint("auth.revokeConnectDevice"))
-            .handle("listOfficeTrustedDevices", () =>
-              unexpectedEndpoint("auth.listOfficeTrustedDevices"),
-            )
-            .handle("addOfficeTrustedDevice", () =>
-              unexpectedEndpoint("auth.addOfficeTrustedDevice"),
-            )
-            .handle("removeOfficeTrustedDevice", () =>
-              unexpectedEndpoint("auth.removeOfficeTrustedDevice"),
-            ),
+            .handle("revokeConnectDevice", () => unexpectedEndpoint("auth.revokeConnectDevice")),
         ),
       ]),
       Effect.provideService(EnvironmentAuthenticatedAuth, authenticatedAuth),
