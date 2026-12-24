@@ -1,7 +1,8 @@
 # Show each real account once in Usage
 
-Status: ready-for-agent
-Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30; not implemented yet. Do together with `.scratch/cma-redeem-reset-credits/spec.md`.
+Status: done
+Implemented in 36f1ba46d2 (2026-12-01), on `fork/main` and in 0.1.17-fork.2.
+Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30. Do together with `.scratch/cma-redeem-reset-credits/spec.md`.
 
 ## Problem
 

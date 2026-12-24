@@ -1,7 +1,8 @@
 # Reveal account e-mails consistently in Usage
 
-Status: ready-for-agent
-Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30; not implemented yet.
+Status: done
+Implemented in 8c8f99182c (2026-12-02), on `fork/main` and in 0.1.17-fork.2.
+Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30.
 
 ## Problem
 

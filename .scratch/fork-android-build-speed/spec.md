@@ -1,7 +1,8 @@
 # Speed up the fork's Android release build
 
-Status: needs-info
-Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30; not implemented yet.
+Status: done
+Implemented in 26ea5fd25b (2026-12-02): arm64-v8a only, Gradle cache and ccache. On `fork/main` and in 0.1.17-fork.2.
+Target: next fork release (after 0.1.13-fork.5). Recorded 2026-11-30.
 
 ## Problem
 

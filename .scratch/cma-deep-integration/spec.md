@@ -1,7 +1,8 @@
 # Make CMA a first-class part of T3 instead of an external tool
 
-Status: needs-info
-Recorded 2026-12-01; not implemented yet. Design it with the user in a grill-with-docs session (grilling plus domain-modeling) before any implementation.
+Status: done
+Implemented in 589d95f461 (2026-12-03, `apps/server/src/fork/accountPool/`), on `fork/main` and in 0.1.17-fork.2. The text below is the original request.
+Recorded 2026-12-01. Design it with the user in a grill-with-docs session (grilling plus domain-modeling) before any implementation.
 
 ## The user's request
 

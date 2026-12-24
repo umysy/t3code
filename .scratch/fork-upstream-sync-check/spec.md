@@ -1,6 +1,7 @@
 # Upstream sync check for the fork
 
-Status: ready-for-human
+Status: done
+Superseded: official v0.1.17 was merged for real in e95a4e71f6 (2026-12-22).
 Recorded 2026-12-01. A trial only; no branch was changed.
 
 ## Trial merge
