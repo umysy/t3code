@@ -769,10 +769,43 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         // Foreground silent-socket stall detection replaces socket under 15s on an unanswered RPC without restoring pongs/probes.
         Connection.setEndpoint(mobileBox, { suppressPong: true }),
         Story.Host.setProbeBehavior(mobileBox, { mode: "silent" }),
+        Connection.watchPhases(mobileBox),
         Connection.sendPendingRpc(mobileBox),
         Story.advance("4 seconds"),
         Story.Client.awaitConnected(mobileBox, { minGeneration: 2 }),
         Story.Client.expectConnected(mobileBox, { generation: 2 }),
+        Connection.expectWatchedPhases(mobileBox, { all: "connected" }),
+      );
+    },
+  );
+
+  it.effect(
+    "keeps a stalled tailnet session on screen until it answers, and reconnects openly when no replacement connects",
+    () => {
+      const box = Story.Host.define("env-tailnet-stall", {
+        label: "Tailnet Stall",
+        httpBaseUrl: "http://100.64.0.10:3773",
+      });
+
+      return Story.make({ name: "tailnet-stall-in-foreground", hosts: [box] })(
+        Story.Client.registerBearer(box, { bearerToken: "tail-tok" }),
+        Story.Client.awaitConnected(box, { minGeneration: 1 }),
+
+        // The live socket answers after 6 seconds, before its replacement opens.
+        Connection.watchPhases(box),
+        Connection.setEndpoint(box, { suppressPong: true, socketOpenDelay: "5 seconds" }),
+        Story.Host.setProbeBehavior(box, { mode: "ok", delay: "6 seconds" }),
+        Connection.sendPendingRpc(box),
+        Story.advance("10 seconds"),
+        Story.Client.expectConnected(box, { generation: 1 }),
+        Connection.expectWatchedPhases(box, { all: "connected" }),
+
+        // The host refuses new sockets while the live one stays silent.
+        Connection.setEndpoint(box, { failSocketOpen: true, socketOpenDelay: null }),
+        Story.Host.setProbeBehavior(box, { mode: "silent" }),
+        Connection.sendPendingRpc(box),
+        Story.advance("6 seconds"),
+        Story.Client.awaitPhase(box, "backoff"),
       );
     },
   );

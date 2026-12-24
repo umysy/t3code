@@ -1348,6 +1348,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       let recheck = false;
       let longResume = isLongResume(next);
       let resuming = isResume(next);
+      let foundSilent = false;
       const startSilentSocketCheck = Effect.gen(function* () {
         silentSocket = yield* Effect.forkChild(awaitSilentSocket(lease, routeKind, longResume));
         recheck = false;
@@ -1395,11 +1396,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           (replacementDue ? Fiber.join(replacementDue) : Effect.never).pipe(
             Effect.as({ _tag: "ReplacementDue" as const }),
           ),
-          // A replacement that fails decides nothing: the probe still does.
+          // A replacement that fails decides nothing unless the socket was
+          // already found silent: otherwise the probe still does.
           (replacement ? Fiber.await(replacement) : Effect.never).pipe(
             Effect.flatMap((exit) =>
-              Exit.isSuccess(exit)
-                ? Effect.succeed({ _tag: "ReplacementReady" as const })
+              Exit.isSuccess(exit) || foundSilent
+                ? Effect.succeed({
+                    _tag: "ReplacementSettled" as const,
+                    connected: Exit.isSuccess(exit),
+                  })
                 : Effect.never,
             ),
           ),
@@ -1410,9 +1415,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           replacement = yield* connectReplacement(lease).pipe(Effect.forkIn(supervisorScope));
           continue;
         }
-        if (probeEvent._tag === "ReplacementReady") {
+        if (probeEvent._tag === "ReplacementSettled") {
           yield* stopSilentSocketCheck;
-          replacementReady = true;
+          replacementReady = probeEvent.connected;
           return true;
         }
         if (probeEvent._tag === "SocketAlive") {
@@ -1434,8 +1439,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         if (probeEvent._tag === "SocketSilent") {
           // The host is reachable, so replace the socket at once, even while
           // the network reports offline.
-          yield* stopSilentSocketCheck;
-          return true;
+          silentSocket = undefined;
+          if (resuming) return true;
+          // In the foreground the socket is often only stalled, so it stays on
+          // screen until its replacement connects or it answers.
+          foundSilent = true;
+          if (replacement === undefined) {
+            yield* Ref.set(replacementSynchronizedRoutes, 0);
+            replacement = yield* connectReplacement(lease).pipe(Effect.forkIn(supervisorScope));
+          }
+          continue;
         }
         if (probeEvent._tag === "TimedOut") {
           if (toleratesMiss) {
