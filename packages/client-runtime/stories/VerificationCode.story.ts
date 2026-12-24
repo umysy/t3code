@@ -4,6 +4,7 @@ import {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadStreamItem,
   ThreadId,
+  VERIFICATION_CODE_RECONNECT_WITHIN,
   type VerificationCodeRefusedError,
   type VerificationCodeSettings,
 } from "@t3tools/contracts";
@@ -112,6 +113,18 @@ const enterCode = (
       expect(Result.merge(answer)).toMatchObject(expected);
     }),
   );
+
+/** Nothing gets through for as long as an unlocked device may be away, then the network is back. */
+const outlastUnlock = (box: HostRef) =>
+  [
+    Connection.setEndpoint(box, { failSocketOpen: true }),
+    Story.Host.dropSockets(box),
+    Client.awaitPhase(box, "backoff"),
+    Story.advance(VERIFICATION_CODE_RECONNECT_WITHIN),
+    Connection.setEndpoint(box, { failSocketOpen: false }),
+    Client.retryNow(box),
+    Client.awaitPhase(box, "blocked"),
+  ] as const;
 
 const expectLocked = (box: HostRef) =>
   Connection.expectState(box, {
@@ -300,10 +313,7 @@ describe("Spec: Hosts that require a verification code", () => {
       lockedThreads.openAndLeaveOther,
       lockedThreads.expectOther("remembered"),
 
-      Story.Host.dropSockets(locked),
-      Client.awaitPhase(locked, "backoff"),
-      Story.advance("1 second"),
-      Client.awaitPhase(locked, "blocked"),
+      ...outlastUnlock(locked),
       lockedThreads.expectHidden,
       lockedThreads.expectCached(false),
       lockedThreads.expectOther("forgotten"),
@@ -378,41 +388,46 @@ describe("Spec: Hosts that require a verification code", () => {
     );
   });
 
-  it.effect("locks without retrying, connects after a right code, and locks when it drops", () => {
-    const locked = Story.Host.define("env-locked", {
-      label: "Server",
-      httpBaseUrl: "http://100.101.102.90:3773",
-    });
-    const open = Story.Host.define("env-open", {
-      label: "Home PC",
-      httpBaseUrl: "http://100.101.102.91:3773",
-    });
-    return Story.make({ name: "verification-code-bearer", hosts: [locked, open] })(
-      requireCode(locked),
-      Client.registerBearer(locked, { bearerToken: "paired" }),
-      Client.registerBearer(open),
-      Client.awaitPhase(locked, "blocked"),
-      Client.awaitConnected(open),
-      expectLocked(locked),
-      Story.advance("1 hour"),
-      ticketTokens(locked, ["paired"]),
+  it.effect(
+    "locks without retrying, connects after a right code, and outlives a short drop",
+    () => {
+      const locked = Story.Host.define("env-locked", {
+        label: "Server",
+        httpBaseUrl: "http://100.101.102.90:3773",
+      });
+      const open = Story.Host.define("env-open", {
+        label: "Home PC",
+        httpBaseUrl: "http://100.101.102.91:3773",
+      });
+      return Story.make({ name: "verification-code-bearer", hosts: [locked, open] })(
+        requireCode(locked),
+        Client.registerBearer(locked, { bearerToken: "paired" }),
+        Client.registerBearer(open),
+        Client.awaitPhase(locked, "blocked"),
+        Client.awaitConnected(open),
+        expectLocked(locked),
+        Story.advance("1 hour"),
+        ticketTokens(locked, ["paired"]),
 
-      enterCode(locked, "000000", { reason: "wrong_code" }),
-      expectLocked(locked),
-      enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
-      Client.awaitConnected(locked),
-      ticketTokens(locked, ["paired", PASS]),
-      expectPassNotStored,
+        enterCode(locked, "000000", { reason: "wrong_code" }),
+        expectLocked(locked),
+        enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
+        Client.awaitConnected(locked),
+        ticketTokens(locked, ["paired", PASS]),
+        expectPassNotStored,
 
-      Story.Host.dropSockets(locked),
-      Client.awaitPhase(locked, "backoff"),
-      Story.advance("1 second"),
-      Client.awaitPhase(locked, "blocked"),
-      expectLocked(locked),
-      ticketTokens(locked, ["paired", PASS, "paired"]),
-      Client.expectConnected(open, { generation: 1 }),
-    );
-  });
+        Story.Host.dropSockets(locked),
+        Client.awaitPhase(locked, "backoff"),
+        Story.advance("1 second"),
+        Client.awaitConnected(locked),
+        ticketTokens(locked, ["paired", PASS, PASS]),
+
+        ...outlastUnlock(locked),
+        expectLocked(locked),
+        Client.expectConnected(open, { generation: 1 }),
+      );
+    },
+  );
 
   it.effect.each([
     ["on a retry", (box: HostRef) => Client.retryNow(box)],

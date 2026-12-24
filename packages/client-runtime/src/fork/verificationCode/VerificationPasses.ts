@@ -1,7 +1,8 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, VERIFICATION_CODE_RECONNECT_WITHIN } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -67,7 +68,7 @@ export class VerificationPasses extends Context.Service<
       environmentId: EnvironmentId,
       pass: Pick<VerificationPass, "accessToken">,
     ) => Effect.Effect<void>;
-    /** Forgets the pass once the last connection that uses it closes, as the host does. */
+    /** Forgets the pass once the last connection that uses it stays closed, as the host does. */
     readonly heldByConnection: (
       environmentId: EnvironmentId,
       pass: Pick<VerificationPass, "accessToken">,
@@ -83,6 +84,7 @@ const make = Effect.gen(function* () {
   const windows = yield* OtherWindows;
   const passes = new Map<EnvironmentId, VerificationPass>();
   const connections = new Map<string, number>();
+  const awaitingReconnect = yield* FiberMap.make<string>();
   const lockedRoutes = new Map<EnvironmentId, LockedRoute>();
   const wanted = new Map<EnvironmentId, Deferred.Deferred<void>>();
   const unlocks = yield* PubSub.unbounded<EnvironmentId>();
@@ -148,7 +150,14 @@ const make = Effect.gen(function* () {
           const left = (connections.get(accessToken) ?? 1) - 1;
           if (left > 0) return Effect.sync(() => connections.set(accessToken, left));
           connections.delete(accessToken);
-          return forget(environmentId, pass);
+          return FiberMap.run(
+            awaitingReconnect,
+            accessToken,
+            Effect.gen(function* () {
+              yield* Effect.sleep(VERIFICATION_CODE_RECONNECT_WITHIN);
+              if (!connections.has(accessToken)) yield* forget(environmentId, pass);
+            }),
+          );
         });
       },
     ),

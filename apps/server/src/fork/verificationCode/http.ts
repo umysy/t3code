@@ -39,7 +39,7 @@ const operationFailed = {
     failEnvironmentInternal("internal_error", error),
 };
 
-/** Sent only while the browser runs; the server forgets the session once the browser disconnects. */
+/** Sent only while the browser runs; the server forgets the session soon after it disconnects. */
 const appendUnlockedCookie = (
   request: HttpServerRequest.HttpServerRequest,
   cookieName: string,

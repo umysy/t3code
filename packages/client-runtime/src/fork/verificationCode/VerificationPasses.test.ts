@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, VERIFICATION_CODE_RECONNECT_WITHIN } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -67,18 +68,30 @@ describe("VerificationPasses", () => {
     }),
   );
 
-  it.effect("forgets a pass with the last connection that used it", () =>
+  it.effect("forgets a pass once the last connection that used it stays closed", () =>
     Effect.gen(function* () {
       const [window] = yield* openWindows(1);
       yield* window!.unlocked(server, pass);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* window!.heldByConnection(server, pass);
-          // A replacement connects beside the one it takes over from.
-          yield* Effect.scoped(window!.heldByConnection(server, pass));
-          expect(window!.current(server)).toEqual(pass);
-        }),
-      );
+      const connectFor = (time: Duration.Duration) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* window!.heldByConnection(server, pass);
+            // A replacement connects beside the one it takes over from.
+            yield* Effect.scoped(window!.heldByConnection(server, pass));
+            yield* TestClock.adjust(time);
+            expect(window!.current(server)).toEqual(pass);
+          }),
+        );
+      // Each drop has the whole time to come back, also after an earlier one.
+      for (const _ of ["first drop", "second drop"]) {
+        yield* connectFor(VERIFICATION_CODE_RECONNECT_WITHIN);
+        yield* TestClock.adjust(
+          Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.millis(1)),
+        );
+        expect(window!.current(server)).toEqual(pass);
+      }
+      yield* connectFor(Duration.zero);
+      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
       expect(window!.current(server)).toBeUndefined();
     }),
   );

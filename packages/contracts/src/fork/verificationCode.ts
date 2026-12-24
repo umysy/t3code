@@ -1,8 +1,16 @@
+import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 
 import { AuthClientMetadata } from "../auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { VerificationCodeLock } from "./verificationCodeLock.ts";
+
+/**
+ * How long an unlocked device may be disconnected before it needs a new code. The host and the
+ * device each count it, so a change takes effect once both run it. `docs/user/verification-codes.md`
+ * tells users this time.
+ */
+export const VERIFICATION_CODE_RECONNECT_WITHIN = Duration.minutes(2);
 
 /** A paired device: every session of one device key, or one session that has no key. */
 export const VerificationCodeDeviceId = TrimmedNonEmptyString.pipe(

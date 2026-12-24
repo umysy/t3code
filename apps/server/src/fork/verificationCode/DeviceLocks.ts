@@ -1,5 +1,6 @@
 import {
   AuthSessionId,
+  VERIFICATION_CODE_RECONNECT_WITHIN,
   VerificationCodeDeviceId,
   type VerificationCodeLock,
   VerificationCodeRefusedError,
@@ -10,6 +11,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -202,7 +204,7 @@ export class DeviceLocks extends Context.Service<
     >;
     /** Counts a connection of this session. Returns the paired session it stands for. */
     readonly connected: (sessionId: AuthSessionId) => Effect.Effect<AuthSessionId>;
-    /** Undoes one `connected`. An unlocked device locks when its last connection closes. */
+    /** Undoes one `connected`. An unlocked device locks once its last connection stays closed. */
     readonly disconnected: (sessionId: AuthSessionId) => Effect.Effect<AuthSessionId>;
   }
 >()("t3/fork/verificationCode/DeviceLocks") {}
@@ -235,6 +237,7 @@ const make = Effect.gen(function* () {
   const stateLock = yield* Semaphore.make(1);
   const unlocked = new Map<AuthSessionId, Unlocked>();
   const connections = new Map<AuthSessionId, { readonly paired: AuthSessionId; count: number }>();
+  const awaitingReconnect = yield* FiberMap.make<AuthSessionId>();
   // Streams outlive the request that proved where they came from.
   const sameMachineClients = new Set<AuthSessionId>();
   const exemptPairings = new Set<string>();
@@ -532,12 +535,26 @@ const make = Effect.gen(function* () {
 
   const disconnected: DeviceLocks["Service"]["disconnected"] = Effect.fnUntraced(
     function* (sessionId) {
+      const now = (yield* DateTime.now).epochMilliseconds;
       const connection = connections.get(sessionId);
       if (connection === undefined) return sessionId;
       connection.count -= 1;
       if (connection.count > 0) return connection.paired;
       connections.delete(sessionId);
-      if (unlocked.delete(sessionId)) yield* announce;
+      const entry = unlocked.get(sessionId);
+      if (entry === undefined) return connection.paired;
+      const connectBy = now + Duration.toMillis(VERIFICATION_CODE_RECONNECT_WITHIN);
+      unlocked.set(sessionId, { ...entry, connectBy });
+      yield* FiberMap.run(
+        awaitingReconnect,
+        sessionId,
+        Effect.gen(function* () {
+          yield* Effect.sleep(VERIFICATION_CODE_RECONNECT_WITHIN);
+          if (connections.has(sessionId)) return;
+          unlocked.delete(sessionId);
+          yield* announce;
+        }),
+      );
       return connection.paired;
     },
   );

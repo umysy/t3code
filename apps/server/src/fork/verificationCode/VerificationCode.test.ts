@@ -2,6 +2,7 @@ import {
   AuthAccessWriteScope,
   AuthRelayWriteScope,
   connectDeviceVerificationCode,
+  VERIFICATION_CODE_RECONNECT_WITHIN,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -46,6 +47,7 @@ const refusal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 const verificationCode = VerificationCode.VerificationCode;
+const almostTooLong = Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.millis(1));
 
 it.effect("turns on only after the authenticator app proves it holds the key", () =>
   Effect.gen(function* () {
@@ -221,7 +223,7 @@ it.effect("unlocks one device for eight hours without letting it hand out access
 );
 
 it.effect(
-  "locks when the last connection closes, and shows the pairing as connected till then",
+  "locks once its last connection stays closed, and shows the pairing as connected till it closes",
   () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
@@ -242,10 +244,27 @@ it.effect(
       expect((yield* office.get(token)).sessionId).toBe(socket.sessionId);
       expect(yield* listed()).toEqual([{ sessionId: office.session.sessionId, connected: true }]);
 
+      // Each drop has the whole time to come back, also after an earlier one.
+      for (const _ of ["first drop", "second drop"]) {
+        yield* sessions.markDisconnected(socket.sessionId);
+        expect(yield* listed()).toEqual([
+          { sessionId: office.session.sessionId, connected: false },
+        ]);
+        yield* TestClock.adjust(almostTooLong);
+        expect((yield* office.connect(token)).sessionId).toBe(socket.sessionId);
+        yield* sessions.markConnected(socket.sessionId);
+        yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+        expect((yield* office.get(token)).sessionId).toBe(socket.sessionId);
+      }
+
+      const streamEnd = yield* Effect.forkChild(sessions.awaitInvalidation(socket.sessionId), {
+        startImmediately: true,
+      });
       yield* sessions.markDisconnected(socket.sessionId);
+      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+      yield* Fiber.join(streamEnd);
       expect(yield* refusal(office.get(token))).toBe("verification_code_required");
       expect(yield* refusal(office.connect(token))).toBe("verification_code_required");
-      expect(yield* listed()).toEqual([{ sessionId: office.session.sessionId, connected: false }]);
 
       // One that never connects does not stay open either.
       const idle = (yield* office.unlock(yield* nextCode(secret))).session.token;
@@ -419,6 +438,8 @@ it.effect("holds every way in to the same decision", () =>
     const { sessionId } = yield* office.connect(token);
     yield* sessions.markConnected(sessionId);
     yield* sessions.markDisconnected(sessionId);
+    expect(yield* waysIn(token)).toEqual(everyWay("admitted"));
+    yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
     expect(yield* waysIn(token)).toEqual(everyWay("verification_code_required"));
   }).pipe(Effect.provide(layer())),
 );

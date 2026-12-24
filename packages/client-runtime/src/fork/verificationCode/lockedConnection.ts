@@ -13,7 +13,7 @@ import { VerificationPasses } from "./VerificationPasses.ts";
 
 const LOCK_CHECK_TIMEOUT_MS = 2_500;
 
-/** Whether this connection ends its unlock when it closes, so nothing should replace it early. */
+/** Whether closing this connection starts to end its unlock, so nothing should replace it early. */
 export const endsUnlockWhenClosed = (prepared: PreparedConnection) =>
   prepared.httpAuthorization?.unlocked === true;
 
