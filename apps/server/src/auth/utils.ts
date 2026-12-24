@@ -19,6 +19,9 @@ import * as Result from "effect/Result";
 
 const SESSION_COOKIE_NAME = "t3_session";
 
+/** fork hook: where a browser keeps the session a verification code opened. */
+export const unlockedCookieName = (sessionCookieName: string) => `${sessionCookieName}_unlocked`;
+
 /** Cookies span ports; use separate names for servers sharing a hostname. */
 export function resolveSessionCookieName(input: {
   readonly mode: "web" | "desktop";

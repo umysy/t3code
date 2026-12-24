@@ -8,6 +8,7 @@ import {
   ClientWebDeployment,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { VerificationCodeLock } from "./fork/verificationCodeLock.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
 export const ServerAuthPolicy = Schema.Literals([
@@ -544,6 +545,8 @@ export const AuthSessionState = Schema.Struct({
   /** This client's own session, so it can tell what it did from what another client did. */
   sessionId: Schema.optionalKey(AuthSessionId),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
+  /** Set when this paired client has to enter a verification code first. */
+  verificationCode: Schema.optionalKey(VerificationCodeLock),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

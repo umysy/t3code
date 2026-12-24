@@ -76,6 +76,8 @@ export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./rpc.ts";
 export { AccountPoolRpcError, type AccountPoolState } from "./fork/accountPool.ts";
+export * from "./fork/verificationCode.ts";
+export * from "./fork/verificationCodeLock.ts";
 export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";
 export * from "./agentFeedback.ts";

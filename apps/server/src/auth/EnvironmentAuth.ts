@@ -43,6 +43,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as DeviceLocks from "../fork/verificationCode/DeviceLocks.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
@@ -59,6 +60,7 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { unlockedCookieName } from "./utils.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -374,7 +376,19 @@ export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuth
   }
 }
 
+export class ServerAuthVerificationCodeError extends Schema.TaggedError<ServerAuthVerificationCodeError>()(
+  "ServerAuthVerificationCodeError",
+  {
+    ...serverAuthInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to check whether this client needs a verification code.";
+  }
+}
+
 export const ServerAuthInternalError = Schema.Union([
+  ServerAuthVerificationCodeError,
   ServerAuthBootstrapCredentialValidationError,
   ServerAuthSessionCredentialValidationError,
   ServerAuthAuthenticatedSessionIssueError,
@@ -642,6 +656,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly authenticateHttpRequest: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
+    /** fork hook: like `authenticateHttpRequest`, but also for a device that must enter a code. */
+    readonly authenticatePairedClient: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
     readonly authenticateWebSocketUpgrade: (
       request: HttpServerRequest.HttpServerRequest,
       use: AuthWebSocketTicketUse,
@@ -864,6 +882,33 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  // fork hook: require verification code
+  const deviceLocks = yield* DeviceLocks.DeviceLocks;
+
+  const lockOf = (
+    session: Pick<AuthenticatedSession, "sessionId" | "subject" | "proofKeyThumbprint">,
+    request: HttpServerRequest.HttpServerRequest,
+  ) =>
+    deviceLocks
+      .lockOf({ ...session, proofKeyThumbprint: session.proofKeyThumbprint }, request)
+      .pipe(Effect.mapError((cause) => new ServerAuthVerificationCodeError({ cause })));
+  const requireUnlocked = <
+    S extends Pick<AuthenticatedSession, "sessionId" | "subject" | "proofKeyThumbprint">,
+  >(
+    session: S,
+    request: HttpServerRequest.HttpServerRequest,
+  ) =>
+    lockOf(session, request).pipe(
+      Effect.flatMap((lock) =>
+        lock === undefined
+          ? Effect.succeed(session)
+          : Effect.fail(
+              new ServerAuthInvalidCredentialError({
+                credentialFailureReason: "verification_code_required",
+              }),
+            ),
+      ),
+    );
 
   const authenticateToken = (
     token: string,
@@ -916,7 +961,7 @@ export const make = Effect.gen(function* () {
     ...config.devAllowedOrigins,
   ]);
 
-  const authenticateRequest = (
+  const authenticatePairedRequest = (
     request: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError> => {
     const dpopToken = parseDpopToken(request);
@@ -968,27 +1013,58 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
-    authenticateRequest(request).pipe(
-      Effect.map(
-        (session) =>
-          ({
+  // fork hook: a browser keeps its unlocked session in a second cookie, beside its pairing. The
+  // pairing is what counts again once that session locked.
+  const authenticateUnlockedCookie = Effect.fnUntraced(
+    function* (request: HttpServerRequest.HttpServerRequest) {
+      const token = request.cookies[unlockedCookieName(sessions.cookieName)];
+      if (token === undefined || request.headers.authorization !== undefined) return undefined;
+      const unlockedRequest: HttpServerRequest.HttpServerRequest = Object.create(request, {
+        cookies: { value: { [sessions.cookieName]: token } },
+      });
+      return yield* requireUnlocked(yield* authenticatePairedRequest(unlockedRequest), request);
+    },
+    Effect.catchIf(isServerAuthCredentialError, () => Effect.undefined),
+  );
+
+  const authenticateRequest = Effect.fnUntraced(function* (
+    request: HttpServerRequest.HttpServerRequest,
+  ) {
+    return (
+      (yield* authenticateUnlockedCookie(request)) ??
+      (yield* requireUnlocked(yield* authenticatePairedRequest(request), request))
+    );
+  });
+
+  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = Effect.fn(
+    "EnvironmentAuth.getSessionState",
+  )(
+    function* (request) {
+      const session =
+        (yield* authenticateUnlockedCookie(request)) ?? (yield* authenticatePairedRequest(request));
+      const lock = yield* lockOf(session, request);
+      return lock === undefined
+        ? ({
             authenticated: true,
             auth: descriptor,
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             sessionId: session.sessionId,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
-          }) satisfies AuthSessionState,
-      ),
-      Effect.catchIf(isServerAuthCredentialError, () =>
-        Effect.succeed({
-          authenticated: false,
-          auth: descriptor,
-        } satisfies AuthSessionState),
-      ),
-      Effect.withSpan("EnvironmentAuth.getSessionState"),
-    );
+          } satisfies AuthSessionState)
+        : ({
+            authenticated: false,
+            auth: descriptor,
+            verificationCode: lock,
+          } satisfies AuthSessionState);
+    },
+    Effect.catchIf(isServerAuthCredentialError, () =>
+      Effect.succeed({
+        authenticated: false,
+        auth: descriptor,
+      } satisfies AuthSessionState),
+    ),
+  );
 
   // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
   // at once would open two requests with one code, and a revoke landing between an exchange
@@ -1661,6 +1737,20 @@ export const make = Effect.gen(function* () {
               Effect.provideService(Digest.Digest, digest),
             );
           }
+          // fork hook: only RPC tickets name their key, so ask the session which device it is.
+          const deviceKey = Option.getOrUndefined(
+            yield* sessions
+              .proofKeyThumbprintOf(session.sessionId)
+              .pipe(mapSessionVerificationErrors),
+          );
+          yield* requireUnlocked(
+            {
+              sessionId: session.sessionId,
+              subject: session.subject,
+              ...(deviceKey === undefined ? {} : { proofKeyThumbprint: deviceKey }),
+            },
+            request,
+          );
           return {
             sessionId: session.sessionId,
             subject: session.subject,
@@ -1713,6 +1803,7 @@ export const make = Effect.gen(function* () {
               diagnostic: "Only MCP client sessions are accepted here.",
             });
           }
+          yield* requireUnlocked(session, request); // fork hook
           const client = {
             sessionId: session.sessionId,
             label: session.client.label ?? "MCP client",
@@ -1833,6 +1924,9 @@ export const make = Effect.gen(function* () {
     revokeClientSession,
     revokeOtherClientSessions,
     authenticateHttpRequest,
+    authenticatePairedClient: Effect.fn("EnvironmentAuth.authenticatePairedClient")(
+      authenticatePairedRequest,
+    ),
     authenticateWebSocketUpgrade,
     issueWebSocketTicket,
     issueStartupPairingUrl,

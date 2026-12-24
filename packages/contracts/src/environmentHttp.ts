@@ -57,6 +57,18 @@ import {
   ServerAuthSessionMethod,
 } from "./auth.ts";
 import {
+  VerificationCodeConfirmInput,
+  VerificationCodeDeviceId,
+  VerificationCodeDeviceInput,
+  VerificationCodeEnrollment,
+  VerificationCodeEnrollmentError,
+  VerificationCodeHostOnlyError,
+  VerificationCodeRefusedError,
+  VerificationCodeSettings,
+  VerificationCodeUnlockInput,
+  VerificationCodeUnlockResult,
+} from "./fork/verificationCode.ts";
+import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
@@ -162,6 +174,7 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 export const EnvironmentAuthCredentialFailureReason = Schema.Literals([
   "session_expired",
   "session_revoked",
+  "verification_code_required",
 ]);
 export type EnvironmentAuthCredentialFailureReason =
   typeof EnvironmentAuthCredentialFailureReason.Type;
@@ -1281,6 +1294,68 @@ class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").add(
   }),
 ) {}
 
+const VerificationCodeSettingsErrors = [
+  VerificationCodeHostOnlyError,
+  EnvironmentInternalError,
+] as const;
+
+/** Codes that paired devices enter before they can use this environment. */
+class EnvironmentVerificationCodeHttpApi extends HttpApiGroup.make("verificationCode")
+  .add(
+    HttpApiEndpoint.get("settings", "/api/auth/verification-code", {
+      headers: OptionalBearerHeaders,
+      success: VerificationCodeSettings,
+      error: EnvironmentInternalError,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("enroll", "/api/auth/verification-code/enroll", {
+      headers: OptionalBearerHeaders,
+      success: VerificationCodeEnrollment,
+      error: VerificationCodeSettingsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("confirm", "/api/auth/verification-code/confirm", {
+      headers: OptionalBearerHeaders,
+      payload: VerificationCodeConfirmInput,
+      success: VerificationCodeSettings,
+      error: [...VerificationCodeSettingsErrors, VerificationCodeEnrollmentError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("turnOff", "/api/auth/verification-code/off", {
+      headers: OptionalBearerHeaders,
+      success: VerificationCodeSettings,
+      error: VerificationCodeSettingsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("setDevice", "/api/auth/verification-code/device", {
+      headers: OptionalBearerHeaders,
+      payload: VerificationCodeDeviceInput,
+      success: VerificationCodeSettings,
+      error: VerificationCodeSettingsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("restoreDevice", "/api/auth/verification-code/device/restore", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({ id: VerificationCodeDeviceId }),
+      success: VerificationCodeSettings,
+      error: VerificationCodeSettingsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    // Without the usual middleware: a locked device is exactly what that refuses.
+    HttpApiEndpoint.post("unlock", "/api/auth/verification-code/unlock", {
+      headers: OptionalBearerHeaders,
+      payload: VerificationCodeUnlockInput,
+      success: VerificationCodeUnlockResult,
+      error: [EnvironmentAuthInvalidError, VerificationCodeRefusedError, EnvironmentInternalError],
+    }),
+  ) {}
+
 // Path tokens and optional body signatures authenticate webhooks; read raw bytes to verify signatures.
 const WebhookParams = Schema.Struct({
   hookId: TrimmedNonEmptyString,
@@ -1313,4 +1388,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentVerificationCodeHttpApi) {}

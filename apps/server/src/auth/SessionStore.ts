@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as DeviceLocks from "../fork/verificationCode/DeviceLocks.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
   ServerAuthInternalError,
@@ -561,6 +562,8 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  // fork hook: require verification code
+  const deviceLocks = yield* DeviceLocks.DeviceLocks;
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -605,11 +608,14 @@ const make = Effect.gen(function* () {
       );
   }
 
+  // fork hook: an unlocked device keeps showing as the pairing it unlocked.
   const emitUpsert = (clientSession: AuthClientSession) =>
-    PubSub.publish(changesPubSub, {
-      type: "clientUpserted",
-      clientSession,
-    }).pipe(Effect.asVoid);
+    clientSession.subject === DeviceLocks.UNLOCKED_SUBJECT
+      ? Effect.void
+      : PubSub.publish(changesPubSub, {
+          type: "clientUpserted",
+          clientSession,
+        }).pipe(Effect.asVoid);
 
   const emitRemoved = (sessionId: AuthSessionId) =>
     PubSub.publish(changesPubSub, {
@@ -646,7 +652,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+  const markSessionConnected = (sessionId: AuthSessionId) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
@@ -677,10 +683,9 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
-      Effect.withSpan("SessionStore.markConnected"),
     );
 
-  const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
+  const markSessionDisconnected = (sessionId: AuthSessionId) =>
     Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
@@ -703,7 +708,6 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
-      Effect.withSpan("SessionStore.markDisconnected"),
     );
 
   const encodeClaims = Schema.encodeEffect(Schema.fromJsonString(SessionClaims));
@@ -1161,19 +1165,21 @@ const make = Effect.gen(function* () {
         connectedSessionIds: Array.from(connectedSessions.keys()),
       });
 
-      return rows.map((row) =>
-        toAuthClientSession({
-          sessionId: row.sessionId,
-          subject: row.subject,
-          scopes: row.scopes,
-          method: row.method,
-          client: toClientMetadata(row.client),
-          issuedAt: row.issuedAt,
-          expiresAt: row.expiresAt,
-          lastConnectedAt: row.lastConnectedAt,
-          connected: connectedSessions.has(row.sessionId),
-        }),
-      );
+      return rows
+        .filter((row) => row.subject !== DeviceLocks.UNLOCKED_SUBJECT) // fork hook
+        .map((row) =>
+          toAuthClientSession({
+            sessionId: row.sessionId,
+            subject: row.subject,
+            scopes: row.scopes,
+            method: row.method,
+            client: toClientMetadata(row.client),
+            issuedAt: row.issuedAt,
+            expiresAt: row.expiresAt,
+            lastConnectedAt: row.lastConnectedAt,
+            connected: connectedSessions.has(row.sessionId),
+          }),
+        );
     },
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
@@ -1195,6 +1201,10 @@ const make = Effect.gen(function* () {
         });
         yield* emitRemoved(sessionId);
       }
+      // fork hook
+      yield* deviceLocks
+        .unpaired((device) => device === DeviceLocks.deviceIdOfSession(sessionId))
+        .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
       return revoked;
     },
   );
@@ -1217,6 +1227,10 @@ const make = Effect.gen(function* () {
       return next;
     });
     yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
+    // fork hook
+    yield* deviceLocks
+      .unpaired((device) => device === DeviceLocks.deviceIdOfKey(proofKeyThumbprint))
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
     return revokedSessionIds.length;
   });
 
@@ -1251,10 +1265,23 @@ const make = Effect.gen(function* () {
         },
       );
     }
+    // fork hook
+    yield* authSessions.getProofKeyThumbprint({ sessionId }).pipe(
+      Effect.flatMap((proofKeyThumbprint) => {
+        const current = DeviceLocks.deviceIdOf({
+          sessionId,
+          proofKeyThumbprint: Option.getOrUndefined(proofKeyThumbprint),
+        });
+        return deviceLocks.unpaired((device) => device !== current);
+      }),
+      Effect.mapError(
+        (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
+      ),
+    );
     return revokedSessionIds.length;
   });
 
-  const awaitInvalidation = Effect.fn(function* (
+  const awaitSessionEnd = Effect.fn(function* (
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
   ) {
@@ -1335,6 +1362,29 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // fork hook: whatever a device has open ends when the device has to enter a verification code.
+  const awaitDeviceLock = Effect.fnUntraced(
+    function* (sessionId: AuthSessionId) {
+      const row = yield* authSessions.getById({ sessionId });
+      if (Option.isNone(row)) return;
+      const proofKeyThumbprint = yield* authSessions.getProofKeyThumbprint({ sessionId });
+      yield* deviceLocks.awaitLock({
+        sessionId,
+        subject: row.value.subject,
+        proofKeyThumbprint: Option.getOrUndefined(proofKeyThumbprint),
+      });
+    },
+    (effect, sessionId) =>
+      Effect.mapError(
+        effect,
+        (cause) => new SessionCredentialVerificationError({ sessionId, cause }),
+      ),
+  );
+  const awaitInvalidation: SessionStore["Service"]["awaitInvalidation"] = (
+    sessionId,
+    proofKeyThumbprint,
+  ) => Effect.raceFirst(awaitSessionEnd(sessionId, proofKeyThumbprint), awaitDeviceLock(sessionId));
+
   return SessionStore.of({
     cookieName,
     legacyCookieName,
@@ -1353,9 +1403,17 @@ const make = Effect.gen(function* () {
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,
-    markConnected,
-    markDisconnected,
+    // fork hook: a connection of an unlocked device counts for the pairing it unlocked.
+    markConnected: Effect.fn("SessionStore.markConnected")((sessionId) =>
+      deviceLocks.connected(sessionId).pipe(Effect.flatMap(markSessionConnected)),
+    ),
+    markDisconnected: Effect.fn("SessionStore.markDisconnected")((sessionId) =>
+      deviceLocks.disconnected(sessionId).pipe(Effect.flatMap(markSessionDisconnected)),
+    ),
   });
 });
 
-export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+export const layer = Layer.effect(SessionStore, make).pipe(
+  Layer.provideMerge(DeviceLocks.layer),
+  Layer.provideMerge(AuthSessions.layer),
+);
