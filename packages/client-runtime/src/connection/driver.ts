@@ -33,6 +33,8 @@ import { issueRemoteWebSocketTicket } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import * as LockedConnection from "../fork/verificationCode/lockedConnection.ts";
+import { isVerificationCodeRequired } from "../fork/verificationCode/refusal.ts";
 
 export type ConnectionDriverProgress =
   | {
@@ -134,6 +136,8 @@ const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")(functi
       Effect.result,
     );
     if (result._tag === "Failure") {
+      // fork hook: a locked host is locked on every route.
+      if (isVerificationCodeRequired(result.failure)) return yield* result.failure;
       if (result.failure._tag === "ConnectionTransientError") {
         transient ??= result.failure;
         firstTransient ??= result.failure;
@@ -347,6 +351,7 @@ export const make = Effect.gen(function* () {
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
   const routeOrder = yield* ConnectionRouteOrder;
   const httpClient = yield* HttpClient.HttpClient;
+  const lockedConnection = yield* LockedConnection.make; // fork hook
 
   // The descriptor is public, so this sends no credential to whatever
   // answers at a saved LAN address on a different network.
@@ -469,9 +474,14 @@ export const make = Effect.gen(function* () {
             (transportError) =>
               probeDirectBearerHandshakeFailure(prepared, directBearerToken!, transportError),
           ),
+          Effect.catch((error) => lockedConnection.explainRefusedSocket(prepared, error)), // fork hook
         );
+        yield* lockedConnection.heldBy(prepared); // fork hook
         // The server closes a socket when its session expires, unless the same key renewed it.
-        if (prepared.httpAuthorization?._tag === "Dpop") {
+        if (
+          prepared.httpAuthorization?._tag === "Dpop" &&
+          prepared.httpAuthorization.unlocked !== true // fork hook
+        ) {
           yield* remote
             .renewDpopBeforeExpiry({
               expectedEnvironmentId: prepared.environmentId,

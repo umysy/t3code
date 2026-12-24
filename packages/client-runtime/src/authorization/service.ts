@@ -37,6 +37,8 @@ import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
+import { forLockedHosts } from "../fork/verificationCode/lockedHostAuthorization.ts";
+import { isVerificationCodeRequired } from "../fork/verificationCode/refusal.ts";
 import * as TokenStore from "./tokenStore.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -673,6 +675,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         socket.failure._tag === "EnvironmentAuthInvalidError" &&
         socket.failure.reason === "invalid_credential" &&
         socket.failure.credentialFailureReason !== "session_revoked" &&
+        !isVerificationCodeRequired(socket.failure) && // fork hook
         socket.failure.dpopFailureReason === undefined
       ) {
         credential = yield* directDpopToken(connection, credential.accessToken);
@@ -775,6 +778,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       if (cachedSocket.failure._tag === "ConnectionBlockedError" && !staleRelayDescriptor) {
         return yield* mapDpopSocketError(cachedSocket.failure, connectionMethod);
       }
+      // fork hook: a new token would need the code too.
+      if (isVerificationCodeRequired(cachedSocket.failure)) {
+        return yield* mapDpopSocketError(cachedSocket.failure, connectionMethod);
+      }
       // An unreachable direct address says nothing about the token, so keep
       // it for the T3 Connect route rather than forcing a relay round trip.
       if (endpoint !== undefined && cachedSocket.failure._tag !== "EnvironmentAuthInvalidError") {
@@ -788,7 +795,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     }
     const socket = yield* openSocket(selected);
     if (Result.isFailure(socket)) {
-      if (endpoint === undefined || socket.failure._tag === "ConnectionBlockedError") {
+      if (
+        !isVerificationCodeRequired(socket.failure) && // fork hook
+        (endpoint === undefined || socket.failure._tag === "ConnectionBlockedError")
+      ) {
         yield* tokenLock.withPermits(1)(
           removeRejectedToken(input.expectedEnvironmentId, selected.token.accessToken),
         );
@@ -799,7 +809,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     return socket.success;
   });
 
-  return RemoteEnvironmentAuthorization.of({
+  const authorization = RemoteEnvironmentAuthorization.of({
     authorizeBearer,
     // Untraced: it runs on every route and host check.
     rememberCheckedDescriptor: Effect.fnUntraced(function* (httpBaseUrl, descriptor, keepsItsHost) {
@@ -861,6 +871,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       }
     }),
   });
+  return yield* forLockedHosts(authorization, verifyDirectEndpoint); // fork hook
 });
 
 export const layerWithOptions = (options: RemoteEnvironmentAuthorizationOptions = {}) =>

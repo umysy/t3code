@@ -42,6 +42,7 @@ import { PullRequestRoutingPermissions } from "../../src/connection/pullRequestR
 import * as EnvironmentRegistry from "../../src/connection/registry.ts";
 import * as ConnectionResolver from "../../src/connection/resolver.ts";
 import * as EnvironmentSupervisor from "../../src/connection/supervisor.ts";
+import type { EnvironmentUnlock } from "../../src/fork/verificationCode/EnvironmentUnlock.ts";
 import * as ConnectionWakeups from "../../src/connection/wakeups.ts";
 import * as Persistence from "../../src/platform/persistence.ts";
 import * as RelayEnvironmentDiscovery from "../../src/relay/discovery.ts";
@@ -101,6 +102,7 @@ export interface ClientStoryOptions {
 export type StoryRuntimeServices =
   | EnvironmentRegistry.EnvironmentRegistry
   | ConnectionOnboarding.ConnectionOnboarding
+  | EnvironmentUnlock
   | RelayEnvironmentDiscovery.RelayEnvironmentDiscovery
   | RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization
   | ConnectionResolver.ConnectionResolver

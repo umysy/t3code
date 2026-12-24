@@ -37,6 +37,7 @@ import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { endsUnlockWhenClosed } from "../fork/verificationCode/lockedConnection.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
   connectionRouteId,
@@ -684,6 +685,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   });
 
   const checkBetterRoutes = Effect.fnUntraced(function* (lease: ConnectedLease) {
+    if (endsUnlockWhenClosed(lease.prepared)) return; // fork hook
     const latest = yield* Ref.get(currentEntry);
     const current = yield* routeIndex(lease);
     if (current <= 0) return;
@@ -723,6 +725,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const checkHttpOriginForLease = Effect.fnUntraced(function* (lease: ConnectedLease) {
     if (lease.prepared.target._tag === "PrimaryConnectionTarget") return;
+    if (endsUnlockWhenClosed(lease.prepared)) return; // fork hook
     if (!(yield* isLiveLease(lease))) return;
     const now = yield* Clock.monotonicTimeNanos;
     const last = yield* Ref.get(lastHttpOriginCheck);

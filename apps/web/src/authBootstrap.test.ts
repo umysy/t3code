@@ -228,6 +228,29 @@ describe("resolveInitialServerAuthGateState", () => {
     ]);
   });
 
+  it.each([
+    { at: "http://localhost/", pairs: 0 },
+    { at: "http://localhost/#token=pairing-token", pairs: 1 },
+  ])(
+    "opens the app at $at when the machine waits for a verification code",
+    async ({ at, pairs }) => {
+      installTestBrowser(at);
+      const session = vi.fn((): AuthSessionState => ({
+        ...unauthenticatedSession(LOOPBACK_AUTH),
+        verificationCode: { state: "locked" },
+      }));
+      const exchanged = vi.fn(() => Effect.succeed(browserSession([])));
+      await installAuthApi({ session, browserSession: exchanged });
+
+      const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+      await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
+        status: "authenticated",
+      });
+      expect(exchanged).toHaveBeenCalledTimes(pairs);
+    },
+  );
+
   it("takes a pairing token from the location hash and strips it immediately", async () => {
     const testWindow = installTestBrowser("http://localhost/#token=pairing-token");
     const { takePairingTokenFromUrl } = await import("./environments/primary");

@@ -95,6 +95,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "verification_code_required", // fork hook
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
@@ -152,6 +153,7 @@ export type PreparedHttpAuthorization =
   | {
       readonly _tag: "Bearer";
       readonly token: string;
+      readonly unlocked?: true; // fork hook: see below
     }
   | {
       readonly _tag: "Dpop";
@@ -159,6 +161,8 @@ export type PreparedHttpAuthorization =
       readonly expiresAtEpochMs: number;
       /** Set when the token renews directly with the host instead of through T3 Connect. */
       readonly directConnection?: DirectDpopConnection;
+      /** fork hook: from entering a verification code. It ends with the connection and never renews. */
+      readonly unlocked?: true;
     };
 
 export interface DirectDpopConnection {

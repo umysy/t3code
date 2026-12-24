@@ -444,6 +444,10 @@
       "types": "./src/fork/accountPool.ts",
       "default": "./src/fork/accountPool.ts"
     },
+    "./fork/verificationCode": {
+      "types": "./src/fork/verificationCode/index.ts",
+      "default": "./src/fork/verificationCode/index.ts"
+    },
     "./state/runtime": {
       "types": "./src/state/runtime.ts",
       "default": "./src/state/runtime.ts"

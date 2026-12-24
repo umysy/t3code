@@ -269,12 +269,16 @@ async function exchangeBootstrapCredential(credential: string): Promise<AuthBrow
   });
 }
 
+/** fork hook: a locked machine opens the app too, which asks for the code. */
+const isPaired = (session: AuthSessionState) =>
+  session.authenticated || session.verificationCode !== undefined;
+
 async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionState> {
   const startedAt = Date.now();
 
   while (true) {
     const session = await fetchSessionState();
-    if (session.authenticated) {
+    if (isPaired(session)) {
       return session;
     }
 
@@ -340,7 +344,7 @@ function isTransportError(error: unknown): boolean {
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
-  if (currentSession.authenticated && !urlCredential) {
+  if (isPaired(currentSession) && !urlCredential) {
     return { status: "authenticated" };
   }
 

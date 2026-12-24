@@ -15,6 +15,7 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { isVerificationCodeRequired } from "../fork/verificationCode/refusal.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
   executeEnvironmentHttpRequest,
@@ -165,8 +166,8 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
 >(input: {
   readonly prepared: Pick<
     PreparedConnection,
-    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target"
-  >;
+    "environmentId" | "httpBaseUrl" | "httpAuthorization"
+  > & { readonly target: Pick<PreparedConnection["target"], "_tag"> };
   readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]
@@ -237,7 +238,8 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
     let rejectedAccessToken: string | undefined;
     for (;;) {
       let authorization = input.prepared.httpAuthorization;
-      if (authorization?._tag === "Dpop") {
+      // fork hook: an unlocked session's token is used as it is.
+      if (authorization?._tag === "Dpop" && authorization.unlocked !== true) {
         const remote = input.remoteAuthorization;
         if (remote === undefined || Option.isNone(remote)) {
           return yield* new RemoteEnvironmentAuthFetchError({
@@ -295,6 +297,8 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
       if (Result.isFailure(result)) {
         if (
           authorization?._tag === "Dpop" &&
+          authorization.unlocked !== true && // fork hook
+          !isVerificationCodeRequired(result.failure) && // fork hook
           rejectedAccessToken === undefined &&
           result.failure._tag === "EnvironmentAuthInvalidError" &&
           result.failure.reason === "invalid_credential" &&

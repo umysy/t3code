@@ -18,6 +18,8 @@ import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
+import * as EnvironmentUnlock from "../fork/verificationCode/EnvironmentUnlock.ts";
+import * as VerificationPasses from "../fork/verificationCode/VerificationPasses.ts";
 
 const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
@@ -211,6 +213,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
     RelayEnvironmentDiscovery.layer,
     layerOnboarding,
     ConnectionResolver.layer,
+    EnvironmentUnlock.layer.pipe(Layer.provide(layerRegistry)), // fork hook
   );
   const layerConnectionStartup = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -249,6 +252,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
         options.directWebSocketHeaders === true ? { directWebSocketHeaders: true } : {},
       ),
     ),
+    Layer.provideMerge(VerificationPasses.layer), // fork hook
   );
 }
 

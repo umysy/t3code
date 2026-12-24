@@ -9,6 +9,7 @@ import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { verificationCodeRequiredError } from "../fork/verificationCode/refusal.ts";
 import {
   detailFromError,
   errorI18nMessage,
@@ -43,7 +44,8 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error._tag === "ConnectionBlockedError" &&
     error.hop === "server" &&
     (error.reason === "authentication" || error.reason === "permission") &&
-    error.failureCause !== "clock_skew"
+    error.failureCause !== "clock_skew" &&
+    error.failureCause !== "verification_code_required" // fork hook
   );
 }
 
@@ -269,6 +271,10 @@ function mapEnvironmentAuthInvalidError(
       via,
       failureCause: "session_revoked",
     });
+  }
+  // fork hook
+  if (error.credentialFailureReason === "verification_code_required") {
+    return verificationCodeRequiredError({ via, traceId: error.traceId });
   }
   const failureCause =
     error.dpopFailureReason === "time_window"
