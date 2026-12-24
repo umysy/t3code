@@ -102,10 +102,9 @@ it("replaces the authenticator app without touching who needs a code", async () 
 it("says that it removes the protection before it does", async () => {
   await using view = await open({
     enabled: true,
-    devices: [phone, { ...officePc, codeRequired: true, stopped: true, wrongCodes: 50 }],
+    devices: [{ ...officePc, codeRequired: true }],
   });
-  const { turnOff, setDevice, restoreDevice } = view.actions;
-  await expect.element(page.getByText("50 wrong codes in the last 30 days")).toBeVisible();
+  const { turnOff, setDevice } = view.actions;
   const answer = async (name: "Cancel" | "Confirm") => {
     const question = page.getByRole("alertdialog");
     await expect.element(question).toBeVisible();
@@ -122,7 +121,19 @@ it("says that it removes the protection before it does", async () => {
   expect(setDevice).not.toHaveBeenCalled();
   expect(turnOff).not.toHaveBeenCalled();
 
-  // Asking for a code protects more, so it needs no question.
+  await theSwitch().click();
+  await answer("Confirm");
+  await vi.waitFor(() => expect(turnOff).toHaveBeenCalledTimes(1));
+});
+
+it("asks nothing before it protects more or lets a stopped device try again", async () => {
+  await using view = await open({
+    enabled: true,
+    devices: [phone, { ...officePc, codeRequired: true, stopped: true, wrongCodes: 50 }],
+  });
+  const { setDevice, restoreDevice } = view.actions;
+  await expect.element(page.getByText("50 wrong codes in the last 30 days")).toBeVisible();
+
   await choiceFor("My phone").click();
   await page.getByRole("option", { name: "Code required" }).click();
   await vi.waitFor(() =>
@@ -130,10 +141,6 @@ it("says that it removes the protection before it does", async () => {
   );
   await page.getByRole("button", { name: "Allow unlocking again" }).click();
   await vi.waitFor(() => expect(restoreDevice).toHaveBeenCalledExactlyOnceWith(officePc.id));
-
-  await theSwitch().click();
-  await answer("Confirm");
-  await vi.waitFor(() => expect(turnOff).toHaveBeenCalledTimes(1));
 });
 
 it("shows other devices the state, and where to change it", async () => {
