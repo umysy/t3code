@@ -1,6 +1,6 @@
 # 01 移除旧的办公模式
 
-Status: ready-for-agent
+Status: done
 Spec: ../spec.md（"移除旧实现"）
 
 ## 要做什么
