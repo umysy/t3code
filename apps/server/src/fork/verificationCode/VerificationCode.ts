@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as DeviceLocks from "./DeviceLocks.ts";
 import { decodeTotpKey, encodeTotpKey, matchingTotpSteps, TOTP_KEY_BYTES } from "./totp.ts";
 
@@ -123,6 +124,7 @@ const make = Effect.gen(function* () {
   const locks = yield* DeviceLocks.DeviceLocks;
   const sessions = yield* SessionStore.SessionStore;
   const pairingGrants = yield* PairingGrantStore.PairingGrantStore;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const legacyOfficeMode = yield* Effect.forEach(LEGACY_VARIABLES, (name) =>
     Config.String(name).pipe(Config.option, Effect.orDie),
   ).pipe(Effect.map((values) => values.some(Option.isSome)));
@@ -234,6 +236,14 @@ const make = Effect.gen(function* () {
         })
         .pipe(failed("change"));
       if (pending === enrollment) pending = undefined;
+      // New T3 Connect devices wait for approval from now on. The setting makes apps show them.
+      yield* serverSettings
+        .updateSettings({ requireConnectDeviceApproval: true })
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not turn on T3 Connect device approval.", { cause }),
+          ),
+        );
     },
   );
 

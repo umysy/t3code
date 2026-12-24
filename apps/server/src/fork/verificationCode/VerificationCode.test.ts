@@ -15,6 +15,7 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as DeviceLocks from "./DeviceLocks.ts";
 import * as VerificationCode from "./VerificationCode.ts";
 import {
@@ -476,6 +477,32 @@ it.effect("limits wrong codes per device, and stops one that keeps guessing", ()
     expect(yield* refusal(guesser.get())).toBe("verification_code_required");
     expect((yield* guesser.state()).verificationCode).toEqual({ state: "locked" });
     yield* guesser.unlock(yield* codeNow(secret));
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect("lets no new T3 Connect device try codes before the host approves it", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const signIn = Effect.fnUntraced(function* (proofKeyThumbprint: string) {
+      const { credential } = yield* auth.issueConnectCredential({
+        proofKeyThumbprint,
+        requireApproval: false,
+      });
+      return yield* auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, phone, {
+        proofKeyThumbprint,
+      });
+    });
+    yield* signIn("known-device");
+    yield* requireCodes();
+
+    // Each new key starts with a fresh count, so an account could otherwise guess without end.
+    expect(yield* Effect.flip(signIn("new-device"))).toMatchObject({
+      _tag: "ServerAuthConnectApprovalPendingError",
+    });
+    yield* signIn("known-device");
+    // What makes the apps show the waiting device.
+    const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+    expect(settings.requireConnectDeviceApproval).toBe(true);
   }).pipe(Effect.provide(layer())),
 );
 

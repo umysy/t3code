@@ -15,6 +15,8 @@ Keep the authenticator app on your phone, not on a computer you want to lock. Th
 - **No code needed**: Choose this for phones and computers only you use. The T3 Code mobile app and linked environments (agents on another machine) cannot enter a code, so they need **No code needed**.
 - **Code required**: Choose this for computers other people can reach, such as a work PC.
 
+While codes are required, a new T3 Connect device also has to be approved before it can enter one.
+
 New devices need a code unless you say otherwise. You are asked when creating a pairing link or approving a T3 Connect device on that machine.
 
 ## When it locks

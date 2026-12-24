@@ -1426,8 +1426,13 @@ export const make = Effect.gen(function* () {
     proofKeyThumbprint,
     requireApproval,
   }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
+    // fork hook: wrong codes count per device, so an account must not get to make up new ones.
+    const codesRequired = yield* deviceLocks.state.pipe(
+      Effect.map((state) => state !== undefined),
+      Effect.orElseSucceed(() => true),
+    );
     const mustWait =
-      requireApproval &&
+      (requireApproval || codesRequired) &&
       !(yield* bootstrapCredentials
         .isConnectDeviceTrusted(proofKeyThumbprint)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));

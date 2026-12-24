@@ -25,6 +25,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as VerificationCode from "./VerificationCode.ts";
 
 const DESKTOP_BOOTSTRAP_SECRET = "desktop-secret";
@@ -76,6 +77,7 @@ export const layer = (env: Record<string, string> = {}) => {
   ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-verification-code-" })));
   return VerificationCode.layer.pipe(
     Layer.provideMerge(EnvironmentAuth.layer),
+    Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provideMerge(layerSecrets),
