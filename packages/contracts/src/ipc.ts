@@ -1128,7 +1128,25 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/** fork hook: an app window that stores nothing on disk, for machines that want a verification code. */
+export interface DesktopMemoryWindow {
+  readonly active: boolean;
+  /**
+   * Which machines want a code from this device; those in neither list keep what was said before.
+   * Once one does, the ordinary window is erased and opens again with its storage in memory.
+   */
+  readonly setHosts: (hosts: {
+    readonly known: ReadonlyArray<string>;
+    readonly required: ReadonlyArray<string>;
+    readonly notRequired: ReadonlyArray<string>;
+  }) => Promise<void>;
+  /** The key that this app's pairings are bound to, which outlives the window's storage. */
+  readonly getDeviceKey: () => Promise<string | null>;
+  readonly setDeviceKey: (key: string) => Promise<void>;
+}
+
 export interface DesktopBridge {
+  memoryWindow?: DesktopMemoryWindow; // fork hook
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;

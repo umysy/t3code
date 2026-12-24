@@ -29,6 +29,7 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
+import { startCodeHostReports } from "./fork/memoryWindow/codeHosts"; // fork hook
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
@@ -292,6 +293,7 @@ export function startAppServices(): AppRouter {
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
+  startCodeHostReports(appAtomRegistry); // fork hook
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

@@ -15,6 +15,7 @@ import {
 import { toastManager } from "../../ui/toast";
 import { readPullRequestListPreferences } from "../pullRequestListPreferences";
 import { useGuideRunStore, type GuideRunWatch } from "./guideRunStore";
+import { systemNotificationText } from "~/fork/memoryWindow/notification"; // fork hook
 import type { MessageResolver } from "~/i18n/messages";
 
 const RUN_POLL_MS = 5_000;
@@ -149,7 +150,12 @@ function watchGuideRun(
     )
       return;
     try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
+      const text = systemNotificationText(m, title, body); // fork hook
+      const notification = new Notification(text.title, {
+        body: text.body,
+        tag: `guide:${runKey}`,
+        silent: true,
+      });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();

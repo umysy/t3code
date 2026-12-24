@@ -24,6 +24,8 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "~/comp
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { memoryWindowBridge } from "../memoryWindow/bridge";
+import { EraseStorageNotice } from "../memoryWindow/EraseStorageNotice";
 import { environmentUnlock, useLockedHosts } from "./state";
 import { UnlockForm } from "./UnlockForm";
 
@@ -34,7 +36,16 @@ interface LockedHostProps {
 
 const isRefusal = Schema.is(VerificationCodeRefusedError);
 
-function Unlock({ environmentId, host }: LockedHostProps) {
+function Unlock(props: LockedHostProps) {
+  const memoryWindow = memoryWindowBridge();
+  return memoryWindow?.active === false ? (
+    <EraseStorageNotice host={props.host} memoryWindow={memoryWindow} />
+  ) : (
+    <EnterCode {...props} />
+  );
+}
+
+function EnterCode({ environmentId, host }: LockedHostProps) {
   const gt = useGT();
   const m = useMessages();
   const lock = AsyncResult.getOrElse(

@@ -9,6 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { keepDeviceKey, readDeviceKey } from "~/fork/memoryWindow/deviceKey"; // fork hook
+
 export interface BrowserDpopKey {
   readonly privateKey: CryptoKey;
   readonly publicJwk: DpopPublicJwk;
@@ -136,6 +138,7 @@ const generateBrowserDpopKey = Effect.gen(function* () {
       ]),
     catch: (cause) => dpopError(msg("Could not import DPoP private key."), cause),
   });
+  yield* keepDeviceKey(privateJwk); // fork hook
   return {
     privateKey,
     publicJwk,
@@ -146,7 +149,11 @@ const generateBrowserDpopKey = Effect.gen(function* () {
 /** The stored key, or a new one persisted on first use, as a DPoP proof key. */
 export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
   const signature = yield* Signature.Signature;
-  const stored = yield* readStoredBrowserDpopKey();
+  // fork hook
+  const deviceKey = yield* readDeviceKey.pipe(
+    Effect.mapError((cause) => dpopError(msg("Could not read DPoP key."), cause)),
+  );
+  const stored = deviceKey ?? (yield* readStoredBrowserDpopKey());
   const browserKey = stored ?? (yield* generateBrowserDpopKey);
   if (stored === null) yield* writeStoredBrowserDpopKey(browserKey);
   const privateKey = yield* Signature.privateKeyFromCryptoKey(

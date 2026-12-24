@@ -83,6 +83,7 @@ vi.mock("electron", () => ({
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { MemoryWindow } from "../fork/memoryWindow/MemoryWindow.ts"; // fork hook
 import * as BrowserSession from "./BrowserSession.ts";
 
 const { showMessageBox, showErrorBox } = vi.hoisted(() => ({
@@ -231,6 +232,28 @@ describe("BrowserSession", () => {
       assert.isTrue(browserSessions.isPartition(nondefaultProfile));
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("stores nothing on disk next to a memory window", () => {
+    const forgetWithWindow = vi.fn();
+    return Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+
+      const partition = yield* browserSessions.getPartition("scope-a");
+      const opened = yield* browserSessions.getSession("scope-a");
+
+      assert.isFalse(partition.startsWith("persist:"));
+      assert.isTrue(browserSessions.isPartition(partition));
+      assert.notStrictEqual(partition, yield* browserSessions.getPartition("scope-a", false));
+      assert.deepStrictEqual(forgetWithWindow.mock.calls, [[opened]]);
+    }).pipe(
+      Effect.provide(layer),
+      Effect.updateService(MemoryWindow, (ordinary) => ({
+        ...ordinary,
+        isActive: () => true,
+        forgetWithWindow,
+      })),
+    );
+  });
 
   it.effect("presents preview sessions and their workers as Chrome, not Electron", () =>
     Effect.gen(function* () {

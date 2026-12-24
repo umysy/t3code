@@ -18,6 +18,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { MemoryWindow } from "../fork/memoryWindow/MemoryWindow.ts"; // fork hook
 import { m } from "../i18n/messages.ts";
 import { resolveSpellCheckerLanguages } from "../window/SpellCheckerLanguages.ts";
 
@@ -363,6 +364,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const memoryWindow = yield* MemoryWindow; // fork hook
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // One prompt at a time, so a page cannot stack dialogs by looping a deep link.
   let permissionPromptOpen = false;
@@ -698,7 +700,11 @@ ${{ url: truncateForPrompt(url) }}`),
           }),
       ),
     );
-    const prefix = persistent ? PREVIEW_PARTITION_PREFIX : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
+    const prefix = !persistent
+      ? PREVIEW_EPHEMERAL_PARTITION_PREFIX
+      : memoryWindow.isActive()
+        ? `${PREVIEW_EPHEMERAL_PARTITION_PREFIX}memory-` // fork hook
+        : PREVIEW_PARTITION_PREFIX;
     return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
   });
 
@@ -709,7 +715,7 @@ ${{ url: truncateForPrompt(url) }}`),
   ) {
     const partition = yield* getPartition(scope, persistent, namespace);
     const preferredSystemLanguages = yield* electronApp.preferredSystemLanguages;
-    return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
+    const opened = yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
       const existing = sessions.get(partition);
       if (existing) return Effect.succeed([existing, sessions] as const);
       return Effect.try({
@@ -972,6 +978,8 @@ ${{ url: truncateForPrompt(url) }}`),
         ),
       );
     });
+    memoryWindow.forgetWithWindow(opened); // fork hook
+    return opened;
   });
 
   return BrowserSession.of({

@@ -49,6 +49,7 @@ import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import { MemoryWindow } from "../fork/memoryWindow/MemoryWindow.ts"; // fork hook
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
@@ -421,6 +422,7 @@ export const make = Effect.gen(function* () {
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
+  const memoryWindow = yield* MemoryWindow; // fork hook
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
@@ -512,6 +514,7 @@ export const make = Effect.gen(function* () {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
+    const memorySession = yield* memoryWindow.openSession; // fork hook
     const window = yield* electronWindow.create({
       ...initialBounds,
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
@@ -534,6 +537,7 @@ export const make = Effect.gen(function* () {
         // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
         disableHtmlFullscreenWindowResize: true,
+        ...(memorySession === undefined ? {} : { session: memorySession }), // fork hook
       },
     });
     if (yield* Ref.get(desktopState.quitting)) {
@@ -1065,7 +1069,7 @@ export const make = Effect.gen(function* () {
       if (window.isDestroyed()) {
         return;
       }
-      void window.loadURL(applicationUrl).catch(() => undefined);
+      void window.loadURL(memoryWindow.startUrl(applicationUrl)).catch(() => undefined); // fork hook
     };
     const scheduleDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber !== undefined || window.isDestroyed()) {
@@ -1188,6 +1192,7 @@ export const make = Effect.gen(function* () {
     let rendererReady = false;
     let firstRevealComplete = false;
     const revealWhenReady = Effect.gen(function* () {
+      yield* memoryWindow.untilBack; // fork hook
       if (
         !rendererReady ||
         firstRevealComplete ||

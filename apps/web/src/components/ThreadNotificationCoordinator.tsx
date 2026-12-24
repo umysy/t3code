@@ -1,4 +1,5 @@
 import { getMessages, msg, mSource } from "gt-react";
+import { systemNotificationText } from "../fork/memoryWindow/notification"; // fork hook
 import type { MessageResolver } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
@@ -267,8 +268,9 @@ export function startThreadNotifications(
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
-      const notification = new Notification(title, {
-        body: thread.title,
+      const text = systemNotificationText(m, title, thread.title); // fork hook
+      const notification = new Notification(text.title, {
+        body: text.body,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,

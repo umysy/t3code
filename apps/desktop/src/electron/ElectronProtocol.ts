@@ -13,6 +13,7 @@ import * as Electron from "electron";
 
 import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
 import { unavailableHtml } from "../window/DesktopFrontendPages.ts";
+import { rememberAppProtocol } from "../fork/memoryWindow/appProtocol.ts"; // fork hook
 import { proxyRequest } from "./FrontendServer.ts";
 
 export const DESKTOP_HOST = "app";
@@ -215,7 +216,8 @@ export const make = Effect.gen(function* () {
       yield* Effect.acquireRelease(
         Effect.try({
           try: () => {
-            Electron.protocol.handle(input.scheme, async (request) => {
+            // fork hook: rememberAppProtocol
+            const serve = rememberAppProtocol(input.scheme, async (request) => {
               const custom = input.custom();
               const source = custom ?? input;
               const response = await runPromise(
@@ -252,6 +254,7 @@ export const make = Effect.gen(function* () {
               }
               return withContentSecurityPolicy(response, contentSecurityPolicy);
             });
+            Electron.protocol.handle(input.scheme, serve);
           },
           catch: (cause) => new ElectronProtocolRegistrationError({ scheme: input.scheme, cause }),
         }).pipe(Effect.andThen(Ref.set(registered, true))),

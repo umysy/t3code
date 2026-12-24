@@ -27,25 +27,28 @@ Recorded: 2026-12-24。尚未实现。
 
 英文是源文案，用户平时用英文界面，其他语言从它翻译。"办公模式"只是讨论时的叫法：T3 界面里 Office 已经指 Word、Excel 文档，所以英文界面不用 Office mode。`{host}` 换成电脑的名字。
 
-| 位置           | 英文                                                                                                           | 中文                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 开关名称       | Require verification code                                                                                      | 要求验证码                                                          |
-| 开关说明       | Devices need a 6-digit code from your authenticator app before they can use this machine.                      | 其他设备要先输入验证器里的 6 位验证码，才能使用这台电脑。           |
-| 设备选项       | No code needed / Code required                                                                                 | 免验证码 / 要验证码                                                 |
-| 锁定状态和按钮 | Locked / Unlock                                                                                                | 已锁定 / 解锁                                                       |
-| 解锁提示       | {host} is locked. Enter the 6-digit code for {host} from your authenticator app.                               | {host} 已锁定。请输入验证器里 {host} 的 6 位验证码。                |
-| 从别处查看开关 | To change this, open T3 Code on {host}.                                                                        | 要更改，请在 {host} 上打开 T3 Code。                                |
-| 绑定           | Scan with your authenticator app                                                                               | 用验证器扫描                                                        |
-| 手动输入       | Can’t scan? Enter this key instead                                                                             | 扫不了？改为输入这个密钥                                            |
-| 绑定提醒       | Keep the authenticator app on your phone, not on a computer you want to lock.                                  | 验证器请放在手机上，不要装在要上锁的电脑上。                        |
-| 输错           | Wrong code. {count} tries left.                                                                                | 验证码不对，还可以试 {count} 次。                                   |
-| 验证码用过了   | This code was already used. Wait for a new one.                                                                | 这个验证码已经用过，请等下一个。                                    |
-| 暂时不能试     | Too many wrong codes. Try again in {minutes} minutes.                                                          | 输错次数太多，请 {minutes} 分钟后再试。                             |
-| 停用解锁       | Unlocking is turned off for this device after too many wrong codes. Open T3 Code on {host} to turn it back on. | 输错次数太多，这台设备已不能解锁。请在 {host} 上打开 T3 Code 恢复。 |
-| 解锁后的提醒   | {count} wrong codes were entered since you last unlocked.                                                      | 上次解锁之后，有人输错了 {count} 次。                               |
-| 手机被拒绝     | This device needs a code. Open T3 Code on {host} and set it to “No code needed”.                               | 这台设备要验证码。请在 {host} 上打开 T3 Code，把它设为“免验证码”。  |
-| 系统通知       | A thread needs your attention                                                                                  | 有线程需要处理                                                      |
-| 旧设置         | Your old office mode settings no longer work. Turn on “Require verification code” here.                        | 旧的办公模式设置已不起作用，请在这里开启“要求验证码”。              |
+| 位置           | 英文                                                                                                                                                                                                                             | 中文                                                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 开关名称       | Require verification code                                                                                                                                                                                                        | 要求验证码                                                                                                                                   |
+| 开关说明       | Devices need a 6-digit code from your authenticator app before they can use this machine.                                                                                                                                        | 其他设备要先输入验证器里的 6 位验证码，才能使用这台电脑。                                                                                    |
+| 设备选项       | No code needed / Code required                                                                                                                                                                                                   | 免验证码 / 要验证码                                                                                                                          |
+| 锁定状态和按钮 | Locked / Unlock                                                                                                                                                                                                                  | 已锁定 / 解锁                                                                                                                                |
+| 解锁提示       | {host} is locked. Enter the 6-digit code for {host} from your authenticator app.                                                                                                                                                 | {host} 已锁定。请输入验证器里 {host} 的 6 位验证码。                                                                                         |
+| 从别处查看开关 | To change this, open T3 Code on {host}.                                                                                                                                                                                          | 要更改，请在 {host} 上打开 T3 Code。                                                                                                         |
+| 绑定           | Scan with your authenticator app                                                                                                                                                                                                 | 用验证器扫描                                                                                                                                 |
+| 手动输入       | Can’t scan? Enter this key instead                                                                                                                                                                                               | 扫不了？改为输入这个密钥                                                                                                                     |
+| 绑定提醒       | Keep the authenticator app on your phone, not on a computer you want to lock.                                                                                                                                                    | 验证器请放在手机上，不要装在要上锁的电脑上。                                                                                                 |
+| 输错           | Wrong code. {count} tries left.                                                                                                                                                                                                  | 验证码不对，还可以试 {count} 次。                                                                                                            |
+| 验证码用过了   | This code was already used. Wait for a new one.                                                                                                                                                                                  | 这个验证码已经用过，请等下一个。                                                                                                             |
+| 暂时不能试     | Too many wrong codes. Try again in {minutes} minutes.                                                                                                                                                                            | 输错次数太多，请 {minutes} 分钟后再试。                                                                                                      |
+| 停用解锁       | Unlocking is turned off for this device after too many wrong codes. Open T3 Code on {host} to turn it back on.                                                                                                                   | 输错次数太多，这台设备已不能解锁。请在 {host} 上打开 T3 Code 恢复。                                                                          |
+| 解锁后的提醒   | {count} wrong codes were entered since you last unlocked.                                                                                                                                                                        | 上次解锁之后，有人输错了 {count} 次。                                                                                                        |
+| 手机被拒绝     | This device needs a code. Open T3 Code on {host} and set it to “No code needed”.                                                                                                                                                 | 这台设备要验证码。请在 {host} 上打开 T3 Code，把它设为“免验证码”。                                                                           |
+| 系统通知       | A thread needs your attention                                                                                                                                                                                                    | 有线程需要处理                                                                                                                               |
+| 改用内存窗口前 | Before you unlock {host}, T3 Code has to stop saving conversations on this computer. This erases what it saved here, including messages you haven’t sent. From then on, drafts are also lost when this computer locks or sleeps. | 解锁 {host} 前，T3 Code 要停止在这台电脑上保存对话。这会清除已保存在这里的内容，包括没有发送的消息。以后这台电脑锁屏或睡眠时，草稿也会丢失。 |
+| 旧版本配对过   | This computer was paired by an older version of T3 Code, so you need to pair it again afterwards.                                                                                                                                | 这台电脑是用旧版 T3 Code 配对的，之后要重新配对一次。                                                                                        |
+| 确认按钮       | Erase and continue                                                                                                                                                                                                               | 清除并继续                                                                                                                                   |
+| 旧设置         | Your old office mode settings no longer work. Turn on “Require verification code” here.                                                                                                                                          | 旧的办公模式设置已不起作用，请在这里开启“要求验证码”。                                                                                       |
 
 ## Problem Statement
 
@@ -198,6 +201,7 @@ Recorded: 2026-12-24。尚未实现。
 - 我的电脑告知"这台设备要验证码"后，桌面程序记住这一点，并让整个主窗口改用只存在内存里的存储。只要还有一台电脑要求验证码，就保持这种方式；都不要求后恢复普通存储。
 - 选择整体改用内存存储，是因为网页端向本地写入内容的地方有几十处，逐个排除既容易漏，也会改动大量官方文件。
 - 首次切换时，先清除已有的本地对话数据，再重新打开窗口。
+- 清除前先说明并等用户点 Erase and continue（2026-12-24 补充）。没点之前，那台电脑一直显示已锁定，也不给输码；其他电脑照常使用。这样不会无提示地丢掉草稿。点过以后，以后的锁屏和重启不再询问。
 - 连接目录由桌面程序单独加密保存，切换后仍然保留。但只有它还不够：每个配对都绑定一把设备密钥，而设备密钥现在存在窗口自己的存储里，换成内存存储就会丢失，配对随之失效。直接连接和 T3 Connect 都是这样。
 - 因此设备密钥也改由桌面主进程保存，用和连接目录相同的系统加密。普通窗口和内存窗口都从那里读取，之后切换存储或锁屏都不需要重新配对。
 - 旧版本生成的设备密钥不能导出，所以升级前配对过的办公电脑，第一次切换时要重新配对一次。切换前先告诉用户，不能让它表现为莫名其妙的连接失败。
@@ -206,7 +210,8 @@ Recorded: 2026-12-24。尚未实现。
 - 锁屏期间可能一个窗口都没有，桌面程序不能因此退出。
 - 锁屏会丢掉这台办公电脑上没有发送的草稿。这是不留痕迹的代价，界面要在设置说明里写清楚。
 - 桌面程序只记住锁定前打开的是哪台电脑的哪个线程，不保存标题或内容，用于解锁后回到原处。
-- 内置预览浏览器同样改用内存存储。
+- 内置预览浏览器同样改用内存存储，所以在里面登录的网站，锁屏后要重新登录。切换前已有的登录资料留在硬盘上，不删除，恢复普通窗口后可以继续用。
+- 预览浏览器的截图和录像必须是文件。切换之后产生的，在锁屏、退出或下次启动时删除；强制结束程序时，要到下次启动才删除。用户自己下载的文件不删除。
 - 在这种方式下，系统通知只显示"有线程需要处理"，不显示线程标题。
 - 重新打开时先加载线程列表和当前线程的最新一页，更早的内容往上翻再加载。沿用现有的分页。
 
