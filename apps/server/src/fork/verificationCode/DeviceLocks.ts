@@ -4,6 +4,7 @@ import {
   VerificationCodeDeviceId,
   type VerificationCodeLock,
   VerificationCodeRefusedError,
+  type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 import { isWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -204,7 +205,10 @@ export class DeviceLocks extends Context.Service<
     >;
     /** Counts a connection of this session. Returns the paired session it stands for. */
     readonly connected: (sessionId: AuthSessionId) => Effect.Effect<AuthSessionId>;
-    /** Undoes one `connected`. An unlocked device locks once its last connection stays closed. */
+    /**
+     * Undoes one `connected`. An unlocked app locks once its last connection stays closed, and a
+     * browser as soon as it closes.
+     */
     readonly disconnected: (sessionId: AuthSessionId) => Effect.Effect<AuthSessionId>;
   }
 >()("t3/fork/verificationCode/DeviceLocks") {}
@@ -221,12 +225,15 @@ const isPlatformError = (value: unknown): value is PlatformError.PlatformError =
 
 interface UnlockedSession {
   readonly sessionId: AuthSessionId;
+  readonly method: ServerAuthSessionMethod;
   readonly expiresAt: DateTime.DateTime;
 }
 
 interface Unlocked {
   readonly device: VerificationCodeDeviceId;
   readonly pairedSessionId: AuthSessionId;
+  /** An app forgets its session with its window. The cookie of a browser outlives the last tab. */
+  readonly mayReconnect: boolean;
   readonly expiresAt: number;
   readonly connectBy: number;
 }
@@ -513,6 +520,7 @@ const make = Effect.gen(function* () {
       unlocked.set(session.sessionId, {
         device,
         pairedSessionId: caller.sessionId,
+        mayReconnect: session.method !== "browser-session-cookie",
         expiresAt: session.expiresAt.epochMilliseconds,
         connectBy: now + CONNECT_WITHIN_MS,
       });
@@ -543,6 +551,11 @@ const make = Effect.gen(function* () {
       connections.delete(sessionId);
       const entry = unlocked.get(sessionId);
       if (entry === undefined) return connection.paired;
+      if (!entry.mayReconnect) {
+        unlocked.delete(sessionId);
+        yield* announce;
+        return connection.paired;
+      }
       const connectBy = now + Duration.toMillis(VERIFICATION_CODE_RECONNECT_WITHIN);
       unlocked.set(sessionId, { ...entry, connectBy });
       yield* FiberMap.run(

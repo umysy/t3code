@@ -21,7 +21,7 @@ New devices need a code unless you say otherwise. You are asked when creating a 
 
 ## When it locks
 
-A **Code required** device locks when Windows locks or sleeps, when T3 Code closes, when its connection is lost for more than 2 minutes, or 8 hours after unlocking. Minimizing the window does not lock it. Tasks already running on the machine continue while the device is locked. An ordinary browser locks 2 minutes after you close its last T3 Code tab.
+A **Code required** device locks when Windows locks or sleeps, when T3 Code closes, when its connection is lost for more than 2 minutes, or 8 hours after unlocking. Minimizing the window does not lock it. Tasks already running on the machine continue while the device is locked. An ordinary browser does not get those 2 minutes: it locks as soon as its connection is lost or you close its last T3 Code tab.
 
 ## On a computer that has to enter codes
 

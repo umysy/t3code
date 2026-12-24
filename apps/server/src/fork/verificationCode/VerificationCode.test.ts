@@ -266,6 +266,18 @@ it.effect(
       expect(yield* refusal(office.get(token))).toBe("verification_code_required");
       expect(yield* refusal(office.connect(token))).toBe("verification_code_required");
 
+      // The cookie of a browser outlives its tabs, so closing the last one has to lock it.
+      const browser = yield* pairDevice(officePc, "cookie");
+      const cookie = (yield* browser.unlock(yield* nextCode(secret))).session.token;
+      const tab = yield* browser.connect(cookie);
+      yield* sessions.markConnected(tab.sessionId);
+      const tabEnd = yield* Effect.forkChild(sessions.awaitInvalidation(tab.sessionId), {
+        startImmediately: true,
+      });
+      yield* sessions.markDisconnected(tab.sessionId);
+      expect(yield* refusal(browser.get(cookie))).toBe("verification_code_required");
+      yield* Fiber.join(tabEnd);
+
       // One that never connects does not stay open either.
       const idle = (yield* office.unlock(yield* nextCode(secret))).session.token;
       yield* office.get(idle);
