@@ -59,7 +59,7 @@ describe("VerificationPasses", () => {
 
       yield* main!.unlocked(server, pass);
       yield* Fiber.join(unlocked);
-      expect(thread!.current(server)).toEqual(pass);
+      expect(yield* thread!.usable(server)).toEqual(pass);
 
       yield* late!.forget(server, pass);
       expect(yield* askWindows(late!)).toEqual(pass);
@@ -68,9 +68,9 @@ describe("VerificationPasses", () => {
     }),
   );
 
-  it.effect("forgets a pass once the last connection that used it stays closed", () =>
+  it.effect("gives out no pass once the last connection that used it stayed closed", () =>
     Effect.gen(function* () {
-      const [window] = yield* openWindows(1);
+      const [window, other] = yield* openWindows(2);
       yield* window!.unlocked(server, pass);
       const connectFor = (time: Duration.Duration) =>
         Effect.scoped(
@@ -79,7 +79,7 @@ describe("VerificationPasses", () => {
             // A replacement connects beside the one it takes over from.
             yield* Effect.scoped(window!.heldByConnection(server, pass));
             yield* TestClock.adjust(time);
-            expect(window!.current(server)).toEqual(pass);
+            expect(yield* window!.usable(server)).toEqual(pass);
           }),
         );
       // Each drop has the whole time to come back, also after an earlier one.
@@ -88,11 +88,17 @@ describe("VerificationPasses", () => {
         yield* TestClock.adjust(
           Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.millis(1)),
         );
-        expect(window!.current(server)).toEqual(pass);
+        expect(yield* window!.usable(server)).toEqual(pass);
       }
-      yield* connectFor(Duration.zero);
+      // An attempt that started in time may connect only after the time is up.
       yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
-      expect(window!.current(server)).toBeUndefined();
+      yield* connectFor(Duration.zero);
+
+      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+      yield* other!.forget(server, pass);
+      expect(yield* askWindows(other!)).toBeUndefined();
+      expect(yield* window!.usable(server)).toBeUndefined();
+      expect(window!.holds(server)).toBe(false);
     }),
   );
 });

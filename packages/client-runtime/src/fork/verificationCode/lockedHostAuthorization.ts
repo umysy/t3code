@@ -70,7 +70,7 @@ export const forLockedHosts = Effect.fn("lockedHostAuthorization.make")(function
           () => passes.forget(environmentId, pass).pipe(Effect.as(undefined)),
         ),
       );
-    const held = passes.current(environmentId);
+    const held = yield* passes.usable(environmentId);
     const admitted = held === undefined ? undefined : yield* usePass(held);
     if (admitted !== undefined) return admitted;
     return yield* input.paired.pipe(

@@ -1,4 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
@@ -13,9 +15,22 @@ import { VerificationPasses } from "./VerificationPasses.ts";
 
 const LOCK_CHECK_TIMEOUT_MS = 2_500;
 
-/** Whether closing this connection starts to end its unlock, so nothing should replace it early. */
-export const endsUnlockWhenClosed = (prepared: PreparedConnection) =>
+/** Whether closing this connection starts the countdown to a lock, so nothing should replace it early. */
+export const holdsUnlock = (prepared: PreparedConnection) =>
   prepared.httpAuthorization?.unlocked === true;
+
+/** This far up the ladder, retries are 4 to 8 seconds apart. */
+const UNLOCKED_MAX_BACKOFF_FAILURES = 3;
+
+/** Whether retries must not grow further apart, as the unlock could end before the next one. */
+export const keepsBackoff = Effect.fn("lockedConnection.keepsBackoff")(function* (
+  environmentId: EnvironmentId,
+  backoffFailures: number,
+) {
+  if (backoffFailures < UNLOCKED_MAX_BACKOFF_FAILURES) return false;
+  const passes = yield* Effect.serviceOption(VerificationPasses);
+  return Option.isSome(passes) && (yield* passes.value.usable(environmentId)) !== undefined;
+});
 
 /** Ties a connection to the unlock that admitted it. */
 export const make = Effect.gen(function* () {

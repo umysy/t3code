@@ -25,12 +25,7 @@ export function createEnvironmentUnlockAtoms<R, E>(
       execute: readLock,
     }),
     /** Tells an unlocked environment from one that never asked for a code. */
-    holdsPass: runtime.atom(
-      Effect.map(
-        VerificationPasses,
-        (passes) => (environmentId: EnvironmentId) => passes.current(environmentId) !== undefined,
-      ),
-    ),
+    holdsPass: runtime.atom(Effect.map(VerificationPasses, (passes) => passes.holds)),
     unlock: createRuntimeCommand(runtime, {
       label: "fork:verification-code:unlock",
       execute: (input: { readonly environmentId: EnvironmentId; readonly code: string }) =>

@@ -9,6 +9,7 @@ import {
   type VerificationCodeSettings,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -421,6 +422,15 @@ describe("Spec: Hosts that require a verification code", () => {
         Story.advance("1 second"),
         Client.awaitConnected(locked),
         ticketTokens(locked, ["paired", PASS, PASS]),
+
+        // By then an ordinary host would be tried again only after a minute or more.
+        Connection.setEndpoint(locked, { failSocketOpen: true }),
+        Story.Host.dropSockets(locked),
+        Client.awaitPhase(locked, "backoff"),
+        Story.advance(Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.seconds(10))),
+        Connection.setEndpoint(locked, { failSocketOpen: false }),
+        Story.advance("9 seconds"),
+        Client.awaitConnected(locked),
 
         ...outlastUnlock(locked),
         expectLocked(locked),

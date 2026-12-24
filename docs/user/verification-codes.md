@@ -48,7 +48,7 @@ On the machine itself, go to **Settings → Sharing & access** and choose **Set 
 
 ## Limits
 
-Whoever controls a work computer can still capture its screen, record keystrokes, or read its memory while it is unlocked. Locking also does not stop agent work that was already started.
+Whoever controls a work computer can still capture its screen, record keystrokes, or read its memory while it is unlocked. Locking also does not stop agent work that was already started, and a forwarded port or copied file link that was already open can keep working for up to 2 minutes.
 
 ## Coming from the old office mode
 
