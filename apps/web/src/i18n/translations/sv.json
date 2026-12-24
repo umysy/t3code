@@ -6791,17 +6791,6 @@
   "491887c4084c9d9a": "Kunde inte koppla från servern",
   "492a438bf9dbd45d": "Den här sidochatten togs bort.",
   "492e983fffbd2d95": "Trådaviseringar",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Använd global standard",
   "493685e264877b13": "Visar åtkomst för",
   "493f112918702671": "Kopiera till urklipp",
@@ -9252,6 +9241,131 @@
   "6481013eafb34fdb": "pull request inaktivitet markera som klar automatiskt merge stäng sidofält",
   "648e1a87627b7bf8": "Hindra datorn från att gå i viloläge medan agenter arbetar, och låt den vila när de är klara. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
   "6497e74d636bbfa6": "CMA kan läsa kontodata högst en gång i minuten",
+  "51a6e2be622ca8dd": ["Verifieringskod för ", ["device"]],
+  "ade7baeaee6080df": "Kod krävs",
+  "2d0d7274bf8870d9": "Ingen kod behövs",
+  "b82309d8af94ac09": "Agenter där kan inte ange en kod. De är utestängda tills du väljer ”Ingen kod behövs”.",
+  "3b725dfe6b9e339c": "Mobilappen T3 Code kan inte ange en kod. För att använda den där väljer du ”Ingen kod behövs”.",
+  "5a91cd633537202d": "Ingen kod behövs",
+  "9902481a136d7e73": "Kod krävs",
+  "c7deb119a4f1b3c8": "Enheten kommer att behöva en verifieringskod",
+  "fb93f06c1ed734e0": "Behöver den här enheten en verifieringskod?",
+  "955217ccfc4e0953": "För din telefon eller en dator som bara du använder.",
+  "ae7b113ada110594": "För en dator som andra kan komma åt.",
+  "ec3d88b86e64f02f": "QR-kod för din autentiseringsapp",
+  "f28d601e48dec763": "Slå på",
+  "f98e25eb79e096f2": "Använd den här appen",
+  "ecbee9662cb78e82": "Ställ in en ny autentiseringsapp",
+  "1b36fce58c597d2f": "Vilka enheter behöver en kod?",
+  "388b50a2c7b9e7e8": "När du är klar slutar koder från den gamla appen att fungera och alla upplåsta enheter låses. Vilka enheter som behöver en kod förblir desamma.",
+  "032efa0d21bc6e03": "En enhet som behöver en kod ber om en ny varje gång du kommer tillbaka till den. När Windows låses där stänger T3 Code dina trådar och kastar meddelanden du inte har skickat.",
+  "6bc4f58124dd4c88": "Ingen annan enhet är parkopplad än. Nya behöver en kod om du inte säger något annat.",
+  "cb890062da4f7a3f": "Skanna med din autentiseringsapp",
+  "fb73a9b9ac101585": "Ha autentiseringsappen på din telefon, inte på en dator du vill låsa.",
+  "ad5db9b331be7ab8": "Kan du inte skanna? Ange den här nyckeln i stället",
+  "5c7c52930ba4b91b": [
+    "6-siffrig kod för ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Lås upp",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är låst"
+  ],
+  "d3b7f5277be36a9f": "Vilken dator vill du låsa upp?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " felaktig kod har angetts sedan du senast låste upp."],
+        "other": [["count"], " felaktiga koder har angetts sedan du senast låste upp."]
+      }
+    ]
+  ],
+  "496552d402838171": "Den här koden har redan använts. Vänta på en ny.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fel kod. ", ["count"], " försök kvar."],
+        "other": ["Fel kod. ", ["count"], " försök kvar."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "6-siffrig kod",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["För många felaktiga koder. Försök igen om ", ["count"], " minut."],
+        "other": ["För många felaktiga koder. Försök igen om ", ["count"], " minuter."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "Upplåsning har stängts av för den här enheten efter för många felaktiga koder. Öppna T3 Code på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att slå på det igen."
+  ],
+  "0b7d774357526e6e": [
+    "Ange den 6-siffriga koden för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " från din autentiseringsapp."
+  ],
+  "c404674ac931b4cd": "Ansluter…",
+  "dd403001f3dbf785": ["För att ändra detta, öppna T3 Code på ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "Koden stämmer inte. Ange den kod som appen visar nu.",
+  "3f29dd9faae9e257": "Den här konfigurationen startades om i ett annat fönster. Skanna den nya QR-koden.",
+  "7f9bd55122a6a320": [
+    "Stänga av ”Kräv verifieringskod” på ",
+    ["host"],
+    "?\nDetta tar bort skyddet. Varje parkopplad enhet kan sedan använda ",
+    ["host"],
+    " utan kod."
+  ],
+  "a8908060d10ad138": "Kunde inte stänga av verifieringskoder",
+  "aaa9976a35fdc312": "Enheter behöver en 6-siffrig kod från din autentiseringsapp innan de kan använda den här datorn.",
+  "b95831e4cabc8d5d": "Autentiseringsapp",
+  "ffa732bb78edaab4": "Ny telefon, eller tappat bort den gamla? Ställ in en ny app så ersätter dess koder de gamla.",
+  "88e8fea35407ca81": [
+    "Låta ",
+    ["device"],
+    " använda ",
+    ["host"],
+    " utan kod?\nDetta tar bort skyddet från den enheten. Den som använder den kan då använda ",
+    ["host"],
+    " tills du ändrar tillbaka."
+  ],
+  "23249ba34a355698": ["Kunde inte ändra ", ["device"]],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " felaktig kod de senaste 30 dagarna"],
+        "other": [["count"], " felaktiga koder de senaste 30 dagarna"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Dina gamla inställningar för kontorsläge fungerar inte längre. Slå på ”Kräv verifieringskod” här.",
+  "167d43531af0252b": "Ställ in igen",
+  "916fbf24019aa697": "Upplåsning har stängts av för den här enheten efter för många felaktiga koder.",
+  "f55b8b6f6c6064c2": "Tillåt upplåsning igen",
   "6498bf7f6fb1554a": "Användarnamn",
   "649cf2b56d20bc6c": "Repon visas här när den här tråden ändrar dem.",
   "64a465553433ba09": "Ta bort projekt",
@@ -12135,6 +12249,17 @@
   "8199deb7ae65312b": "Överordnad tråd",
   "819b8358f449c6c2": "Radhöjd",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
+  "5878cfc18fa63e8f": [
+    "Innan du låser upp ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " måste T3 Code sluta spara konversationer på den här datorn. Det raderar det som sparats här, inklusive meddelanden du inte har skickat. Därefter försvinner även utkast när datorn låses eller går i vila."
+  ],
+  "cdc757856a15c23e": "Den här datorn parkopplades med en äldre version av T3 Code, så du måste parkoppla den igen efteråt.",
+  "469321342de674aa": "Radera och fortsätt",
+  "cbaff09c5c3640a8": "En tråd behöver din uppmärksamhet",
   "81a0a9e28d128393": "Terminalprocess körs",
   "81aa5ee351bbfbef": [
     [
@@ -19018,6 +19143,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Den här ZIP-katalogen är skadad.",
+  "2815279da06e0c0f": "Den här enheten behöver en verifieringskod.",
+  "2b52ffebea9acf79": [
+    "Den här enheten behöver en kod. Öppna T3 Code på ",
+    ["host"],
+    " och ställ in den på ”Ingen kod behövs”."
+  ],
+  "bcee12d37421ef2a": "Den här enheten behöver en kod",
+  "854751e09ddc7ae9": [
+    "Öppna Inställningar > Delning och åtkomst på ",
+    ["host"],
+    " och ställ in den här enheten på ”Ingen kod behövs”."
+  ],
+  "cea6fc6d205c3d80": "Försök sedan igen här. Du behöver inte parkoppla igen.",
   "cc5c1e55d947a0aa": "Den här länken är öppen",
   "cc60f718e80871cf": "Ta bort mergade worktrees",
   "cc6576da11011395": "Läs in tidigare omgångar och klicka sedan på citatet för att försöka igen. Ditt sparade citat är oförändrat.",
@@ -20091,6 +20229,7 @@
   "d6bc87fc6d14aa0f": "Värd och insamling",
   "d6c43dfe20214413": "Logga in för att godkänna",
   "d6cc08524015978e": "Väntar på godkännande",
+  "7af165df9eb811da": "Låst",
   "d6d2c6d7f90346d7": [
     "Avsluta ",
     {
@@ -22743,6 +22882,8 @@
   "f3a5f4bcd1a42c23": "Temat lades till, men det kunde inte väljas. Försök igen.",
   "f3ab6e5bf749dd05": "Målet nådde sin tokenbudget",
   "f3ad6fb1c4a347e5": "localhost loopback portvidarebefordran öppna på den här enheten webbläsarflikar strömma säkerhet port forwarding",
+  "69bc980f0b4d48d3": "Kräv verifieringskod",
+  "724f32fb26d4c9e3": "totp autentiseringsapp tvåfaktor 2fa kontorsläge lås lås upp enheter",
   "f3b26c9b5a357a8a": [
     [
       "count",

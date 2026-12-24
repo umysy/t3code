@@ -11413,6 +11413,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Den här ZIP-katalogen är skadad.",
+  "2815279da06e0c0f": "Den här enheten behöver en verifieringskod.",
+  "2b52ffebea9acf79": [
+    "Den här enheten behöver en kod. Öppna T3 Code på ",
+    ["host"],
+    " och ställ in den på ”Ingen kod behövs”."
+  ],
+  "bcee12d37421ef2a": "Den här enheten behöver en kod",
+  "854751e09ddc7ae9": [
+    "Öppna Inställningar > Delning och åtkomst på ",
+    ["host"],
+    " och ställ in den här enheten på ”Ingen kod behövs”."
+  ],
+  "cea6fc6d205c3d80": "Försök sedan igen här. Du behöver inte parkoppla igen.",
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
   "cc6d02876c26af67": "Avbryt commit",
   "cc6d88f9820517a8": "Uppdatera skrivbordsappen på den här datorn.",
@@ -12012,6 +12025,7 @@
   "d6b5637818cf8693": "Välj alla som stämmer",
   "d6b87a22ba495d54": "Redigera",
   "d6cc08524015978e": "Väntar på godkännande",
+  "7af165df9eb811da": "Låst",
   "d6d44db75e57322b": "Används",
   "d6d66d35b58cbf39": [
     [

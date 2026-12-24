@@ -6767,17 +6767,6 @@
   "491887c4084c9d9a": "Could not disconnect server",
   "492a438bf9dbd45d": "This side chat was deleted.",
   "492e983fffbd2d95": "Thread notifications",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Use global default",
   "493685e264877b13": "Showing access for",
   "493f112918702671": "Copy to clipboard",
@@ -9207,6 +9196,132 @@
   "6481013eafb34fdb": "pull request inactivity auto-settle merge close sidebar",
   "648e1a87627b7bf8": "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
   "6497e74d636bbfa6": "CMA can read account data at most once a minute",
+  "51a6e2be622ca8dd": ["Verification code for ", ["device"]],
+  "ade7baeaee6080df": "Code required",
+  "2d0d7274bf8870d9": "No code needed",
+  "b82309d8af94ac09": "Agents there can’t enter a code. They stay out until you choose “No code needed”.",
+  "3b725dfe6b9e339c": "The T3 Code mobile app can’t enter a code. To use it there, choose “No code needed”.",
+  "5a91cd633537202d": "No code needed",
+  "9902481a136d7e73": "Code required",
+  "c7deb119a4f1b3c8": "The device will need a verification code",
+  "fb93f06c1ed734e0": "Does this device need a verification code?",
+  "955217ccfc4e0953": "For your phone, or a computer only you use.",
+  "ae7b113ada110594": "For a computer other people can get to.",
+  "ec3d88b86e64f02f": "QR code for your authenticator app",
+  "f28d601e48dec763": "Turn on",
+  "f98e25eb79e096f2": "Use this app",
+  "ecbee9662cb78e82": "Set up a new authenticator app",
+  "1b36fce58c597d2f": "Which devices need a code?",
+  "388b50a2c7b9e7e8": "When you finish, codes from the old app stop working and every unlocked device locks. Which devices need a code stays the same.",
+  "032efa0d21bc6e03": "A device that needs a code asks for a new one each time you come back to it. When Windows locks there, T3 Code closes your threads and discards messages you haven’t sent.",
+  "6bc4f58124dd4c88": "No other device is paired yet. New ones need a code unless you say otherwise.",
+  "cb890062da4f7a3f": "Scan with your authenticator app",
+  "fb73a9b9ac101585": "Keep the authenticator app on your phone, not on a computer you want to lock.",
+  "ad5db9b331be7ab8": "Can’t scan? Enter this key instead",
+  "5c7c52930ba4b91b": [
+    "6-digit code for ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Unlock",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is locked"
+  ],
+  "d3b7f5277be36a9f": "Which machine do you want to unlock?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wrong code was entered since you last unlocked."],
+        "other": [["count"], " wrong codes were entered since you last unlocked."]
+      }
+    ]
+  ],
+  "496552d402838171": "This code was already used. Wait for a new one.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wrong code. ", ["count"], " try left."],
+        "other": ["Wrong code. ", ["count"], " tries left."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "6-digit code",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Too many wrong codes. Try again in ", ["count"], " minute."],
+        "other": ["Too many wrong codes. Try again in ", ["count"], " minutes."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "Unlocking is turned off for this device after too many wrong codes. Open T3 Code on",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to turn it back on."
+  ],
+  "0b7d774357526e6e": [
+    "Enter the 6-digit code for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " from your authenticator app."
+  ],
+  "c404674ac931b4cd": "Connecting…",
+  "dd403001f3dbf785": ["To change this, open T3 Code on ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "That code doesn’t match. Enter the one the app shows now.",
+  "3f29dd9faae9e257": "This setup was started again in another window. Scan the new QR code.",
+  "7f9bd55122a6a320": [
+    "Turn off “Require verification code” on ",
+    ["host"],
+    "?\nThis removes the protection. Every paired device can then use ",
+    ["host"],
+    " without a code."
+  ],
+  "a8908060d10ad138": "Could not turn off verification codes",
+  "aaa9976a35fdc312": "Devices need a 6-digit code from your authenticator app before they can use this machine.",
+  "b95831e4cabc8d5d": "Authenticator app",
+  "ffa732bb78edaab4": "New phone, or lost the old one? Set up a new app and its codes replace the old ones.",
+  "88e8fea35407ca81": [
+    "Let ",
+    ["device"],
+    " use ",
+    ["host"],
+    " without a code?\nThis removes the protection from that device. Whoever uses it can then use ",
+    ["host"],
+    ", until you change it back."
+  ],
+  "23249ba34a355698": ["Could not change ", ["device"]],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wrong code in the last 30 days"],
+        "other": [["count"], " wrong codes in the last 30 days"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Your old office mode settings no longer work. Turn on “Require verification code” here.",
+  "167d43531af0252b": "Set up again",
+  "916fbf24019aa697": "Unlocking is turned off for this device after too many wrong codes.",
+  "f55b8b6f6c6064c2": "Allow unlocking again",
   "6498bf7f6fb1554a": "Username",
   "649cf2b56d20bc6c": "Repositories appear here once this thread changes them.",
   "64a465553433ba09": "Remove project",
@@ -12071,6 +12186,17 @@
   "8199deb7ae65312b": "Parent thread",
   "819b8358f449c6c2": "Row height",
   "819c3ca502415a0b": "The local environment is disabled.",
+  "5878cfc18fa63e8f": [
+    "Before you unlock ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", T3 Code has to stop saving conversations on this computer. This erases what it saved here, including messages you haven’t sent. From then on, drafts are also lost when this computer locks or sleeps."
+  ],
+  "cdc757856a15c23e": "This computer was paired by an older version of T3 Code, so you need to pair it again afterwards.",
+  "469321342de674aa": "Erase and continue",
+  "cbaff09c5c3640a8": "A thread needs your attention",
   "81a0a9e28d128393": "Terminal process running",
   "81aa5ee351bbfbef": [
     [
@@ -18905,6 +19031,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "This ZIP directory is damaged.",
+  "2815279da06e0c0f": "This device needs a verification code.",
+  "2b52ffebea9acf79": [
+    "This device needs a code. Open T3 Code on ",
+    ["host"],
+    " and set it to “No code needed”."
+  ],
+  "bcee12d37421ef2a": "This device needs a code",
+  "854751e09ddc7ae9": [
+    "On ",
+    ["host"],
+    ", open Settings > Sharing & access and set this device to “No code needed”."
+  ],
+  "cea6fc6d205c3d80": "Then retry here. You don’t need to pair again.",
   "cc5c1e55d947a0aa": "This link is open",
   "cc60f718e80871cf": "Delete merged worktrees",
   "cc6576da11011395": "Load earlier turns, then click the citation to try again. Your saved quote is unchanged.",
@@ -19971,6 +20110,7 @@
   "d6bc87fc6d14aa0f": "Host & collection",
   "d6c43dfe20214413": "Sign in to approve",
   "d6cc08524015978e": "Waiting for approval",
+  "7af165df9eb811da": "Locked",
   "d6d2c6d7f90346d7": [
     "Quit ",
     {
@@ -22616,6 +22756,8 @@
   "f3a5f4bcd1a42c23": "Theme added, but it could not be selected. Try again.",
   "f3ab6e5bf749dd05": "Goal reached its token budget",
   "f3ad6fb1c4a347e5": "localhost loopback port forwarding open on this device browser tabs stream security",
+  "69bc980f0b4d48d3": "Require verification code",
+  "724f32fb26d4c9e3": "totp authenticator app two-factor 2fa office mode lock unlock devices",
   "f3b26c9b5a357a8a": [
     [
       "count",

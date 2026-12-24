@@ -11525,6 +11525,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Este directorio ZIP está dañado.",
+  "2815279da06e0c0f": "Este dispositivo necesita un código de verificación.",
+  "2b52ffebea9acf79": [
+    "Este dispositivo necesita un código. Abre T3 Code en ",
+    ["host"],
+    " y cámbialo a «No hace falta código»."
+  ],
+  "bcee12d37421ef2a": "Este dispositivo necesita un código",
+  "854751e09ddc7ae9": [
+    "En ",
+    ["host"],
+    ", abre Ajustes > Compartir y acceso y cambia este dispositivo a «No hace falta código»."
+  ],
+  "cea6fc6d205c3d80": "Luego reinténtalo aquí. No hace falta volver a emparejar.",
   "cc68f10e6c5a1150": "Los agentes esperan una y otra vez mientras el sistema libera memoria, así que pueden dejar de responder. Detener el agente más grande ayuda al resto.",
   "cc6d02876c26af67": "Cancelar commit",
   "cc6d88f9820517a8": "Actualiza la app de escritorio en esta máquina.",
@@ -12128,6 +12141,7 @@
   "d6b5637818cf8693": "Selecciona todas las opciones que correspondan",
   "d6b87a22ba495d54": "Editar",
   "d6cc08524015978e": "Esperando aprobación",
+  "7af165df9eb811da": "Bloqueado",
   "d6d44db75e57322b": "En uso",
   "d6d66d35b58cbf39": [
     [

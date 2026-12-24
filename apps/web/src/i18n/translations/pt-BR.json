@@ -6823,17 +6823,6 @@
   "491887c4084c9d9a": "Não foi possível desconectar o servidor",
   "492a438bf9dbd45d": "Este chat paralelo foi excluído.",
   "492e983fffbd2d95": "Notificações de threads",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Usar o padrão global",
   "493685e264877b13": "Mostrando o acesso de",
   "493f112918702671": "Copiar para a área de transferência",
@@ -9301,6 +9290,131 @@
   "6481013eafb34fdb": "pull request inatividade conclusão automática merge fechar barra lateral",
   "648e1a87627b7bf8": "Impede que o computador entre em repouso enquanto os agentes trabalham e permite o repouso quando terminam. Fechar a tampa do notebook ainda o coloca em repouso.",
   "6497e74d636bbfa6": "CMA pode ler os dados da conta no máximo uma vez por minuto",
+  "51a6e2be622ca8dd": ["Código de verificação para ", ["device"]],
+  "ade7baeaee6080df": "Código obrigatório",
+  "2d0d7274bf8870d9": "Sem código",
+  "b82309d8af94ac09": "Os agentes lá não conseguem digitar um código. Eles ficam bloqueados até você escolher “Sem código”.",
+  "3b725dfe6b9e339c": "O app móvel do T3 Code não consegue digitar um código. Para usá-lo lá, escolha “Sem código”.",
+  "5a91cd633537202d": "Sem código",
+  "9902481a136d7e73": "Código obrigatório",
+  "c7deb119a4f1b3c8": "O dispositivo vai precisar de um código de verificação",
+  "fb93f06c1ed734e0": "Este dispositivo precisa de um código de verificação?",
+  "955217ccfc4e0953": "Para o seu celular ou um computador que só você usa.",
+  "ae7b113ada110594": "Para um computador que outras pessoas podem acessar.",
+  "ec3d88b86e64f02f": "Código QR para seu app autenticador",
+  "f28d601e48dec763": "Ativar",
+  "f98e25eb79e096f2": "Usar este app",
+  "ecbee9662cb78e82": "Configurar um novo app autenticador",
+  "1b36fce58c597d2f": "Quais dispositivos precisam de código?",
+  "388b50a2c7b9e7e8": "Quando você terminar, os códigos do app antigo param de funcionar e todos os dispositivos desbloqueados são bloqueados. A lista de dispositivos que precisam de código continua igual.",
+  "032efa0d21bc6e03": "Um dispositivo que precisa de código pede um novo sempre que você volta para ele. Quando o Windows bloqueia lá, o T3 Code fecha suas threads e descarta mensagens não enviadas.",
+  "6bc4f58124dd4c88": "Nenhum outro dispositivo está pareado ainda. Novos dispositivos precisam de código, a menos que você diga o contrário.",
+  "cb890062da4f7a3f": "Escaneie com seu app autenticador",
+  "fb73a9b9ac101585": "Mantenha o app autenticador no seu celular, não em um computador que você quer bloquear.",
+  "ad5db9b331be7ab8": "Não consegue escanear? Digite esta chave",
+  "5c7c52930ba4b91b": [
+    "Código de 6 dígitos para ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Desbloquear",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " está bloqueada"
+  ],
+  "d3b7f5277be36a9f": "Qual máquina você quer desbloquear?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " código incorreto foi digitado desde o último desbloqueio."],
+        "other": [["count"], " códigos incorretos foram digitados desde o último desbloqueio."]
+      }
+    ]
+  ],
+  "496552d402838171": "Este código já foi usado. Aguarde um novo.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Código incorreto. Resta ", ["count"], " tentativa."],
+        "other": ["Código incorreto. Restam ", ["count"], " tentativas."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "Código de 6 dígitos",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minuto."],
+        "other": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minutos."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "O desbloqueio foi desativado para este dispositivo após muitos códigos incorretos. Abra o T3 Code em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para ativá-lo novamente."
+  ],
+  "0b7d774357526e6e": [
+    "Digite o código de 6 dígitos para ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " do seu app autenticador."
+  ],
+  "c404674ac931b4cd": "Conectando…",
+  "dd403001f3dbf785": ["Para mudar isso, abra o T3 Code em ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "Esse código não confere. Digite o que o app mostra agora.",
+  "3f29dd9faae9e257": "Esta configuração foi reiniciada em outra janela. Escaneie o novo código QR.",
+  "7f9bd55122a6a320": [
+    "Desativar “Exigir código de verificação” em ",
+    ["host"],
+    "?\nIsso remove a proteção. Todos os dispositivos pareados poderão usar ",
+    ["host"],
+    " sem código."
+  ],
+  "a8908060d10ad138": "Não foi possível desativar os códigos de verificação",
+  "aaa9976a35fdc312": "Os dispositivos precisam de um código de 6 dígitos do seu app autenticador antes de poderem usar esta máquina.",
+  "b95831e4cabc8d5d": "App autenticador",
+  "ffa732bb78edaab4": "Celular novo ou perdeu o antigo? Configure um novo app e os códigos dele substituem os antigos.",
+  "88e8fea35407ca81": [
+    "Permitir que ",
+    ["device"],
+    " use ",
+    ["host"],
+    " sem código?\nIsso remove a proteção desse dispositivo. Quem o usar poderá acessar ",
+    ["host"],
+    " até você mudar de volta."
+  ],
+  "23249ba34a355698": ["Não foi possível alterar ", ["device"]],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " código incorreto nos últimos 30 dias"],
+        "other": [["count"], " códigos incorretos nos últimos 30 dias"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Suas configurações antigas do modo escritório não funcionam mais. Ative “Exigir código de verificação” aqui.",
+  "167d43531af0252b": "Configurar novamente",
+  "916fbf24019aa697": "O desbloqueio foi desativado para este dispositivo após muitos códigos incorretos.",
+  "f55b8b6f6c6064c2": "Permitir desbloqueio novamente",
   "6498bf7f6fb1554a": "Nome de usuário",
   "649cf2b56d20bc6c": "Os repositórios aparecem aqui quando esta thread os altera.",
   "64a465553433ba09": "Remover projeto",
@@ -12211,6 +12325,17 @@
   "8199deb7ae65312b": "Thread principal",
   "819b8358f449c6c2": "Altura da linha",
   "819c3ca502415a0b": "O ambiente local está desativado.",
+  "5878cfc18fa63e8f": [
+    "Antes de desbloquear ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", o T3 Code precisa parar de salvar conversas neste computador. Isso apaga o que foi salvo aqui, incluindo mensagens não enviadas. A partir daí, os rascunhos também se perdem quando este computador bloqueia ou entra em suspensão."
+  ],
+  "cdc757856a15c23e": "Este computador foi pareado por uma versão mais antiga do T3 Code, então você precisará pareá-lo novamente depois.",
+  "469321342de674aa": "Apagar e continuar",
+  "cbaff09c5c3640a8": "Uma thread precisa da sua atenção",
   "81a0a9e28d128393": "Processo do terminal em execução",
   "81aa5ee351bbfbef": [
     [
@@ -19151,6 +19276,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Este diretório ZIP está danificado.",
+  "2815279da06e0c0f": "Este dispositivo precisa de um código de verificação.",
+  "2b52ffebea9acf79": [
+    "Este dispositivo precisa de um código. Abra o T3 Code em ",
+    ["host"],
+    " e defina como “Sem código”."
+  ],
+  "bcee12d37421ef2a": "Este dispositivo precisa de um código",
+  "854751e09ddc7ae9": [
+    "Em ",
+    ["host"],
+    ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."
+  ],
+  "cea6fc6d205c3d80": "Depois, tente novamente aqui. Não precisa parear de novo.",
   "cc5c1e55d947a0aa": "Este link está aberto",
   "cc60f718e80871cf": "Excluir worktrees mesclados",
   "cc6576da11011395": "Carregue os turnos anteriores e clique na citação para tentar novamente. Sua citação salva não mudou.",
@@ -20233,6 +20371,7 @@
   "d6bc87fc6d14aa0f": "Host e coleta",
   "d6c43dfe20214413": "Entre para aprovar",
   "d6cc08524015978e": "Aguardando aprovação",
+  "7af165df9eb811da": "Bloqueado",
   "d6d2c6d7f90346d7": [
     "Feche o ",
     {
@@ -22905,6 +23044,8 @@
   "f3a5f4bcd1a42c23": "Tema adicionado, mas não foi possível selecioná-lo. Tente novamente.",
   "f3ab6e5bf749dd05": "O objetivo atingiu o orçamento de tokens",
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
+  "69bc980f0b4d48d3": "Exigir código de verificação",
+  "724f32fb26d4c9e3": "totp app autenticador dois fatores 2fa modo escritório bloquear desbloquear dispositivos",
   "f3b26c9b5a357a8a": [
     [
       "count",

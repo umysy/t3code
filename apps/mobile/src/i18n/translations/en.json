@@ -11347,6 +11347,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "This ZIP directory is damaged.",
+  "2815279da06e0c0f": "This device needs a verification code.",
+  "2b52ffebea9acf79": [
+    "This device needs a code. Open T3 Code on ",
+    ["host"],
+    " and set it to “No code needed”."
+  ],
+  "bcee12d37421ef2a": "This device needs a code",
+  "854751e09ddc7ae9": [
+    "On ",
+    ["host"],
+    ", open Settings > Sharing & access and set this device to “No code needed”."
+  ],
+  "cea6fc6d205c3d80": "Then retry here. You don’t need to pair again.",
   "cc68f10e6c5a1150": "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.",
   "cc6d02876c26af67": "Cancel commit",
   "cc6d88f9820517a8": "Update the desktop app on this machine.",
@@ -11946,6 +11959,7 @@
   "d6b5637818cf8693": "Select all that apply",
   "d6b87a22ba495d54": "Edit",
   "d6cc08524015978e": "Waiting for approval",
+  "7af165df9eb811da": "Locked",
   "d6d44db75e57322b": "In use",
   "d6d66d35b58cbf39": [
     [

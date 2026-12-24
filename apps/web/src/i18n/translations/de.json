@@ -6855,17 +6855,6 @@
   "491887c4084c9d9a": "Server konnte nicht getrennt werden",
   "492a438bf9dbd45d": "Dieser Nebenchat wurde gelöscht.",
   "492e983fffbd2d95": "Thread-Benachrichtigungen",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Globalen Standard verwenden",
   "493685e264877b13": "Zugriff wird angezeigt für",
   "493f112918702671": "In die Zwischenablage kopieren",
@@ -9329,6 +9318,131 @@
   "6481013eafb34fdb": "pull request inaktivität automatisch erledigen merge schließen seitenleiste",
   "648e1a87627b7bf8": "Verhindern, dass der Computer in den Ruhezustand wechselt, während Agenten arbeiten, und ihn danach wieder schlafen lassen. Das Zuklappen eines Laptops versetzt ihn trotzdem in den Ruhezustand.",
   "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen",
+  "51a6e2be622ca8dd": ["Bestätigungscode für ", ["device"]],
+  "ade7baeaee6080df": "Code erforderlich",
+  "2d0d7274bf8870d9": "Kein Code nötig",
+  "b82309d8af94ac09": "Agenten dort können keinen Code eingeben. Sie bleiben ausgesperrt, bis du „Kein Code nötig“ wählst.",
+  "3b725dfe6b9e339c": "Die mobile T3 Code-App kann keinen Code eingeben. Um sie dort zu nutzen, wähle „Kein Code nötig“.",
+  "5a91cd633537202d": "Kein Code nötig",
+  "9902481a136d7e73": "Code erforderlich",
+  "c7deb119a4f1b3c8": "Das Gerät benötigt einen Bestätigungscode",
+  "fb93f06c1ed734e0": "Benötigt dieses Gerät einen Bestätigungscode?",
+  "955217ccfc4e0953": "Für dein Smartphone oder einen Computer, den nur du nutzt.",
+  "ae7b113ada110594": "Für einen Computer, auf den auch andere zugreifen können.",
+  "ec3d88b86e64f02f": "QR-Code für deine Authenticator-App",
+  "f28d601e48dec763": "Aktivieren",
+  "f98e25eb79e096f2": "Diese App verwenden",
+  "ecbee9662cb78e82": "Neue Authenticator-App einrichten",
+  "1b36fce58c597d2f": "Welche Geräte benötigen einen Code?",
+  "388b50a2c7b9e7e8": "Wenn du fertig bist, funktionieren Codes aus der alten App nicht mehr und jedes entsperrte Gerät wird gesperrt. Welche Geräte einen Code benötigen, bleibt unverändert.",
+  "032efa0d21bc6e03": "Ein Gerät, das einen Code benötigt, fragt bei jeder Rückkehr nach einem neuen. Wenn Windows dort gesperrt wird, schließt T3 Code deine Threads und verwirft noch nicht gesendete Nachrichten.",
+  "6bc4f58124dd4c88": "Es ist noch kein anderes Gerät gekoppelt. Neue Geräte benötigen einen Code, sofern du nichts anderes festlegst.",
+  "cb890062da4f7a3f": "Mit deiner Authenticator-App scannen",
+  "fb73a9b9ac101585": "Behalte die Authenticator-App auf deinem Smartphone, nicht auf einem Computer, den du sperren möchtest.",
+  "ad5db9b331be7ab8": "Scannen nicht möglich? Stattdessen diesen Schlüssel eingeben",
+  "5c7c52930ba4b91b": [
+    "6-stelliger Code für ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Entsperren",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist gesperrt"
+  ],
+  "d3b7f5277be36a9f": "Welchen Rechner möchtest du entsperren?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Seit dem letzten Entsperren wurde ", ["count"], " falscher Code eingegeben."],
+        "other": ["Seit dem letzten Entsperren wurden ", ["count"], " falsche Codes eingegeben."]
+      }
+    ]
+  ],
+  "496552d402838171": "Dieser Code wurde bereits verwendet. Warte auf einen neuen.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Falscher Code. Noch ", ["count"], " Versuch."],
+        "other": ["Falscher Code. Noch ", ["count"], " Versuche."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "6-stelliger Code",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minute erneut."],
+        "other": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minuten erneut."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "Das Entsperren wurde für dieses Gerät nach zu vielen falschen Codes deaktiviert. Öffne T3 Code auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um es wieder zu aktivieren."
+  ],
+  "0b7d774357526e6e": [
+    "Gib den 6-stelligen Code für ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aus deiner Authenticator-App ein."
+  ],
+  "c404674ac931b4cd": "Verbinde…",
+  "dd403001f3dbf785": ["Um das zu ändern, öffne T3 Code auf ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "Dieser Code stimmt nicht. Gib den Code ein, den die App jetzt anzeigt.",
+  "3f29dd9faae9e257": "Diese Einrichtung wurde in einem anderen Fenster neu gestartet. Scanne den neuen QR-Code.",
+  "7f9bd55122a6a320": [
+    "„Bestätigungscode verlangen“ auf ",
+    ["host"],
+    " deaktivieren?\nDadurch wird der Schutz entfernt. Jedes gekoppelte Gerät kann ",
+    ["host"],
+    " dann ohne Code nutzen."
+  ],
+  "a8908060d10ad138": "Bestätigungscodes konnten nicht deaktiviert werden",
+  "aaa9976a35fdc312": "Geräte benötigen einen 6-stelligen Code aus deiner Authenticator-App, bevor sie diesen Rechner nutzen können.",
+  "b95831e4cabc8d5d": "Authenticator-App",
+  "ffa732bb78edaab4": "Neues Smartphone oder das alte verloren? Richte eine neue App ein – ihre Codes ersetzen die alten.",
+  "88e8fea35407ca81": [
+    "Darf ",
+    ["device"],
+    " ",
+    ["host"],
+    " ohne Code nutzen?\nDadurch wird der Schutz für dieses Gerät entfernt. Wer es nutzt, kann ",
+    ["host"],
+    " verwenden, bis du es wieder änderst."
+  ],
+  "23249ba34a355698": [["device"], " konnte nicht geändert werden"],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " falscher Code in den letzten 30 Tagen"],
+        "other": [["count"], " falsche Codes in den letzten 30 Tagen"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Deine alten Einstellungen für den Büromodus funktionieren nicht mehr. Aktiviere hier „Bestätigungscode verlangen“.",
+  "167d43531af0252b": "Erneut einrichten",
+  "916fbf24019aa697": "Das Entsperren wurde für dieses Gerät nach zu vielen falschen Codes deaktiviert.",
+  "f55b8b6f6c6064c2": "Entsperren wieder erlauben",
   "6498bf7f6fb1554a": "Benutzername",
   "649cf2b56d20bc6c": "Repositorys erscheinen hier, sobald dieser Thread sie ändert.",
   "64a465553433ba09": "Projekt entfernen",
@@ -12239,6 +12353,17 @@
   "8199deb7ae65312b": "Übergeordneter Thread",
   "819b8358f449c6c2": "Zeilenhöhe",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
+  "5878cfc18fa63e8f": [
+    "Bevor du ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " entsperrst, muss T3 Code aufhören, Unterhaltungen auf diesem Computer zu speichern. Dabei wird alles hier Gespeicherte gelöscht, einschließlich noch nicht gesendeter Nachrichten. Ab dann gehen Entwürfe auch verloren, wenn dieser Computer gesperrt wird oder in den Ruhezustand geht."
+  ],
+  "cdc757856a15c23e": "Dieser Computer wurde mit einer älteren Version von T3 Code gekoppelt, daher musst du ihn danach erneut koppeln.",
+  "469321342de674aa": "Löschen und fortfahren",
+  "cbaff09c5c3640a8": "Ein Thread erfordert deine Aufmerksamkeit",
   "81a0a9e28d128393": "Terminal-Prozess läuft",
   "81aa5ee351bbfbef": [
     [
@@ -19215,6 +19340,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Dieses ZIP-Verzeichnis ist beschädigt.",
+  "2815279da06e0c0f": "Dieses Gerät benötigt einen Bestätigungscode.",
+  "2b52ffebea9acf79": [
+    "Dieses Gerät benötigt einen Code. Öffne T3 Code auf ",
+    ["host"],
+    " und stelle es auf „Kein Code nötig“."
+  ],
+  "bcee12d37421ef2a": "Dieses Gerät benötigt einen Code",
+  "854751e09ddc7ae9": [
+    "Öffne auf ",
+    ["host"],
+    " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."
+  ],
+  "cea6fc6d205c3d80": "Versuche es dann hier erneut. Du musst nicht noch einmal koppeln.",
   "cc5c1e55d947a0aa": "Dieser Link ist geöffnet",
   "cc60f718e80871cf": "Gemergte Worktrees löschen",
   "cc6576da11011395": "Lade frühere Runden und klicke dann erneut auf das Zitat. Dein gespeichertes Zitat bleibt unverändert.",
@@ -20290,6 +20428,7 @@
   "d6bc87fc6d14aa0f": "Host & Erfassung",
   "d6c43dfe20214413": "Zum Genehmigen anmelden",
   "d6cc08524015978e": "Wartet auf Genehmigung",
+  "7af165df9eb811da": "Gesperrt",
   "d6d2c6d7f90346d7": [
     {
       "i": 1,
@@ -22961,6 +23100,8 @@
   "f3a5f4bcd1a42c23": "Design hinzugefügt, konnte aber nicht ausgewählt werden. Versuch es erneut.",
   "f3ab6e5bf749dd05": "Ziel hat sein Token-Budget erreicht",
   "f3ad6fb1c4a347e5": "localhost loopback portweiterleitung auf diesem gerät öffnen browser tabs streamen sicherheit port forwarding",
+  "69bc980f0b4d48d3": "Bestätigungscode verlangen",
+  "724f32fb26d4c9e3": "totp authenticator app zwei-faktor 2fa büromodus sperren entsperren geräte bestätigungscode",
   "f3b26c9b5a357a8a": [
     [
       "count",

@@ -12367,6 +12367,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Ten katalog ZIP jest uszkodzony.",
+  "2815279da06e0c0f": "To urządzenie wymaga kodu weryfikacyjnego.",
+  "2b52ffebea9acf79": [
+    "To urządzenie wymaga kodu. Otwórz T3 Code na ",
+    ["host"],
+    " i ustaw dla niego „Kod niepotrzebny”."
+  ],
+  "bcee12d37421ef2a": "To urządzenie wymaga kodu",
+  "854751e09ddc7ae9": [
+    "Na ",
+    ["host"],
+    " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."
+  ],
+  "cea6fc6d205c3d80": "Następnie ponów tutaj. Nie musisz parować ponownie.",
   "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
   "cc6d02876c26af67": "Anuluj commit",
   "cc6d88f9820517a8": "Zaktualizuj aplikację desktopową na tej maszynie.",
@@ -13028,6 +13041,7 @@
   "d6b5637818cf8693": "Zaznacz wszystkie pasujące odpowiedzi",
   "d6b87a22ba495d54": "Edytuj",
   "d6cc08524015978e": "Oczekiwanie na zatwierdzenie",
+  "7af165df9eb811da": "Zablokowany",
   "d6d44db75e57322b": "W użyciu",
   "d6d66d35b58cbf39": [
     [

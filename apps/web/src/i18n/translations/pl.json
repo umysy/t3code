@@ -7263,17 +7263,6 @@
   "491887c4084c9d9a": "Nie udało się rozłączyć serwera",
   "492a438bf9dbd45d": "Ten czat boczny został usunięty.",
   "492e983fffbd2d95": "Powiadomienia wątków",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Użyj globalnej wartości domyślnej",
   "493685e264877b13": "Pokazywanie dostępu dla",
   "493f112918702671": "Skopiuj do schowka",
@@ -9926,6 +9915,139 @@
   "6481013eafb34fdb": "pull request bezczynność automatyczne dokończenie scal zamknij panel boczny",
   "648e1a87627b7bf8": "Nie pozwalaj komputerowi przechodzić w tryb uśpienia, gdy agenci pracują, i pozwól mu zasnąć po ich zakończeniu. Zamknięcie pokrywy laptopa nadal go usypia.",
   "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę",
+  "51a6e2be622ca8dd": ["Kod weryfikacyjny dla ", ["device"]],
+  "ade7baeaee6080df": "Wymagany kod",
+  "2d0d7274bf8870d9": "Kod niepotrzebny",
+  "b82309d8af94ac09": "Agenci tam nie mogą wpisać kodu. Pozostaną zablokowani, dopóki nie wybierzesz „Kod niepotrzebny”.",
+  "3b725dfe6b9e339c": "Aplikacja mobilna T3 Code nie może wpisać kodu. Aby używać jej tam, wybierz „Kod niepotrzebny”.",
+  "5a91cd633537202d": "Kod niepotrzebny",
+  "9902481a136d7e73": "Wymagany kod",
+  "c7deb119a4f1b3c8": "Urządzenie będzie wymagać kodu weryfikacyjnego",
+  "fb93f06c1ed734e0": "Czy to urządzenie potrzebuje kodu weryfikacyjnego?",
+  "955217ccfc4e0953": "Dla Twojego telefonu lub komputera, z którego korzystasz tylko Ty.",
+  "ae7b113ada110594": "Dla komputera, do którego dostęp mogą mieć inne osoby.",
+  "ec3d88b86e64f02f": "Kod QR do aplikacji uwierzytelniającej",
+  "f28d601e48dec763": "Włącz",
+  "f98e25eb79e096f2": "Użyj tej aplikacji",
+  "ecbee9662cb78e82": "Skonfiguruj nową aplikację uwierzytelniającą",
+  "1b36fce58c597d2f": "Które urządzenia potrzebują kodu?",
+  "388b50a2c7b9e7e8": "Gdy skończysz, kody ze starej aplikacji przestaną działać, a każde odblokowane urządzenie zostanie zablokowane. Lista urządzeń wymagających kodu pozostanie bez zmian.",
+  "032efa0d21bc6e03": "Urządzenie wymagające kodu prosi o nowy za każdym razem, gdy do niego wracasz. Gdy Windows tam się zablokuje, T3 Code zamyka Twoje wątki i odrzuca niewysłane wiadomości.",
+  "6bc4f58124dd4c88": "Nie sparowano jeszcze żadnego innego urządzenia. Nowe będą potrzebować kodu, chyba że wskażesz inaczej.",
+  "cb890062da4f7a3f": "Zeskanuj aplikacją uwierzytelniającą",
+  "fb73a9b9ac101585": "Trzymaj aplikację uwierzytelniającą na telefonie, a nie na komputerze, który chcesz zablokować.",
+  "ad5db9b331be7ab8": "Nie możesz zeskanować? Wpisz ten klucz ręcznie",
+  "5c7c52930ba4b91b": [
+    "6-cyfrowy kod dla ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Odblokuj",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " jest zablokowany"
+  ],
+  "d3b7f5277be36a9f": "Który komputer chcesz odblokować?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Od ostatniego odblokowania wpisano ", ["count"], " błędny kod."],
+        "few": ["Od ostatniego odblokowania wpisano ", ["count"], " błędne kody."],
+        "many": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnych kodów."],
+        "other": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnego kodu."]
+      }
+    ]
+  ],
+  "496552d402838171": "Ten kod został już użyty. Poczekaj na nowy.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Błędny kod. Została ", ["count"], " próba."],
+        "few": ["Błędny kod. Zostały ", ["count"], " próby."],
+        "many": ["Błędny kod. Zostało ", ["count"], " prób."],
+        "other": ["Błędny kod. Zostało ", ["count"], " próby."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "6-cyfrowy kod",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Za dużo błędnych kodów. Spróbuj ponownie za ", ["count"], " minutę."],
+        "few": ["Za dużo błędnych kodów. Spróbuj ponownie za ", ["count"], " minuty."],
+        "many": ["Za dużo błędnych kodów. Spróbuj ponownie za ", ["count"], " minut."],
+        "other": ["Za dużo błędnych kodów. Spróbuj ponownie za ", ["count"], " minuty."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "Odblokowywanie zostało wyłączone dla tego urządzenia po zbyt wielu błędnych kodach. Otwórz T3 Code na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby je ponownie włączyć."
+  ],
+  "0b7d774357526e6e": [
+    "Wpisz 6-cyfrowy kod dla ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z aplikacji uwierzytelniającej."
+  ],
+  "c404674ac931b4cd": "Łączenie…",
+  "dd403001f3dbf785": ["Aby to zmienić, otwórz T3 Code na ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "Ten kod nie pasuje. Wpisz kod, który aplikacja pokazuje teraz.",
+  "3f29dd9faae9e257": "Ta konfiguracja została rozpoczęta ponownie w innym oknie. Zeskanuj nowy kod QR.",
+  "7f9bd55122a6a320": [
+    "Wyłączyć „Wymagaj kodu weryfikacyjnego” na ",
+    ["host"],
+    "?\nTo usuwa ochronę. Każde sparowane urządzenie będzie mogło korzystać z ",
+    ["host"],
+    " bez kodu."
+  ],
+  "a8908060d10ad138": "Nie udało się wyłączyć kodów weryfikacyjnych",
+  "aaa9976a35fdc312": "Urządzenia potrzebują 6-cyfrowego kodu z aplikacji uwierzytelniającej, zanim będą mogły korzystać z tego komputera.",
+  "b95831e4cabc8d5d": "Aplikacja uwierzytelniająca",
+  "ffa732bb78edaab4": "Nowy telefon albo zgubiony stary? Skonfiguruj nową aplikację, a jej kody zastąpią stare.",
+  "88e8fea35407ca81": [
+    "Pozwolić ",
+    ["device"],
+    " na korzystanie z ",
+    ["host"],
+    " bez kodu?\nTo usuwa ochronę z tego urządzenia. Każdy, kto z niego korzysta, będzie mógł używać ",
+    ["host"],
+    ", dopóki tego nie cofniesz."
+  ],
+  "23249ba34a355698": ["Nie udało się zmienić ", ["device"]],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " błędny kod w ciągu ostatnich 30 dni"],
+        "few": [["count"], " błędne kody w ciągu ostatnich 30 dni"],
+        "many": [["count"], " błędnych kodów w ciągu ostatnich 30 dni"],
+        "other": [["count"], " błędnego kodu w ciągu ostatnich 30 dni"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Twoje stare ustawienia trybu biurowego już nie działają. Włącz tutaj „Wymagaj kodu weryfikacyjnego”.",
+  "167d43531af0252b": "Skonfiguruj ponownie",
+  "916fbf24019aa697": "Odblokowywanie zostało wyłączone dla tego urządzenia po zbyt wielu błędnych kodach.",
+  "f55b8b6f6c6064c2": "Zezwól ponownie na odblokowywanie",
   "6498bf7f6fb1554a": "Nazwa użytkownika",
   "649cf2b56d20bc6c": "Repozytoria pojawią się tutaj, gdy ten wątek je zmieni.",
   "64a465553433ba09": "Usuń projekt",
@@ -13032,6 +13154,17 @@
   "8199deb7ae65312b": "Wątek nadrzędny",
   "819b8358f449c6c2": "Wysokość wiersza",
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
+  "5878cfc18fa63e8f": [
+    "Zanim odblokujesz ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", T3 Code musi przestać zapisywać rozmowy na tym komputerze. Spowoduje to usunięcie zapisanych tu danych, w tym niewysłanych wiadomości. Od tego momentu wersje robocze będą również tracone po zablokowaniu lub uśpieniu tego komputera."
+  ],
+  "cdc757856a15c23e": "Ten komputer został sparowany przez starszą wersję T3 Code, więc potem trzeba będzie sparować go ponownie.",
+  "469321342de674aa": "Usuń i kontynuuj",
+  "cbaff09c5c3640a8": "Wątek wymaga Twojej uwagi",
   "81a0a9e28d128393": "Proces terminala uruchomiony",
   "81aa5ee351bbfbef": [
     [
@@ -20522,6 +20655,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Ten katalog ZIP jest uszkodzony.",
+  "2815279da06e0c0f": "To urządzenie wymaga kodu weryfikacyjnego.",
+  "2b52ffebea9acf79": [
+    "To urządzenie wymaga kodu. Otwórz T3 Code na ",
+    ["host"],
+    " i ustaw dla niego „Kod niepotrzebny”."
+  ],
+  "bcee12d37421ef2a": "To urządzenie wymaga kodu",
+  "854751e09ddc7ae9": [
+    "Na ",
+    ["host"],
+    " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."
+  ],
+  "cea6fc6d205c3d80": "Następnie ponów tutaj. Nie musisz parować ponownie.",
   "cc5c1e55d947a0aa": "Ten link jest otwarty",
   "cc60f718e80871cf": "Usuwaj scalone worktree",
   "cc6576da11011395": "Wczytaj wcześniejsze tury, a potem kliknij cytat, aby spróbować ponownie. Zapisany cytat jest bez zmian.",
@@ -21701,6 +21847,7 @@
   "d6bc87fc6d14aa0f": "Host i zbieranie",
   "d6c43dfe20214413": "Zaloguj się, aby zatwierdzić",
   "d6cc08524015978e": "Oczekiwanie na zatwierdzenie",
+  "7af165df9eb811da": "Zablokowany",
   "d6d2c6d7f90346d7": [
     "Zamknij ",
     {
@@ -24519,6 +24666,8 @@
   "f3a5f4bcd1a42c23": "Motyw dodany, ale nie udało się go wybrać. Spróbuj ponownie.",
   "f3ab6e5bf749dd05": "Cel osiągnął swój budżet tokenów",
   "f3ad6fb1c4a347e5": "localhost loopback przekazywanie portów otwórz na tym urządzeniu karty przeglądarki strumień bezpieczeństwo",
+  "69bc980f0b4d48d3": "Wymagaj kodu weryfikacyjnego",
+  "724f32fb26d4c9e3": "totp aplikacja uwierzytelniająca dwuetapowa 2fa tryb biurowy zablokuj odblokuj urządzenia",
   "f3b26c9b5a357a8a": [
     [
       "count",

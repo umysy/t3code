@@ -11552,6 +11552,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Ce répertoire ZIP est endommagé.",
+  "2815279da06e0c0f": "Cet appareil a besoin d’un code de vérification.",
+  "2b52ffebea9acf79": [
+    "Cet appareil a besoin d’un code. Ouvrez T3 Code sur ",
+    ["host"],
+    " et réglez-le sur « Aucun code requis »."
+  ],
+  "bcee12d37421ef2a": "Cet appareil a besoin d’un code",
+  "854751e09ddc7ae9": [
+    "Sur ",
+    ["host"],
+    ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."
+  ],
+  "cea6fc6d205c3d80": "Puis réessayez ici. Pas besoin d’appairer à nouveau.",
   "cc68f10e6c5a1150": "Les agents attendent sans cesse que le système libère de la mémoire, ils peuvent donc cesser de répondre. Arrêter le plus gros agent aide les autres.",
   "cc6d02876c26af67": "Annuler le commit",
   "cc6d88f9820517a8": "Mettez à jour l’app de bureau sur cette machine.",
@@ -12153,6 +12166,7 @@
   "d6b5637818cf8693": "Sélectionnez toutes les réponses qui s’appliquent",
   "d6b87a22ba495d54": "Modifier",
   "d6cc08524015978e": "En attente d’approbation",
+  "7af165df9eb811da": "Verrouillé",
   "d6d44db75e57322b": "Utilisée",
   "d6d66d35b58cbf39": [
     [

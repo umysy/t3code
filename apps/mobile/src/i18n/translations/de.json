@@ -11539,6 +11539,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Dieses ZIP-Verzeichnis ist beschädigt.",
+  "2815279da06e0c0f": "Dieses Gerät benötigt einen Bestätigungscode.",
+  "2b52ffebea9acf79": [
+    "Dieses Gerät benötigt einen Code. Öffne T3 Code auf ",
+    ["host"],
+    " und stelle es auf „Kein Code nötig“."
+  ],
+  "bcee12d37421ef2a": "Dieses Gerät benötigt einen Code",
+  "854751e09ddc7ae9": [
+    "Öffne auf ",
+    ["host"],
+    " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."
+  ],
+  "cea6fc6d205c3d80": "Versuche es dann hier erneut. Du musst nicht noch einmal koppeln.",
   "cc68f10e6c5a1150": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt, und reagieren eventuell nicht mehr. Den größten Agent zu stoppen hilft den übrigen.",
   "cc6d02876c26af67": "Commit abbrechen",
   "cc6d88f9820517a8": "Aktualisiere die Desktop-App auf diesem Rechner.",
@@ -12144,6 +12157,7 @@
   "d6b5637818cf8693": "Wähle alle zutreffenden Optionen aus",
   "d6b87a22ba495d54": "Bearbeiten",
   "d6cc08524015978e": "Wartet auf Genehmigung",
+  "7af165df9eb811da": "Gesperrt",
   "d6d44db75e57322b": "In Verwendung",
   "d6d66d35b58cbf39": [
     [

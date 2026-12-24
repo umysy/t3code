@@ -11517,6 +11517,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Este diretório ZIP está danificado.",
+  "2815279da06e0c0f": "Este dispositivo precisa de um código de verificação.",
+  "2b52ffebea9acf79": [
+    "Este dispositivo precisa de um código. Abra o T3 Code em ",
+    ["host"],
+    " e defina como “Sem código”."
+  ],
+  "bcee12d37421ef2a": "Este dispositivo precisa de um código",
+  "854751e09ddc7ae9": [
+    "Em ",
+    ["host"],
+    ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."
+  ],
+  "cea6fc6d205c3d80": "Depois, tente novamente aqui. Não precisa parear de novo.",
   "cc68f10e6c5a1150": "Os agentes ficam esperando enquanto o sistema libera memória, então podem parar de responder. Parar o maior agente ajuda os demais.",
   "cc6d02876c26af67": "Cancelar commit",
   "cc6d88f9820517a8": "Atualize o app desktop nesta máquina.",
@@ -12116,6 +12129,7 @@
   "d6b5637818cf8693": "Selecione todas as opções aplicáveis",
   "d6b87a22ba495d54": "Editar",
   "d6cc08524015978e": "Aguardando aprovação",
+  "7af165df9eb811da": "Bloqueado",
   "d6d44db75e57322b": "Em uso",
   "d6d66d35b58cbf39": [
     [

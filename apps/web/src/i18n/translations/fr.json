@@ -6860,17 +6860,6 @@
   "491887c4084c9d9a": "Impossible de déconnecter le serveur",
   "492a438bf9dbd45d": "Cette discussion annexe a été supprimée.",
   "492e983fffbd2d95": "Notifications des fils",
-  "03d93c697ad1a520": "Could not load office trusted devices",
-  "f459c51c0c240c3a": "Could not add trusted device",
-  "70bd0700e694a737": "Could not remove trusted device",
-  "b4f5edc07fe44a0d": "Office trusted devices",
-  "c8891ec5b5b55676": "Trusted personal computers and servers can connect with normal T3 authorization without entering an office verification code.",
-  "795f6b613f378165": "Remove",
-  "1c7b4ed9004389ed": "Device key thumbprint",
-  "f8d39062af4419b9": "Device label (optional)",
-  "6f2a23797f300fd3": "Loading trusted devices…",
-  "b869c38d23e399d4": "No trusted devices added yet.",
-  "da544f4e9f22555d": "Add device",
   "49336f518559291d": "Utiliser la valeur globale par défaut",
   "493685e264877b13": "Accès affichés pour",
   "493f112918702671": "Copier dans le presse-papiers",
@@ -9358,6 +9347,131 @@
   "6481013eafb34fdb": "pull request inactivité clôture automatique fusion fermeture barre latérale",
   "648e1a87627b7bf8": "Empêche l’ordinateur de se mettre en veille pendant que les agents travaillent, puis le laisse se mettre en veille quand ils ont terminé. Fermer le capot d’un portable le met quand même en veille.",
   "6497e74d636bbfa6": "CMA peut lire les données du compte au maximum une fois par minute",
+  "51a6e2be622ca8dd": ["Code de vérification pour ", ["device"]],
+  "ade7baeaee6080df": "Code requis",
+  "2d0d7274bf8870d9": "Aucun code requis",
+  "b82309d8af94ac09": "Les agents sur place ne peuvent pas saisir de code. Ils restent bloqués tant que vous ne choisissez pas « Aucun code requis ».",
+  "3b725dfe6b9e339c": "L’app mobile T3 Code ne peut pas saisir de code. Pour l’utiliser là-bas, choisissez « Aucun code requis ».",
+  "5a91cd633537202d": "Aucun code requis",
+  "9902481a136d7e73": "Code requis",
+  "c7deb119a4f1b3c8": "L’appareil aura besoin d’un code de vérification",
+  "fb93f06c1ed734e0": "Cet appareil a-t-il besoin d’un code de vérification ?",
+  "955217ccfc4e0953": "Pour votre téléphone ou un ordinateur que vous utilisez seul.",
+  "ae7b113ada110594": "Pour un ordinateur auquel d’autres personnes peuvent accéder.",
+  "ec3d88b86e64f02f": "Code QR pour votre app d’authentification",
+  "f28d601e48dec763": "Activer",
+  "f98e25eb79e096f2": "Utiliser cette app",
+  "ecbee9662cb78e82": "Configurer une nouvelle app d’authentification",
+  "1b36fce58c597d2f": "Quels appareils ont besoin d’un code ?",
+  "388b50a2c7b9e7e8": "Une fois terminé, les codes de l’ancienne app cessent de fonctionner et chaque appareil déverrouillé se verrouille. La liste des appareils nécessitant un code reste inchangée.",
+  "032efa0d21bc6e03": "Un appareil qui nécessite un code en demande un nouveau à chaque retour. Quand Windows se verrouille là-bas, T3 Code ferme vos fils et supprime les messages non envoyés.",
+  "6bc4f58124dd4c88": "Aucun autre appareil n’est encore appairé. Les nouveaux auront besoin d’un code sauf indication contraire de votre part.",
+  "cb890062da4f7a3f": "Scannez avec votre app d’authentification",
+  "fb73a9b9ac101585": "Gardez l’app d’authentification sur votre téléphone, pas sur un ordinateur que vous voulez verrouiller.",
+  "ad5db9b331be7ab8": "Impossible de scanner ? Saisissez cette clé à la place",
+  "5c7c52930ba4b91b": [
+    "Code à 6 chiffres pour ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cf7746c2bb4871f3": "Déverrouiller",
+  "5b95b0ca231e5355": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " est verrouillée"
+  ],
+  "d3b7f5277be36a9f": "Quelle machine voulez-vous déverrouiller ?",
+  "e261944af6777f56": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " code erroné a été saisi depuis votre dernier déverrouillage."],
+        "other": [["count"], " codes erronés ont été saisis depuis votre dernier déverrouillage."]
+      }
+    ]
+  ],
+  "496552d402838171": "Ce code a déjà été utilisé. Attendez le suivant.",
+  "f544cf0becc4f9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Code erroné. ", ["count"], " essai restant."],
+        "other": ["Code erroné. ", ["count"], " essais restants."]
+      }
+    ]
+  ],
+  "0f4176cca761d2d8": "Code à 6 chiffres",
+  "c096cac2c62d1931": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Trop de codes erronés. Réessayez dans ", ["count"], " minute."],
+        "other": ["Trop de codes erronés. Réessayez dans ", ["count"], " minutes."]
+      }
+    ]
+  ],
+  "954a079b7e805dd6": [
+    "Le déverrouillage est désactivé pour cet appareil après trop de codes erronés. Ouvrez T3 Code sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour le réactiver."
+  ],
+  "0b7d774357526e6e": [
+    "Saisissez le code à 6 chiffres pour ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " depuis votre app d’authentification."
+  ],
+  "c404674ac931b4cd": "Connexion…",
+  "dd403001f3dbf785": ["Pour modifier cela, ouvrez T3 Code sur ", ["host"], "."],
+  "b8aa6b7a12c0b17c": "Ce code ne correspond pas. Saisissez celui affiché par l’app maintenant.",
+  "3f29dd9faae9e257": "Cette configuration a été relancée dans une autre fenêtre. Scannez le nouveau code QR.",
+  "7f9bd55122a6a320": [
+    "Désactiver « Exiger un code de vérification » sur ",
+    ["host"],
+    " ?\nCela supprime la protection. Chaque appareil appairé pourra alors utiliser ",
+    ["host"],
+    " sans code."
+  ],
+  "a8908060d10ad138": "Impossible de désactiver les codes de vérification",
+  "aaa9976a35fdc312": "Les appareils ont besoin d’un code à 6 chiffres de votre app d’authentification avant de pouvoir utiliser cette machine.",
+  "b95831e4cabc8d5d": "App d’authentification",
+  "ffa732bb78edaab4": "Nouveau téléphone ou ancien perdu ? Configurez une nouvelle app : ses codes remplaceront les anciens.",
+  "88e8fea35407ca81": [
+    "Laisser ",
+    ["device"],
+    " utiliser ",
+    ["host"],
+    " sans code ?\nCela supprime la protection de cet appareil. Quiconque l’utilise pourra accéder à ",
+    ["host"],
+    " jusqu’à ce que vous le changiez."
+  ],
+  "23249ba34a355698": ["Impossible de modifier ", ["device"]],
+  "533d537273ce368a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " code erroné ces 30 derniers jours"],
+        "other": [["count"], " codes erronés ces 30 derniers jours"]
+      }
+    ]
+  ],
+  "4c67f49beec37db8": "Vos anciens paramètres du mode bureau ne fonctionnent plus. Activez « Exiger un code de vérification » ici.",
+  "167d43531af0252b": "Configurer à nouveau",
+  "916fbf24019aa697": "Le déverrouillage est désactivé pour cet appareil après trop de codes erronés.",
+  "f55b8b6f6c6064c2": "Autoriser à nouveau le déverrouillage",
   "6498bf7f6fb1554a": "Nom d’utilisateur",
   "649cf2b56d20bc6c": "Les dépôts apparaissent ici dès que ce fil les modifie.",
   "64a465553433ba09": "Retirer le projet",
@@ -12279,6 +12393,17 @@
   "8199deb7ae65312b": "Fil parent",
   "819b8358f449c6c2": "Hauteur des lignes",
   "819c3ca502415a0b": "L’environnement local est désactivé.",
+  "5878cfc18fa63e8f": [
+    "Avant de déverrouiller ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", T3 Code doit arrêter d’enregistrer les conversations sur cet ordinateur. Cela efface ce qui y est enregistré, y compris les messages non envoyés. À partir de là, les brouillons sont aussi perdus quand cet ordinateur se verrouille ou se met en veille."
+  ],
+  "cdc757856a15c23e": "Cet ordinateur a été appairé par une ancienne version de T3 Code ; vous devrez donc l’appairer à nouveau ensuite.",
+  "469321342de674aa": "Effacer et continuer",
+  "cbaff09c5c3640a8": "Un fil requiert votre attention",
   "81a0a9e28d128393": "Processus du terminal en cours",
   "81aa5ee351bbfbef": [
     [
@@ -19228,6 +19353,19 @@
     ]
   ],
   "cc563f6e2a0129a4": "Ce répertoire ZIP est endommagé.",
+  "2815279da06e0c0f": "Cet appareil a besoin d’un code de vérification.",
+  "2b52ffebea9acf79": [
+    "Cet appareil a besoin d’un code. Ouvrez T3 Code sur ",
+    ["host"],
+    " et réglez-le sur « Aucun code requis »."
+  ],
+  "bcee12d37421ef2a": "Cet appareil a besoin d’un code",
+  "854751e09ddc7ae9": [
+    "Sur ",
+    ["host"],
+    ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."
+  ],
+  "cea6fc6d205c3d80": "Puis réessayez ici. Pas besoin d’appairer à nouveau.",
   "cc5c1e55d947a0aa": "Ce lien est ouvert",
   "cc60f718e80871cf": "Supprimer les worktrees fusionnés",
   "cc6576da11011395": "Chargez les tours précédents, puis cliquez sur la citation pour réessayer. Votre citation enregistrée n’a pas changé.",
@@ -20312,6 +20450,7 @@
   "d6bc87fc6d14aa0f": "Hôte et collecte",
   "d6c43dfe20214413": "Connectez-vous pour approuver",
   "d6cc08524015978e": "En attente d’approbation",
+  "7af165df9eb811da": "Verrouillé",
   "d6d2c6d7f90346d7": [
     "Quittez ",
     {
@@ -23000,6 +23139,8 @@
   "f3a5f4bcd1a42c23": "Thème ajouté, mais il n’a pas pu être sélectionné. Réessayez.",
   "f3ab6e5bf749dd05": "L’objectif a atteint son budget de tokens",
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
+  "69bc980f0b4d48d3": "Exiger un code de vérification",
+  "724f32fb26d4c9e3": "totp application authentification deux facteurs 2fa mode bureau verrouiller déverrouiller appareils",
   "f3b26c9b5a357a8a": [
     [
       "count",
