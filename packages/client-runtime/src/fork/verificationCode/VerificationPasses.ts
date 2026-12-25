@@ -59,17 +59,17 @@ export class VerificationPasses extends Context.Service<
     readonly holds: (environmentId: EnvironmentId) => boolean;
     /** The pass to connect with. Forgets one whose last connection closed too long ago. */
     readonly usable: (environmentId: EnvironmentId) => Effect.Effect<VerificationPass | undefined>;
-    /** Takes over another window's pass, unless it is the one the host just refused. */
+    /** Takes over another window's pass, unless the host refused it here. */
     readonly fromOtherWindows: (
       environmentId: EnvironmentId,
-      refused?: VerificationPass,
     ) => Effect.Effect<VerificationPass | undefined>;
     /** Keeps the pass and shares it with the other windows. */
     readonly unlocked: (
       environmentId: EnvironmentId,
       pass: VerificationPass | null,
     ) => Effect.Effect<void>;
-    readonly forget: (
+    /** Forgets a pass for good, also when a window that does not know yet still offers it. */
+    readonly refused: (
       environmentId: EnvironmentId,
       pass: Pick<VerificationPass, "accessToken">,
     ) => Effect.Effect<void>;
@@ -90,6 +90,7 @@ const make = Effect.gen(function* () {
   const passes = new Map<EnvironmentId, VerificationPass>();
   const connections = new Map<string, number>();
   const lastClosedAt = new Map<string, number>();
+  const refusedTokens = new Set<string>();
   const lockedRoutes = new Map<EnvironmentId, LockedRoute>();
   const wanted = new Map<EnvironmentId, Deferred.Deferred<void>>();
   const unlocks = yield* PubSub.unbounded<EnvironmentId>();
@@ -106,11 +107,13 @@ const make = Effect.gen(function* () {
     yield* PubSub.publish(unlocks, environmentId);
   });
 
-  const forget: VerificationPasses["Service"]["forget"] = (environmentId, pass) =>
-    Effect.sync(() => {
-      lastClosedAt.delete(pass.accessToken);
-      if (passes.get(environmentId)?.accessToken === pass.accessToken) passes.delete(environmentId);
-    });
+  const forget = (
+    environmentId: EnvironmentId,
+    { accessToken }: { readonly accessToken: string },
+  ) => {
+    lastClosedAt.delete(accessToken);
+    if (passes.get(environmentId)?.accessToken === accessToken) passes.delete(environmentId);
+  };
 
   // Checked here and not by a timer, so an attempt that started in time keeps its pass.
   const usable: VerificationPasses["Service"]["usable"] = Effect.fnUntraced(
@@ -120,7 +123,7 @@ const make = Effect.gen(function* () {
       const closedAt = pass && lastClosedAt.get(pass.accessToken);
       if (pass === undefined || closedAt === undefined) return pass;
       if (now < closedAt + Duration.toMillis(Duration.minutes(pass.reconnectMinutes))) return pass;
-      yield* forget(environmentId, pass);
+      forget(environmentId, pass);
       return undefined;
     },
   );
@@ -132,7 +135,10 @@ const make = Effect.gen(function* () {
           const message = Option.getOrUndefined(decodeWindowMessage(received));
           if (message === undefined) return;
           const { environmentId } = message;
-          if (message._tag === "Unlocked") return yield* keep(environmentId, message.pass);
+          if (message._tag === "Unlocked") {
+            if (message.pass !== null && refusedTokens.has(message.pass.accessToken)) return;
+            return yield* keep(environmentId, message.pass);
+          }
           const pass = yield* usable(environmentId);
           if (pass !== undefined) yield* tellWindows({ _tag: "Unlocked", environmentId, pass });
         }),
@@ -144,25 +150,27 @@ const make = Effect.gen(function* () {
   return VerificationPasses.of({
     holds: (environmentId) => passes.has(environmentId),
     usable,
-    fromOtherWindows: Effect.fn("VerificationPasses.fromOtherWindows")(
-      function* (environmentId, refused) {
-        if (windows === undefined) return undefined;
-        const waiting = wanted.get(environmentId) ?? (yield* Deferred.make<void>());
-        wanted.set(environmentId, waiting);
-        yield* tellWindows({ _tag: "PassWanted", environmentId });
-        yield* Deferred.await(waiting).pipe(
-          Effect.timeoutOption(OTHER_WINDOWS_ANSWER_WITHIN),
-          Effect.ensuring(Effect.sync(() => wanted.delete(environmentId))),
-        );
-        const pass = yield* usable(environmentId);
-        return pass?.accessToken === refused?.accessToken ? undefined : pass;
-      },
-    ),
+    fromOtherWindows: Effect.fn("VerificationPasses.fromOtherWindows")(function* (environmentId) {
+      if (windows === undefined) return undefined;
+      const waiting = wanted.get(environmentId) ?? (yield* Deferred.make<void>());
+      wanted.set(environmentId, waiting);
+      yield* tellWindows({ _tag: "PassWanted", environmentId });
+      yield* Deferred.await(waiting).pipe(
+        Effect.timeoutOption(OTHER_WINDOWS_ANSWER_WITHIN),
+        Effect.ensuring(Effect.sync(() => wanted.delete(environmentId))),
+      );
+      return yield* usable(environmentId);
+    }),
     unlocked: Effect.fn("VerificationPasses.unlocked")(function* (environmentId, pass) {
       yield* keep(environmentId, pass);
       yield* tellWindows({ _tag: "Unlocked", environmentId, pass });
     }),
-    forget,
+    refused: Effect.fn("VerificationPasses.refused")((environmentId, pass) =>
+      Effect.sync(() => {
+        refusedTokens.add(pass.accessToken);
+        forget(environmentId, pass);
+      }),
+    ),
     heldByConnection: Effect.fn("VerificationPasses.heldByConnection")(
       function* (environmentId, pass) {
         const { accessToken } = pass;

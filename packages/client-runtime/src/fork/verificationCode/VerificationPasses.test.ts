@@ -15,13 +15,13 @@ const server = EnvironmentId.make("env-server");
 const pass = { accessToken: "pass-1", expiresAtEpochMs: 28_800_000, reconnectMinutes: 5 };
 const reconnectWithin = Duration.minutes(pass.reconnectMinutes);
 
-/** Windows that hear each other but, like a `BroadcastChannel`, not themselves. */
-const openWindows = Effect.fnUntraced(function* (count: number) {
-  const inboxes = yield* Effect.forEach(Array.from({ length: count }), () =>
-    Queue.unbounded<unknown>(),
-  );
-  return yield* Effect.forEach(inboxes, (inbox) =>
-    Layer.build(
+/** Opens windows that hear each other but, like a `BroadcastChannel`, not themselves. */
+const makeOpenWindow = () => {
+  const inboxes: Array<Queue.Queue<unknown>> = [];
+  return Effect.gen(function* () {
+    const inbox = yield* Queue.unbounded<unknown>();
+    inboxes.push(inbox);
+    const context = yield* Layer.build(
       VerificationPasses.layer.pipe(
         Layer.provide(
           Layer.succeed(VerificationPasses.OtherWindows, {
@@ -32,17 +32,15 @@ const openWindows = Effect.fnUntraced(function* (count: number) {
           }),
         ),
       ),
-    ).pipe(Effect.map((context) => Context.get(context, VerificationPasses.VerificationPasses))),
-  );
-});
+    );
+    return Context.get(context, VerificationPasses.VerificationPasses);
+  });
+};
 
 /** Runs what windows sent each other, and gives up on windows that did not answer. */
-const askWindows = (
-  window: VerificationPasses.VerificationPasses["Service"],
-  refused?: VerificationPasses.VerificationPass,
-) =>
+const askWindows = (window: VerificationPasses.VerificationPasses["Service"]) =>
   Effect.gen(function* () {
-    const asked = yield* Effect.forkChild(window.fromOtherWindows(server, refused), {
+    const asked = yield* Effect.forkChild(window.fromOtherWindows(server), {
       startImmediately: true,
     });
     yield* TestClock.adjust("1 second");
@@ -52,52 +50,59 @@ const askWindows = (
 describe("VerificationPasses", () => {
   it.effect("unlocks every window at once, including ones opened later", () =>
     Effect.gen(function* () {
-      const [main, thread, late] = yield* openWindows(3);
-      const unlocked = yield* Effect.forkChild(Stream.runHead(thread!.unlocks), {
+      const openWindow = makeOpenWindow();
+      const main = yield* openWindow;
+      const thread = yield* openWindow;
+      const unlocked = yield* Effect.forkChild(Stream.runHead(thread.unlocks), {
         startImmediately: true,
       });
-      expect(yield* askWindows(thread!)).toBeUndefined();
+      expect(yield* askWindows(thread)).toBeUndefined();
 
-      yield* main!.unlocked(server, pass);
+      yield* main.unlocked(server, pass);
       yield* Fiber.join(unlocked);
-      expect(yield* thread!.usable(server)).toEqual(pass);
+      expect(yield* thread.usable(server)).toEqual(pass);
 
-      yield* late!.forget(server, pass);
-      expect(yield* askWindows(late!)).toEqual(pass);
-      // Another window may not know yet that the host refused it.
-      expect(yield* askWindows(late!, pass)).toBeUndefined();
+      const late = yield* openWindow;
+      expect(yield* askWindows(late)).toEqual(pass);
+      // Another window may not know yet that the host refused it. Taking it back would try again.
+      yield* late.refused(server, pass);
+      expect(yield* askWindows(late)).toBeUndefined();
+      expect(late.holds(server)).toBe(false);
+      const next = { ...pass, accessToken: "pass-2" };
+      yield* main.unlocked(server, next);
+      expect(yield* askWindows(late)).toEqual(next);
     }),
   );
 
   it.effect("gives out no pass once the last connection that used it stayed closed", () =>
     Effect.gen(function* () {
-      const [window, other] = yield* openWindows(2);
-      yield* window!.unlocked(server, pass);
+      const openWindow = makeOpenWindow();
+      const window = yield* openWindow;
+      yield* window.unlocked(server, pass);
       const connectFor = (time: Duration.Duration) =>
         Effect.scoped(
           Effect.gen(function* () {
-            yield* window!.heldByConnection(server, pass);
+            yield* window.heldByConnection(server, pass);
             // A replacement connects beside the one it takes over from.
-            yield* Effect.scoped(window!.heldByConnection(server, pass));
+            yield* Effect.scoped(window.heldByConnection(server, pass));
             yield* TestClock.adjust(time);
-            expect(yield* window!.usable(server)).toEqual(pass);
+            expect(yield* window.usable(server)).toEqual(pass);
           }),
         );
       // Each drop has the whole time to come back, also after an earlier one.
       for (const _ of ["first drop", "second drop"]) {
         yield* connectFor(reconnectWithin);
         yield* TestClock.adjust(Duration.subtract(reconnectWithin, Duration.millis(1)));
-        expect(yield* window!.usable(server)).toEqual(pass);
+        expect(yield* window.usable(server)).toEqual(pass);
       }
       // An attempt that started in time may connect only after the time is up.
       yield* TestClock.adjust(reconnectWithin);
       yield* connectFor(Duration.zero);
 
       yield* TestClock.adjust(reconnectWithin);
-      yield* other!.forget(server, pass);
-      expect(yield* askWindows(other!)).toBeUndefined();
-      expect(yield* window!.usable(server)).toBeUndefined();
-      expect(window!.holds(server)).toBe(false);
+      expect(yield* askWindows(yield* openWindow)).toBeUndefined();
+      expect(yield* window.usable(server)).toBeUndefined();
+      expect(window.holds(server)).toBe(false);
     }),
   );
 });

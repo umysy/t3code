@@ -67,7 +67,7 @@ export const forLockedHosts = Effect.fn("lockedHostAuthorization.make")(function
       input.withPass(pass).pipe(
         Effect.catchIf(
           (error) => error._tag === "ConnectionBlockedError" && error.reason === "authentication",
-          () => passes.forget(environmentId, pass).pipe(Effect.as(undefined)),
+          () => passes.refused(environmentId, pass).pipe(Effect.as(undefined)),
         ),
       );
     const held = yield* passes.usable(environmentId);
@@ -77,7 +77,7 @@ export const forLockedHosts = Effect.fn("lockedHostAuthorization.make")(function
       Effect.catchIf(isVerificationCodeRequired, (error) =>
         Effect.gen(function* () {
           passes.rememberLockedRoute({ environmentId, ...(yield* input.route) });
-          const shared = yield* passes.fromOtherWindows(environmentId, held);
+          const shared = yield* passes.fromOtherWindows(environmentId);
           const sharedAdmitted = shared === undefined ? undefined : yield* usePass(shared);
           return sharedAdmitted ?? (yield* error);
         }),
