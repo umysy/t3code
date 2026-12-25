@@ -132,6 +132,7 @@ import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegi
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as AntigravityCliUsageReader from "./usage/antigravityCliUsageReader.ts";
 import * as CmaUsageReader from "./usage/cmaUsageReader.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
@@ -756,8 +757,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(
     Layer.mergeAll(
       Keybindings.layer,
-      UsageLimitSources.layer,
-      CmaUsageReader.layer.pipe(Layer.provide(ProcessRunner.layer)),
+      UsageLimitSources.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            CmaUsageReader.layer.pipe(Layer.provide(ProcessRunner.layer)),
+            AntigravityCliUsageReader.layer.pipe(Layer.provide(ProcessRunner.layer)),
+          ),
+        ),
+      ),
     ),
   ),
   Layer.provideMerge(ProviderRegistry.layer),

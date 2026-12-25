@@ -33,6 +33,7 @@ import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import * as AntigravityCliUsageReader from "./antigravityCliUsageReader.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
 
 export class UsageLimitSources extends Context.Service<
@@ -96,6 +97,29 @@ function keepLastGoodReadings(
 
 const CMA_SOURCE_ID = UsageLimitSourceId.make("cma");
 const CMA_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(5));
+const ANTIGRAVITY_CLI_SOURCE_ID = UsageLimitSourceId.make("antigravity-cli");
+const ANTIGRAVITY_CLI_ACCOUNT_ID = "Terminal agy";
+const ANTIGRAVITY_CLI_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(5));
+
+const antigravityCliSnapshot = (
+  reading: AntigravityCliUsageReader.AntigravityCliUsageReading,
+): UsageLimitSourceSnapshot => ({
+  id: ANTIGRAVITY_CLI_SOURCE_ID,
+  kind: "antigravityCli",
+  label: "Antigravity CLI",
+  checkedAt: reading.checkedAt,
+  accounts: [
+    {
+      id: ANTIGRAVITY_CLI_ACCOUNT_ID,
+      driver: ProviderDriverKind.make("antigravity"),
+      enabled: true,
+      usageLimits: {
+        checkedAt: reading.checkedAt,
+        windows: reading.windows,
+      },
+    },
+  ],
+});
 
 const cmaAccount = (account: CmaUsageReader.CmaUsageAccount): UsageLimitSourceAccount => ({
   id: account.id,
@@ -141,6 +165,10 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const cmaReader = yield* Effect.serviceOption(CmaUsageReader.CmaUsageReader);
+  const antigravityCliReader = yield* Effect.serviceOption(
+    AntigravityCliUsageReader.AntigravityCliUsageReader,
+  );
   const readManagementKey = Effect.fn("UsageLimitSources.readManagementKey")(function* (
     config: UsageLimitSourceConfig,
   ) {
@@ -149,6 +177,7 @@ export const make = Effect.gen(function* () {
   });
   const stateRef = yield* Ref.make<ReadonlyArray<UsageLimitSourceSnapshot>>([]);
   const cmaLastAttemptAtMs = yield* Ref.make<number | undefined>(undefined);
+  const antigravityCliLastAttemptAtMs = yield* Ref.make<number | undefined>(undefined);
   const changes = yield* Effect.acquireRelease(
     PubSub.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>(),
     PubSub.shutdown,
@@ -190,7 +219,6 @@ export const make = Effect.gen(function* () {
     previous: ReadonlyArray<UsageLimitSourceSnapshot>,
     force = false,
   ) {
-    const cmaReader = yield* Effect.serviceOption(CmaUsageReader.CmaUsageReader);
     if (cmaReader._tag === "None") return undefined;
     const observedAt = yield* DateTime.now;
     const observedAtMs = DateTime.toEpochMillis(observedAt);
@@ -217,6 +245,43 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const readAntigravityCliSource = Effect.fn("UsageLimitSources.readAntigravityCliSource")(
+    function* (previous: ReadonlyArray<UsageLimitSourceSnapshot>, force = false) {
+      if (antigravityCliReader._tag === "None") return undefined;
+      const observedAt = yield* DateTime.now;
+      const observedAtMs = DateTime.toEpochMillis(observedAt);
+      const cached = previous.find((source) => source.id === ANTIGRAVITY_CLI_SOURCE_ID);
+      const lastAttemptAtMs = yield* Ref.get(antigravityCliLastAttemptAtMs);
+      if (
+        !force &&
+        lastAttemptAtMs !== undefined &&
+        observedAtMs - lastAttemptAtMs < ANTIGRAVITY_CLI_REFRESH_MIN_AGE_MS
+      ) {
+        return cached;
+      }
+      const checkedAt = DateTime.formatIso(observedAt);
+      const result = yield* antigravityCliReader.value.read.pipe(Effect.result);
+      yield* Ref.set(antigravityCliLastAttemptAtMs, observedAtMs);
+      if (result._tag === "Success") {
+        if (result.success.windows.length === 0) return undefined;
+        return antigravityCliSnapshot(result.success);
+      }
+      yield* Effect.logDebug("antigravity cli usage probe skipped or failed", {
+        kind: result.failure.kind,
+        message: result.failure.message,
+      });
+      if (result.failure.kind === "notInstalled") return undefined;
+      if (cached !== undefined && cached.accounts.length > 0) {
+        return {
+          ...cached,
+          checkedAt,
+          error: result.failure.message,
+        };
+      }
+      return undefined;
+    },
+  );
+
   const publish = Effect.fn("UsageLimitSources.publish")(function* (
     next: ReadonlyArray<UsageLimitSourceSnapshot>,
   ) {
@@ -241,9 +306,16 @@ export const make = Effect.gen(function* () {
       { concurrency: 4 },
     );
     const previous = yield* Ref.get(stateRef);
-    const cma = yield* readCmaSource(previous, force);
+    const [cma, antigravityCli] = yield* Effect.all([
+      readCmaSource(previous, force),
+      readAntigravityCliSource(previous, force),
+    ]);
     yield* publish(
-      keepLastGoodReadings(previous, [...snapshots, ...(cma === undefined ? [] : [cma])]),
+      keepLastGoodReadings(previous, [
+        ...snapshots,
+        ...(cma === undefined ? [] : [cma]),
+        ...(antigravityCli === undefined ? [] : [antigravityCli]),
+      ]),
     );
   });
 

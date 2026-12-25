@@ -418,8 +418,9 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         : source.label;
       for (const account of source.accounts) {
         if (source.kind !== "cma" && limitsNotice(account.usageLimits) !== null) continue;
-        // CMA's stable account id is the identity even when two managed accounts share an email.
-        const resolved = source.kind === "cma" ? null : resolveKey(account);
+        // CMA's stable account id and terminal agy CLI readings must stay distinct from isolated T3 instances.
+        const resolved =
+          source.kind === "cma" || source.kind === "antigravityCli" ? null : resolveKey(account);
         // A resolved account already has an identity; its public key must stay distinct from others'.
         const hub = resolved ? `${environmentId}:${source.id}` : hubIdentity(environmentId, source);
         const key = `${hub}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`;
@@ -602,7 +603,11 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
             window.usedPercent >= 100 &&
             (account.driver === "claudeAgent"
               ? window.id === "seven_day"
-              : account.driver === "codex" && window.kind === "weekly"),
+              : account.driver === "codex"
+                ? window.kind === "weekly"
+                : account.driver === "antigravity" &&
+                  window.kind === "weekly" &&
+                  antigravityQuotaFamily(window.id) === antigravityQuotaFamily(reported.id)),
         )
       : undefined;
   if (!spentWeekly) return { account, window: reported, refillPercent: reported.usedPercent };
@@ -1066,7 +1071,8 @@ export function collectProviderUsageLimits(
         label: `${source.label} · ${hubAccountName(account)}`,
         sourceKind: source.kind,
         ...(source.error ? { sourceError: source.error } : {}),
-        sourceLabel: source.kind === "cma" ? source.label : "CLI Proxy",
+        sourceLabel:
+          source.kind === "cma" || source.kind === "antigravityCli" ? source.label : "CLI Proxy",
         enabled: account.enabled ?? true,
         ...(account.current === undefined ? {} : { current: account.current }),
         ...(account.usageLimits.resetCredits?.nextCreditId

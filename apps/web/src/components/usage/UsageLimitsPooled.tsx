@@ -14,7 +14,7 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronRightIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
   Fragment,
@@ -288,26 +288,66 @@ function CmaAccountsSection({
   accounts,
   now,
   view,
+  collapsed = false,
+  onToggle,
+  nested = false,
 }: {
   readonly accounts: readonly LimitAccount[];
   readonly now: number;
   readonly view: CmaUsageView;
+  readonly collapsed?: boolean;
+  readonly onToggle?: () => void;
+  readonly nested?: boolean;
 }) {
   const gt = useGT();
   const cmaAccounts = accounts.filter((account) => account.sourceKind === "cma");
   if (cmaAccounts.length === 0) return null;
+  const body =
+    view === "chart" ? (
+      <CmaAccountsChart accounts={cmaAccounts} now={now} />
+    ) : (
+      <div className="grid gap-3">
+        {cmaAccounts.map((account) => (
+          <CmaAccountCard key={account.key} account={account} now={now} />
+        ))}
+      </div>
+    );
+  if (!onToggle) {
+    return (
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium text-foreground">{gt("CMA accounts")}</h2>
+        {body}
+      </section>
+    );
+  }
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium text-foreground">{gt("CMA accounts")}</h2>
-      {view === "chart" ? (
-        <CmaAccountsChart accounts={cmaAccounts} now={now} />
-      ) : (
-        <div className="grid gap-3">
-          {cmaAccounts.map((account) => (
-            <CmaAccountCard key={account.key} account={account} now={now} />
-          ))}
-        </div>
+    <section
+      className={cn(
+        "overflow-hidden rounded-xl border border-border/60",
+        nested ? "bg-background/60" : "bg-card/40",
       )}
+    >
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-muted/40"
+      >
+        <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <ChevronRightIcon
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground transition-transform",
+              !collapsed && "rotate-90",
+            )}
+            aria-hidden="true"
+          />
+          <span>{gt("CMA accounts")}</span>
+          <span className="rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+            {cmaAccounts.length}
+          </span>
+        </span>
+      </button>
+      {!collapsed ? <div className="border-t border-border/60 p-4">{body}</div> : null}
     </section>
   );
 }
@@ -932,37 +972,124 @@ function PoolWindowCard({
   );
 }
 
-function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
+const COLLAPSED_PROVIDERS_STORAGE_KEY = "t3.usage.limits.collapsedProviders.v1";
+
+function readCollapsedProviders(): ReadonlySet<string> {
+  try {
+    const raw = globalThis.localStorage?.getItem(COLLAPSED_PROVIDERS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((entry): entry is string => typeof entry === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCollapsedProviders(keys: ReadonlySet<string>) {
+  try {
+    globalThis.localStorage?.setItem(COLLAPSED_PROVIDERS_STORAGE_KEY, JSON.stringify([...keys]));
+  } catch {
+    // Ignore storage errors in restricted browsing contexts.
+  }
+}
+
+function PoolSection({
+  pool,
+  now,
+  collapsed,
+  onToggle,
+  children,
+}: {
+  readonly pool: LimitPool;
+  readonly now: number;
+  readonly collapsed: boolean;
+  readonly onToggle: () => void;
+  readonly children?: ReactNode;
+}) {
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          indicatorBackground="var(--background)"
-          className="size-5"
-          iconClassName="size-4 text-foreground/80"
-        />
-        {label}
+    <section className="overflow-hidden rounded-xl border border-border/60 bg-card/30">
+      <h2 className="m-0">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-muted/40"
+        >
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <ChevronRightIcon
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                !collapsed && "rotate-90",
+              )}
+              aria-hidden="true"
+            />
+            <ProviderInstanceIcon
+              driverKind={pool.driver}
+              displayName={label}
+              indicatorBackground="var(--background)"
+              className="size-5"
+              iconClassName="size-4 text-foreground/80"
+            />
+            <span>{label}</span>
+            {pool.accounts.length > 1 ? (
+              <span className="rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                {pool.accounts.length}
+              </span>
+            ) : null}
+          </span>
+          {collapsed ? (
+            <span className="flex flex-wrap items-center justify-end gap-1.5">
+              {windows.map((window) => {
+                const details =
+                  pool.driver === "cursor"
+                    ? cursorUsageWindowDetails(window.id, pool, m)
+                    : undefined;
+                const windowLabel = details?.label ?? window.label;
+                return (
+                  <span
+                    key={`${window.kind}:${window.id}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-normal text-muted-foreground tabular-nums"
+                  >
+                    <span>{windowLabel}</span>
+                    <strong
+                      className={cn(
+                        "font-semibold",
+                        window.remainingPercent <= 20 ? "text-amber-500" : "text-foreground",
+                      )}
+                    >
+                      {window.remainingPercent}%
+                    </strong>
+                  </span>
+                );
+              })}
+            </span>
+          ) : null}
+        </button>
       </h2>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
-          />
-        );
-      })}
+      {!collapsed ? (
+        <div className="flex flex-col gap-3 border-t border-border/60 p-4">
+          {windows.map((window) => {
+            const details =
+              pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+            return (
+              <PoolWindowCard
+                key={`${window.kind}:${window.id}`}
+                pool={window}
+                color={color}
+                now={now}
+                label={details?.label}
+                description={details?.description}
+              />
+            );
+          })}
+          {children}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -980,14 +1107,62 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+  const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(readCollapsedProviders);
   const accounts = collectLimitAccounts(presentations);
   const cmaAccounts = accounts.filter((account) => account.sourceKind === "cma");
   const pools = collectLimitPools(accounts, now);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
+
+  const hasCodexPool = pools.some((pool) => pool.driver === "codex");
+  const standaloneCma = !hasCodexPool && cmaAccounts.length > 0;
+  const sectionKeys = [
+    ...(standaloneCma ? ["cma"] : []),
+    ...pools.map((pool) => String(pool.driver)),
+  ];
+  const singleSection = sectionKeys.length <= 1;
+  const isSectionCollapsed = (key: string) => !singleSection && collapsedKeys.has(key);
+  const toggleKey = (key: string) => {
+    setCollapsedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      writeCollapsedProviders(next);
+      return next;
+    });
+  };
+  const allExpanded = sectionKeys.every((key) => !collapsedKeys.has(key));
+  const toggleAll = () => {
+    setCollapsedKeys((current) => {
+      const next = new Set(current);
+      if (allExpanded) {
+        for (const key of sectionKeys) next.add(key);
+      } else {
+        for (const key of sectionKeys) next.delete(key);
+      }
+      writeCollapsedProviders(next);
+      return next;
+    });
+  };
+
   return (
-    <div className="flex flex-col gap-8">
-      <CmaAccountsSection accounts={cmaAccounts} now={now} view={cmaView} />
+    <div className="flex flex-col gap-5">
+      {sectionKeys.length >= 2 ? (
+        <div className="flex justify-end">
+          <Button size="xs" variant="outline" onClick={toggleAll}>
+            {allExpanded ? gt("Collapse all") : gt("Expand all")}
+          </Button>
+        </div>
+      ) : null}
+      {standaloneCma ? (
+        <CmaAccountsSection
+          accounts={cmaAccounts}
+          now={now}
+          view={cmaView}
+          collapsed={isSectionCollapsed("cma")}
+          onToggle={() => toggleKey("cma")}
+        />
+      ) : null}
       {cmaAccounts.length === 0 &&
       pools.length === 0 &&
       notices.length === 0 &&
@@ -999,7 +1174,23 @@ export function UsageLimitsPooled({
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
           <Fragment key={pool.driver}>
-            <PoolSection pool={pool} now={now} />
+            <PoolSection
+              pool={pool}
+              now={now}
+              collapsed={isSectionCollapsed(String(pool.driver))}
+              onToggle={() => toggleKey(String(pool.driver))}
+            >
+              {pool.driver === "codex" && cmaAccounts.length > 0 ? (
+                <CmaAccountsSection
+                  accounts={cmaAccounts}
+                  now={now}
+                  view={cmaView}
+                  nested
+                  collapsed={collapsedKeys.has("cma")}
+                  onToggle={() => toggleKey("cma")}
+                />
+              ) : null}
+            </PoolSection>
           </Fragment>
         ))}
       </SegmentPopoverContext>

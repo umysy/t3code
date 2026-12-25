@@ -101,7 +101,7 @@ export type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
 
 export const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
-  kind: Schema.Literals(["cliproxy", "cma"]),
+  kind: Schema.Literals(["cliproxy", "cma", "antigravityCli"]),
   label: TrimmedNonEmptyString,
   /** Origin of the hub, which also serves the agents sent through it. */
   origin: Schema.optional(TrimmedNonEmptyString),
@@ -168,7 +168,7 @@ export const UsageLimitsReport = Schema.Struct({
       enabled: Schema.optional(Schema.Boolean),
       current: Schema.optional(Schema.Boolean),
       subscription: Schema.optional(UsageLimitSourceSubscription),
-      sourceKind: Schema.optional(Schema.Literals(["cliproxy", "cma"])),
+      sourceKind: Schema.optional(Schema.Literals(["cliproxy", "cma", "antigravityCli"])),
       sourceError: Schema.optional(TrimmedNonEmptyString),
       sourceLabel: Schema.optional(TrimmedNonEmptyString),
       instanceId: Schema.optional(ProviderInstanceId),

@@ -321,6 +321,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   readonly profileDirectory: string;
   readonly authMethod: AntigravitySettings["authMethod"];
   readonly readKeyringSecret?: Effect.Effect<string | undefined, AntigravityKeyringError>;
+  readonly probeCliUsage?: Effect.Effect<ReadonlyArray<ServerProviderUsageWindow> | undefined>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -373,7 +374,19 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         });
       }
       const { token } = yield* decodeCliToken(stored);
+      const cliFingerprint = yield* sha256(
+        `antigravity-cli\0${token.refresh_token || token.access_token}`,
+      );
       if (!(Date.parse(token.expiry ?? "") > now + 60_000)) {
+        if (input.probeCliUsage) {
+          const cliWindows = yield* input.probeCliUsage.pipe(Effect.orElseSucceed(() => undefined));
+          if (cliWindows && cliWindows.length > 0) {
+            return {
+              ...makeUsageLimits({ checkedAt, windows: cliWindows }),
+              credentialFingerprint: cliFingerprint,
+            };
+          }
+        }
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "probeFailed",
@@ -388,7 +401,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         ),
       ).pipe(
         Effect.flatMap(antigravityAccountFingerprint),
-        Effect.catch(() => sha256(`antigravity-cli\0${token.refresh_token || accessToken}`)),
+        Effect.orElseSucceed(() => cliFingerprint),
       );
     } else {
       const token = yield* fs.readFileString(tokenPath).pipe(Effect.flatMap(decodeTokenFile));
@@ -474,6 +487,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           decodeModels(response).pipe(Effect.map(modelWindows)),
         );
     if (windows.length === 0) {
+      if (input.probeCliUsage) {
+        const cliWindows = yield* input.probeCliUsage.pipe(Effect.orElseSucceed(() => undefined));
+        if (cliWindows && cliWindows.length > 0) {
+          return {
+            ...makeUsageLimits({ checkedAt, windows: cliWindows }),
+            credentialFingerprint: account,
+          };
+        }
+      }
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",
@@ -484,7 +506,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   });
   const probe = read.pipe(
     Effect.provideService(Digest.Digest, crypto),
-    Effect.timeout("30 seconds"),
+    Effect.timeout("60 seconds"),
     Effect.catch(() =>
       Effect.gen(function* () {
         return makeUnavailableUsageLimits({

@@ -1405,6 +1405,24 @@ describe("pooled account columns", () => {
       { ...weekly, usedPercent: 100 },
       { ...weekly, id: "seven_day_fable", usedPercent: 20 },
     ]);
+    const agyBlocked = {
+      ...account("agy-blocked", [
+        { ...window, id: "3p-5h", usedPercent: 0 },
+        { ...weekly, id: "3p-weekly", usedPercent: 100 },
+        { ...window, id: "gemini-5h", usedPercent: 10 },
+        { ...weekly, id: "gemini-weekly", usedPercent: 20 },
+      ]),
+      driver: ProviderDriverKind.make("antigravity"),
+    };
+    const agyAvailable = {
+      ...account("agy-available", [
+        { ...window, id: "3p-5h", usedPercent: 0 },
+        { ...weekly, id: "3p-weekly", usedPercent: 40 },
+        { ...window, id: "gemini-5h", usedPercent: 20 },
+        { ...weekly, id: "gemini-weekly", usedPercent: 30 },
+      ]),
+      driver: ProviderDriverKind.make("antigravity"),
+    };
     const accounts = [
       blocked,
       account("available", [
@@ -1413,11 +1431,21 @@ describe("pooled account columns", () => {
         { ...weekly, id: "seven_day_fable", usedPercent: 40 },
       ]),
       { ...blocked, key: "cursor", driver: ProviderDriverKind.make("cursor") },
+      agyBlocked,
+      agyAvailable,
     ];
     const snapshot = structuredClone(accounts);
-    const [claude, cursor] = collectLimitPools(accounts, now);
+    const [claude, cursor, agy] = collectLimitPools(accounts, now);
     expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
     expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
+    expect.soft(
+      agy?.windows.map((row) => [row.id, row.remainingPercent]),
+    ).toEqual([
+      ["3p-5h", 50],
+      ["gemini-5h", 85],
+      ["3p-weekly", 30],
+      ["gemini-weekly", 75],
+    ]);
     expect(accounts).toEqual(snapshot);
   });
 
@@ -1915,6 +1943,50 @@ describe("/usage-limits", () => {
       },
       limits: { checkedAt, windows: [{ usedPercent: 12 }] },
     });
+  });
+
+  it("keeps terminal agy CLI readings labeled and distinct from T3 instances", () => {
+    const agyInstance = provider({
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity",
+    });
+    const agyCli = {
+      id: UsageLimitSourceId.make("antigravity-cli"),
+      kind: "antigravityCli" as const,
+      label: "Antigravity CLI",
+      checkedAt,
+      accounts: [
+        {
+          id: "Terminal agy",
+          driver: ProviderDriverKind.make("antigravity"),
+          enabled: true,
+          usageLimits: {
+            checkedAt,
+            windows: [
+              {
+                id: "gemini-5h",
+                kind: "session" as const,
+                label: "Gemini · 5-hour",
+                usedPercent: 25,
+                windowDurationMins: 300,
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const report = collectProviderUsageLimits(agyInstance.instanceId, [agyInstance], [agyCli], now);
+    expect(report?.accounts).toMatchObject([
+      {
+        id: "antigravity-cli:Terminal agy",
+        driver: "antigravity",
+        label: "Antigravity CLI · Terminal agy",
+        sourceKind: "antigravityCli",
+        sourceLabel: "Antigravity CLI",
+        limits: { checkedAt, windows: [{ id: "gemini-5h", usedPercent: 25 }] },
+      },
+    ]);
   });
 
   it("surfaces source errors only for sources that carry the selected driver", () => {

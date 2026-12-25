@@ -783,4 +783,55 @@ describe("Antigravity subscription limits", () => {
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
+
+  it.effect("falls back to probeCliUsage when antigravity-oauth-token is expired", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-01T12:00:00Z")));
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "agy-expired-cli-" });
+      const acpDir = path.join(profileDirectory, "antigravity-acp");
+      yield* fs.makeDirectory(acpDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(acpDir, "antigravity-oauth-token"),
+        JSON.stringify({
+          token: {
+            access_token: "expired-access",
+            refresh_token: "refresh-account-a",
+            expiry: "2026-12-01T11:00:00Z",
+          },
+        }),
+      );
+      const usage = yield* makeAntigravityUsageProbe({
+        profileDirectory,
+        authMethod: "oauth-personal",
+        probeCliUsage: Effect.succeed([
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 6,
+            windowDurationMins: 10080,
+          },
+        ]),
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected HTTP request")),
+        ),
+      );
+      const limits = yield* usage.probe;
+      expect(limits.unavailable).toBeUndefined();
+      expect(limits.windows).toEqual([
+        {
+          id: "gemini-weekly",
+          kind: "weekly",
+          label: "Gemini · Weekly",
+          usedPercent: 6,
+          windowDurationMins: 10080,
+        },
+      ]);
+      expect(limits.credentialFingerprint).toBeTruthy();
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 });

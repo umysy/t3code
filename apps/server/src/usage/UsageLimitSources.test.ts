@@ -21,6 +21,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
+import * as AntigravityCliUsageReader from "./antigravityCliUsageReader.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
@@ -760,4 +761,98 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(stalled)).toBeNull();
   }),
+);
+
+it.effect(
+  "publishes, caches, and retains terminal agy CLI usage, omitting when not installed",
+  () => {
+    let reads = 0;
+    let mode: "ok" | "fail" | "notInstalled" = "ok";
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-01T12:00:00.000Z"));
+      const sources = yield* UsageLimitSources.make;
+      yield* sources.refresh();
+      expect(reads).toBe(1);
+      const first = (yield* sources.current).find((source) => source.kind === "antigravityCli");
+      expect(first).toMatchObject({
+        id: "antigravity-cli",
+        kind: "antigravityCli",
+        label: "Antigravity CLI",
+        accounts: [
+          {
+            id: "Terminal agy",
+            driver: "antigravity",
+            enabled: true,
+            usageLimits: {
+              windows: [{ id: "gemini-5h", usedPercent: 25 }],
+            },
+          },
+        ],
+      });
+
+      // Non-forced refresh within 5 minutes reuses the cached reading.
+      yield* sources.refresh();
+      expect(reads).toBe(1);
+
+      // Forced refresh re-probes and retains cached bars with error on failure.
+      mode = "fail";
+      yield* sources.refresh({ force: true });
+      expect(reads).toBe(2);
+      const failed = (yield* sources.current).find((source) => source.kind === "antigravityCli");
+      expect(failed?.accounts).toHaveLength(1);
+      expect(failed?.error).toBe("agy /usage failed.");
+
+      // notInstalled omits the source cleanly.
+      mode = "notInstalled";
+      yield* sources.refresh({ force: true });
+      expect(reads).toBe(3);
+      expect(
+        (yield* sources.current).find((source) => source.kind === "antigravityCli"),
+      ).toBeUndefined();
+    }).pipe(
+      Effect.provide([
+        ServerSettings.layerTest({ usageLimitSources: {} }),
+        Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+          shouldRunScopeWork: () => Effect.succeed(false),
+        }),
+        Layer.succeed(SecretResolver.SecretResolver, {
+          label: (provider) => Effect.succeed(provider),
+          read: (references) => Effect.succeed(references.map(() => undefined)),
+          invalidate: () => Effect.void,
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("Unexpected network request")),
+        ),
+        NodeCrypto.layer,
+        Layer.succeed(AntigravityCliUsageReader.AntigravityCliUsageReader, {
+          read: Effect.suspend(() => {
+            reads += 1;
+            if (mode === "notInstalled") {
+              return Effect.fail(
+                new AntigravityCliUsageReader.AntigravityCliProbeFailure({ kind: "notInstalled" }),
+              );
+            }
+            if (mode === "fail") {
+              return Effect.fail(
+                new AntigravityCliUsageReader.AntigravityCliProbeFailure({ kind: "commandFailed" }),
+              );
+            }
+            return Effect.succeed({
+              checkedAt: "2026-12-01T12:00:00.000Z",
+              windows: [
+                {
+                  id: "gemini-5h",
+                  kind: "session" as const,
+                  label: "Gemini · 5-hour",
+                  usedPercent: 25,
+                  windowDurationMins: 300,
+                },
+              ],
+            });
+          }),
+        }),
+      ]),
+    );
+  },
 );

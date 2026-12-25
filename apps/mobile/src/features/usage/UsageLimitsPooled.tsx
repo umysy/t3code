@@ -493,9 +493,51 @@ export function UsageLimitsSection({
   const externalLinks = collectExternalUsageLinks(selected, m);
   const colors = useProviderColors();
   const gt = useGT();
+  const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const hasCodexPool = pools.some((pool) => pool.driver === "codex");
+  const standaloneCma = !hasCodexPool && cmaAccounts.length > 0;
+  const sectionKeys = [
+    ...(standaloneCma ? ["cma"] : []),
+    ...pools.map((pool) => String(pool.driver)),
+  ];
+  const singleSection = sectionKeys.length <= 1;
+  const isSectionCollapsed = (key: string) => !singleSection && collapsedKeys.has(key);
+  const toggleKey = (key: string) => {
+    setCollapsedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const allExpanded = sectionKeys.every((key) => !collapsedKeys.has(key));
+  const toggleAll = () => {
+    setCollapsedKeys((current) => {
+      const next = new Set(current);
+      if (allExpanded) {
+        for (const key of sectionKeys) next.add(key);
+      } else {
+        for (const key of sectionKeys) next.delete(key);
+      }
+      return next;
+    });
+  };
   return (
-    <View className="gap-6">
-      <CmaUsageAccountsSection accounts={cmaAccounts} view={cmaView} />
+    <View className="gap-5">
+      {sectionKeys.length >= 2 ? (
+        <View className="flex-row justify-end">
+          <Pressable
+            accessibilityRole="button"
+            onPress={toggleAll}
+            className="rounded-full border border-border-subtle bg-grouped-card px-3 py-1.5"
+          >
+            <Text className="text-xs font-t3-medium text-foreground">
+              {allExpanded ? gt("Collapse all") : gt("Expand all")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {standaloneCma ? <CmaUsageAccountsSection accounts={cmaAccounts} view={cmaView} /> : null}
       {pools.length === 0 &&
       cmaAccounts.length === 0 &&
       notices.length === 0 &&
@@ -509,35 +551,79 @@ export function UsageLimitsSection({
       ) : null}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
+        const key = String(pool.driver);
+        const collapsed = isSectionCollapsed(key);
         return (
           <Fragment key={pool.driver}>
             <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
-                </Text>
-              </View>
-              {windows.map((window) => {
-                const details =
-                  pool.driver === "cursor"
-                    ? cursorUsageWindowDetails(window.id, pool, m)
-                    : undefined;
-                return (
-                  <PoolWindowCard
-                    key={`${window.kind}:${window.id}`}
-                    pool={window}
-                    color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                    now={now}
-                    environmentIds={
-                      selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                    }
-                    label={details?.label}
-                    description={details?.description}
-                    wide={wide}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !collapsed }}
+                onPress={() => toggleKey(key)}
+                className="flex-row flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-3.5 py-3"
+              >
+                <View className="flex-row items-center gap-2">
+                  <SymbolView
+                    name={collapsed ? "chevron.right" : "chevron.down"}
+                    size={12}
+                    tintColor={colors[usageProviderKind(pool.driver) ?? "codex"]}
                   />
-                );
-              })}
+                  <ProviderIcon provider={pool.driver} size={18} />
+                  <Text className="text-base font-t3-medium text-foreground">
+                    {providerClients.get(pool.driver)?.label ?? pool.driver}
+                  </Text>
+                  {pool.accounts.length > 1 ? (
+                    <Text className="text-xs tabular-nums text-foreground-muted">
+                      ({pool.accounts.length})
+                    </Text>
+                  ) : null}
+                </View>
+                {collapsed ? (
+                  <View className="flex-row flex-wrap items-center justify-end gap-1.5">
+                    {windows.map((window) => {
+                      const details =
+                        pool.driver === "cursor"
+                          ? cursorUsageWindowDetails(window.id, pool, m)
+                          : undefined;
+                      return (
+                        <Text
+                          key={`${window.kind}:${window.id}`}
+                          className="rounded-full bg-subtle-strong px-2 py-0.5 text-xs tabular-nums text-foreground-muted"
+                        >
+                          {`${details?.label ?? window.label} ${window.remainingPercent}%`}
+                        </Text>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </Pressable>
+              {!collapsed ? (
+                <>
+                  {windows.map((window) => {
+                    const details =
+                      pool.driver === "cursor"
+                        ? cursorUsageWindowDetails(window.id, pool, m)
+                        : undefined;
+                    return (
+                      <PoolWindowCard
+                        key={`${window.kind}:${window.id}`}
+                        pool={window}
+                        color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                        now={now}
+                        environmentIds={
+                          selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                        }
+                        label={details?.label}
+                        description={details?.description}
+                        wide={wide}
+                      />
+                    );
+                  })}
+                  {pool.driver === "codex" && cmaAccounts.length > 0 ? (
+                    <CmaUsageAccountsSection accounts={cmaAccounts} view={cmaView} />
+                  ) : null}
+                </>
+              ) : null}
             </View>
           </Fragment>
         );
