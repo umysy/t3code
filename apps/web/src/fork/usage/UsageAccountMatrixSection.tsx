@@ -19,6 +19,7 @@ import {
   type ProviderAccountGroup,
   type QuotaSeverity,
   sortProviderAccounts,
+  quotaWindowShortLabel,
   summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
 import {
@@ -517,9 +518,11 @@ function AccountAuditCard({
 }
 
 function MiniWindow({
+  column,
   window,
   color,
 }: {
+  readonly column: "5h" | "7d";
   readonly window: ServerProviderUsageWindow | null | undefined;
   readonly color: string;
 }) {
@@ -527,6 +530,7 @@ function MiniWindow({
     return <span className="text-2xs text-muted-foreground">-</span>;
   }
   const remaining = remainingPercent(window);
+  const label = quotaWindowShortLabel(window);
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <span
@@ -535,6 +539,7 @@ function MiniWindow({
           severityTextClass(getQuotaSeverity(remaining)),
         )}
       >
+        {label === column ? "" : `${label} `}
         {remaining}%
       </span>
       <RemainingBar remaining={remaining} color={color} size="mini" />
@@ -592,7 +597,7 @@ function MatrixRow({
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
   const showWarningWithQuota =
-    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay);
+    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay || pool.fallbackWindow);
   const errorOnly = errored && !showWarningWithQuota;
   const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
   const stamp = errorOnly ? null : (
@@ -671,8 +676,12 @@ function MatrixRow({
                   <span className="truncate ps-7 text-2xs text-muted-foreground">
                     {pool.label ?? pool.id}
                   </span>
-                  <MiniWindow window={pool.fiveHour} color={color} />
-                  <MiniWindow window={pool.sevenDay} color={color} />
+                  <MiniWindow
+                    column="5h"
+                    window={pool.fiveHour ?? pool.fallbackWindow}
+                    color={color}
+                  />
+                  <MiniWindow column="7d" window={pool.sevenDay} color={color} />
                   <span className="hidden truncate text-2xs text-muted-foreground tabular-nums sm:block">
                     {poolReset ?? "-"}
                   </span>
@@ -714,8 +723,12 @@ function MatrixRow({
               </span>
             ) : (
               <>
-                <MiniWindow window={singlePool?.fiveHour} color={color} />
-                <MiniWindow window={singlePool?.sevenDay} color={color} />
+                <MiniWindow
+                  column="5h"
+                  window={singlePool?.fiveHour ?? singlePool?.fallbackWindow}
+                  color={color}
+                />
+                <MiniWindow column="7d" window={singlePool?.sevenDay} color={color} />
                 <span className="hidden truncate text-2xs text-muted-foreground tabular-nums sm:block">
                   {singleNextReset ?? "-"}
                 </span>
@@ -880,6 +893,7 @@ function MatrixGroup({
   }, [matchedDeepLinkKey]);
   const accounts = sortProviderAccounts(group.accounts, sortMode, now);
   const pools = useAccountPools(group.accounts, group.driver, refreshing);
+  const quotaPools = accounts.flatMap((account) => summarizeAccountQuota(account, now).pools);
   const columnHeaders = (
     <div
       aria-hidden
@@ -890,8 +904,8 @@ function MatrixGroup({
       )}
     >
       <span>{gt`Account`}</span>
-      <span>{gt`5h`}</span>
-      <span>{gt`7d`}</span>
+      <span>{quotaPools.some((pool) => pool.fiveHour) ? gt`5h` : null}</span>
+      <span>{quotaPools.some((pool) => pool.sevenDay) ? gt`7d` : null}</span>
       <span className="hidden sm:block">{gt`Next reset`}</span>
       <span />
     </div>

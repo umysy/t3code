@@ -333,6 +333,16 @@ it.effect("derives CMA window kind from window duration rather than slot name", 
         usedPercent: 100,
         windowDurationMins: 10_080,
       },
+      {
+        id: "secondary",
+        kind: "monthly",
+        label: "30-day",
+        usedPercent: 40,
+        windowDurationMins: 43_200,
+      },
+    ]);
+    expect(snapshot?.accounts[1]?.usageLimits.windows).toEqual([
+      { id: "primary", kind: "other", label: "Quota", usedPercent: 12 },
     ]);
   }).pipe(
     Effect.provide(
@@ -351,7 +361,21 @@ it.effect("derives CMA window kind from window duration rather than slot name", 
                       usedPercent: 100,
                       windowMinutes: 10_080,
                     },
+                    {
+                      id: "secondary" as const,
+                      label: "30-day",
+                      usedPercent: 40,
+                      windowMinutes: 43_200,
+                    },
                   ],
+                },
+              },
+              {
+                ...account,
+                id: "account-b",
+                quota: {
+                  checkedAt: "2026-11-21T00:00:00.000Z",
+                  windows: [{ id: "primary" as const, label: "Quota", usedPercent: 12 }],
                 },
               },
             ]),

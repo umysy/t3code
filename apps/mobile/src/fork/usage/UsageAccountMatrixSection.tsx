@@ -19,6 +19,7 @@ import {
   type ProviderAccountGroup,
   type QuotaSeverity,
   sortProviderAccounts,
+  quotaWindowShortLabel,
   summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
 import {
@@ -425,23 +426,25 @@ function AccountCard({
 }
 
 function MiniWindow({
-  label,
   window,
   color,
 }: {
-  readonly label: string;
   readonly window: ServerProviderUsageWindow | null | undefined;
   readonly color: string;
 }) {
-  const remaining = window ? remainingPercent(window) : null;
+  const gt = useGT();
+  if (!window) return null;
+  const remaining = remainingPercent(window);
+  const shortLabel = quotaWindowShortLabel(window);
+  const label = shortLabel === "5h" ? gt`5h` : shortLabel === "7d" ? gt`7d` : shortLabel;
   return (
     <View className="w-16 gap-1">
       <Text
-        className={`text-xs font-t3-medium tabular-nums ${remaining === null ? "text-foreground-muted" : severityTextClass(getQuotaSeverity(remaining))}`}
+        className={`text-xs font-t3-medium tabular-nums ${severityTextClass(getQuotaSeverity(remaining))}`}
       >
-        {remaining === null ? `${label} -` : `${label} ${remaining}%`}
+        {`${label} ${remaining}%`}
       </Text>
-      {remaining === null ? null : <RemainingBar remaining={remaining} color={color} size="mini" />}
+      <RemainingBar remaining={remaining} color={color} size="mini" />
     </View>
   );
 }
@@ -474,7 +477,7 @@ function MatrixRow({
   const errored = isAccountInErrorState(account);
   const summary = summarizeAccountQuota(account, now);
   const showWarningWithQuota =
-    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay);
+    errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay || pool.fallbackWindow);
   const errorOnly = errored && !showWarningWithQuota;
   const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
   const locale = useLocale();
@@ -493,8 +496,6 @@ function MatrixRow({
     singleResetMs !== undefined && singleResetMs > now
       ? formatDuration(singleResetMs - now, m)
       : null;
-  const label5h = gt`5h`;
-  const label7d = gt`7d`;
   return (
     <View className="gap-2">
       <View
@@ -560,8 +561,8 @@ function MatrixRow({
                           </Text>
                         ) : null}
                       </View>
-                      <MiniWindow label={label5h} window={pool.fiveHour} color={color} />
-                      <MiniWindow label={label7d} window={pool.sevenDay} color={color} />
+                      <MiniWindow window={pool.fiveHour ?? pool.fallbackWindow} color={color} />
+                      <MiniWindow window={pool.sevenDay} color={color} />
                     </View>
                   );
                 })}
@@ -596,8 +597,11 @@ function MatrixRow({
                 </Text>
               ) : (
                 <>
-                  <MiniWindow label={label5h} window={singlePool?.fiveHour} color={color} />
-                  <MiniWindow label={label7d} window={singlePool?.sevenDay} color={color} />
+                  <MiniWindow
+                    window={singlePool?.fiveHour ?? singlePool?.fallbackWindow}
+                    color={color}
+                  />
+                  <MiniWindow window={singlePool?.sevenDay} color={color} />
                 </>
               )}
               <SymbolView

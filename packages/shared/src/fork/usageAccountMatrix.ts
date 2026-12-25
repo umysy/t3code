@@ -886,11 +886,17 @@ function selectComposerWindow(
   );
 }
 
-function composerWindowShortLabel(window: ServerProviderUsageWindow): string {
-  if (window.kind === "session" || window.windowDurationMins === 300) return "5h";
-  if (window.kind === "weekly" || window.windowDurationMins === 10_080) return "7d";
+/** Weekly and monthly periods can drift from their nominal length, so only shorter ones use it. */
+export function quotaWindowShortLabel(window: ServerProviderUsageWindow): string {
+  if (window.kind === "weekly") return "7d";
   if (window.kind === "monthly") return "30d";
-  return "Quota";
+  const minutes = Math.round(window.windowDurationMins ?? 0);
+  if (minutes > 0) {
+    if (minutes % 1_440 === 0) return `${minutes / 1_440}d`;
+    if (minutes % 60 === 0) return `${minutes / 60}h`;
+    return `${minutes}m`;
+  }
+  return window.kind === "session" ? "5h" : "Quota";
 }
 
 function accountMatchesInstanceId(account: LimitAccount, instanceId: ProviderInstanceId): boolean {
@@ -978,7 +984,7 @@ export function selectComposerFiveHourQuota(
     accountKey: activeEntry.account.key,
     accountLabel: accountDisplayLabel(activeEntry.account),
     windowKind: activeEntry.window.kind,
-    windowLabel: composerWindowShortLabel(activeEntry.window),
+    windowLabel: quotaWindowShortLabel(activeEntry.window),
     remainingPercent: activeRemaining,
     resetsAt: activeEntry.window.resetsAt,
     severity: getComposerQuotaSeverity(activeRemaining),

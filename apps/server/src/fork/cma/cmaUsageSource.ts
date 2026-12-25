@@ -1,6 +1,7 @@
 import { CmaMode } from "./cmaMode.ts";
 import {
   ProviderDriverKind,
+  type ServerProviderUsageWindow,
   UsageLimitSourceId,
   type UsageLimitSourceAccount,
   type UsageLimitSourceConsumeResetCreditInput,
@@ -25,11 +26,12 @@ import * as CmaUsageReader from "./cmaUsageReader.ts";
 const CMA_SOURCE_ID = UsageLimitSourceId.make("cma");
 const CMA_REFRESH_MIN_AGE_MS = Duration.toMillis(Duration.minutes(1));
 
-const cmaWindowKind = (window: CmaUsageReader.CmaUsageWindow): "session" | "weekly" => {
-  if (window.windowMinutes !== undefined && window.windowMinutes > 0) {
-    return window.windowMinutes >= 1_440 ? "weekly" : "session";
-  }
-  return window.id === "primary" ? "session" : "weekly";
+const cmaWindowKind = ({
+  windowMinutes,
+}: CmaUsageReader.CmaUsageWindow): ServerProviderUsageWindow["kind"] => {
+  if (windowMinutes === undefined) return "other";
+  if (windowMinutes >= 43_200) return "monthly";
+  return windowMinutes >= 10_080 ? "weekly" : "session";
 };
 
 const cmaAccount = (

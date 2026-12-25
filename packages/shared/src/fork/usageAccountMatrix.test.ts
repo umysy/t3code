@@ -21,6 +21,7 @@ import {
   selectComposerFiveHourQuota,
   selectPoolAvailabilityWinners,
   sortProviderAccounts,
+  quotaWindowShortLabel,
   summarizeAccountQuota,
 } from "./usageAccountMatrix.ts";
 
@@ -257,6 +258,21 @@ describe("usageAccountMatrix", () => {
     });
 
     expect(selectComposerFiveHourQuota([backup, current], ANTIGRAVITY, envA, NOW)).toBeNull();
+  });
+
+  it.each([
+    [{ kind: "session" }, "5h"],
+    [{ kind: "session", windowDurationMins: 300 }, "5h"],
+    [{ kind: "session", windowDurationMins: 420 }, "7h"],
+    [{ kind: "session", windowDurationMins: 1_440 }, "1d"],
+    [{ kind: "weekly", windowDurationMins: 10_080 }, "7d"],
+    [{ kind: "weekly", windowDurationMins: 10_020 }, "7d"],
+    [{ kind: "monthly", windowDurationMins: 44_640 }, "30d"],
+    [{ kind: "other" }, "Quota"],
+  ] as const)("labels a %o quota window as %s", (window, label) => {
+    expect(quotaWindowShortLabel({ id: "primary", label: "", usedPercent: 0, ...window })).toBe(
+      label,
+    );
   });
 
   it("selects the matching Google Antigravity instance, model bucket, and non-session fallback window", () => {
