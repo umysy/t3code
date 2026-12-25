@@ -14,6 +14,13 @@ import { useState } from "react";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { Button } from "~/components/ui/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQueryData } from "~/state/query";
@@ -26,11 +33,14 @@ import {
   useVerificationCodeCommand,
 } from "./useVerificationCodeCommand";
 
+const RECONNECT_MINUTES = [1, 2, 5, 10];
+
 export interface VerificationCodeActions {
   readonly enroll: () => Promise<Outcome<VerificationCodeEnrollment>>;
   readonly confirm: (input: VerificationCodeConfirmInput) => Promise<Outcome<unknown>>;
   readonly turnOff: () => Promise<Outcome<unknown>>;
   readonly setDevice: (input: VerificationCodeDeviceInput) => Promise<Outcome<unknown>>;
+  readonly setReconnectMinutes: (minutes: number) => Promise<Outcome<unknown>>;
   readonly restoreDevice: (device: VerificationCodeDeviceId) => Promise<Outcome<unknown>>;
 }
 
@@ -49,6 +59,10 @@ export function VerificationCodeSettings({
   const confirm = useVerificationCodeCommand(verificationCodeEnvironment.confirm, host);
   const turnOff = useVerificationCodeCommand(verificationCodeEnvironment.turnOff, host);
   const setDevice = useVerificationCodeCommand(verificationCodeEnvironment.setDevice, host);
+  const setReconnectMinutes = useVerificationCodeCommand(
+    verificationCodeEnvironment.setReconnectMinutes,
+    host,
+  );
   const restoreDevice = useVerificationCodeCommand(verificationCodeEnvironment.restoreDevice, host);
   // Environments that predate verification codes have nothing to show.
   if (settings === null) return null;
@@ -61,6 +75,7 @@ export function VerificationCodeSettings({
         confirm: (input) => confirm({ environmentId, input }),
         turnOff: () => turnOff({ environmentId, input: null }),
         setDevice: (input) => setDevice({ environmentId, input }),
+        setReconnectMinutes: (input) => setReconnectMinutes({ environmentId, input }),
         restoreDevice: (input) => restoreDevice({ environmentId, input }),
       }}
     />
@@ -80,7 +95,7 @@ export function VerificationCodeSettingsView({
   const setting = useSearchableSetting()("verification-code");
   const [setUp, setSetUp] = useState<"turn-on" | "new-app" | null>(null);
   const [turningOff, setTurningOff] = useState(false);
-  const { enabled, devices } = settings;
+  const { enabled, devices, reconnectMinutes } = settings;
 
   const requestTurnOff = async () => {
     const confirmed = await requestConfirmDialog(
@@ -138,6 +153,9 @@ This removes the protection. Every paired device can then use ${{ host }} withou
               </Button>
             }
           />
+          {reconnectMinutes === undefined ? null : (
+            <ReconnectTime minutes={reconnectMinutes} onChange={actions.setReconnectMinutes} />
+          )}
           {devices.map((device) => (
             <PairedDevice key={device.id} host={host} device={device} actions={actions} />
           ))}
@@ -152,6 +170,53 @@ This removes the protection. Every paired device can then use ${{ host }} withou
         onClose={() => setSetUp(null)}
       />
     </SettingsSection>
+  );
+}
+
+function ReconnectTime({
+  minutes,
+  onChange,
+}: {
+  readonly minutes: number;
+  readonly onChange: VerificationCodeActions["setReconnectMinutes"];
+}) {
+  const gt = useGT();
+  const [busy, setBusy] = useState(false);
+  const title = gt`Time to reconnect`;
+  const label = (count: number) =>
+    gt`${plural({ count }, { one: part`${{ count }} minute`, other: part`${{ count }} minutes` })}`;
+
+  const change = async (next: number) => {
+    setBusy(true);
+    showChangeFailure(gt`Could not change the time to reconnect`, await onChange(next));
+    setBusy(false);
+  };
+
+  return (
+    <SettingsRow
+      title={title}
+      description={gt`If an unlocked device loses its connection, it needs no new code when it is back within this time. A longer time applies after its next unlock.`}
+      control={
+        <Select<number>
+          value={minutes}
+          disabled={busy}
+          onValueChange={(next) => {
+            if (next !== null && next !== minutes) void change(next);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-auto" aria-label={title}>
+            <SelectValue>{label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {RECONNECT_MINUTES.map((choice) => (
+              <SelectItem hideIndicator key={choice} value={choice}>
+                {label(choice)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 

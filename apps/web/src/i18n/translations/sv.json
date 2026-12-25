@@ -9351,6 +9351,19 @@
   "aaa9976a35fdc312": "Enheter behöver en 6-siffrig kod från din autentiseringsapp innan de kan använda den här datorn.",
   "b95831e4cabc8d5d": "Autentiseringsapp",
   "ffa732bb78edaab4": "Ny telefon, eller tappat bort den gamla? Ställ in en ny app så ersätter dess koder de gamla.",
+  "62b1e2758baa9d21": "Tid för återanslutning",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minut"],
+        "other": [["count"], " minuter"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Det gick inte att ändra tiden för återanslutning",
+  "5079f7f15a4039bc": "Om en upplåst enhet tappar anslutningen behövs ingen ny kod när den är tillbaka inom den här tiden. En längre tid gäller efter nästa upplåsning.",
   "88e8fea35407ca81": [
     "Låta ",
     ["device"],

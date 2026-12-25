@@ -21,7 +21,9 @@ New devices need a code unless you say otherwise. You are asked when creating a 
 
 ## When it locks
 
-A **Code required** device locks when Windows locks or sleeps, when T3 Code closes, when its connection is lost for more than 2 minutes, or 8 hours after unlocking. Minimizing the window does not lock it. Tasks already running on the machine continue while the device is locked. An ordinary browser does not get those 2 minutes: it locks as soon as its connection is lost or you close its last T3 Code tab.
+A **Code required** device locks when Windows locks or sleeps, when T3 Code closes, when it loses its connection and is not back in time, or 8 hours after unlocking. Minimizing the window does not lock it. Tasks already running on the machine continue while the device is locked.
+
+A device has 2 minutes to come back after it loses its connection. To give it 1, 5, or 10 minutes instead, open **Settings → Sharing & access** on the machine that requires codes and change **Time to reconnect**. A shorter time counts from the next lost connection, a longer one after the device is unlocked again. An ordinary browser gets no such time: it locks as soon as its connection is lost or you close its last T3 Code tab.
 
 ## On a computer that has to enter codes
 
@@ -48,7 +50,7 @@ On the machine itself, go to **Settings → Sharing & access** and choose **Set 
 
 ## Limits
 
-Whoever controls a work computer can still capture its screen, record keystrokes, or read its memory while it is unlocked. Locking also does not stop agent work that was already started, and a forwarded port or copied file link that was already open can keep working for up to 2 minutes.
+Whoever controls a work computer can still capture its screen, record keystrokes, or read its memory while it is unlocked. Locking also does not stop agent work that was already started, and a forwarded port or copied file link that was already open can keep working for as long as **Time to reconnect** allows.
 
 ## Coming from the old office mode
 

@@ -135,6 +135,13 @@ export function createVerificationCodeAtoms<R, E>(
       ),
     ),
     setDevice: change("set-device", setDevice),
+    setReconnectMinutes: change("set-reconnect-minutes", (minutes: number) =>
+      send(
+        "POST",
+        (urls) => urls.setReconnectMinutes(),
+        (client, headers) => client.setReconnectMinutes({ headers, payload: { minutes } }),
+      ),
+    ),
     restoreDevice: change("restore-device", (id: VerificationCodeDeviceId) =>
       send(
         "POST",

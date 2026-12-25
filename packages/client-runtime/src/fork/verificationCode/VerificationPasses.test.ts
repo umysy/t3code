@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, VERIFICATION_CODE_RECONNECT_WITHIN } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as VerificationPasses from "./VerificationPasses.ts";
 
 const server = EnvironmentId.make("env-server");
-const pass = { accessToken: "pass-1", expiresAtEpochMs: 28_800_000 };
+const pass = { accessToken: "pass-1", expiresAtEpochMs: 28_800_000, reconnectMinutes: 5 };
+const reconnectWithin = Duration.minutes(pass.reconnectMinutes);
 
 /** Windows that hear each other but, like a `BroadcastChannel`, not themselves. */
 const openWindows = Effect.fnUntraced(function* (count: number) {
@@ -84,17 +85,15 @@ describe("VerificationPasses", () => {
         );
       // Each drop has the whole time to come back, also after an earlier one.
       for (const _ of ["first drop", "second drop"]) {
-        yield* connectFor(VERIFICATION_CODE_RECONNECT_WITHIN);
-        yield* TestClock.adjust(
-          Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.millis(1)),
-        );
+        yield* connectFor(reconnectWithin);
+        yield* TestClock.adjust(Duration.subtract(reconnectWithin, Duration.millis(1)));
         expect(yield* window!.usable(server)).toEqual(pass);
       }
       // An attempt that started in time may connect only after the time is up.
-      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+      yield* TestClock.adjust(reconnectWithin);
       yield* connectFor(Duration.zero);
 
-      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+      yield* TestClock.adjust(reconnectWithin);
       yield* other!.forget(server, pass);
       expect(yield* askWindows(other!)).toBeUndefined();
       expect(yield* window!.usable(server)).toBeUndefined();

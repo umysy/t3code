@@ -113,6 +113,15 @@ export const layer = HttpApiBuilder.group(
         }, Effect.catchTags(operationFailed)),
       )
       .handle(
+        "setReconnectMinutes",
+        Effect.fn("environment.verificationCode.setReconnectMinutes")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          const from = yield* caller;
+          yield* verificationCode.setReconnectMinutes(from, args.payload.minutes);
+          return yield* verificationCode.settings(from);
+        }, Effect.catchTags(operationFailed)),
+      )
+      .handle(
         "exemptPairing",
         Effect.fn("environment.verificationCode.exemptPairing")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
@@ -138,7 +147,7 @@ export const layer = HttpApiBuilder.group(
             yield* noStore;
             const request = yield* HttpServerRequest.HttpServerRequest;
             const paired = yield* auth.authenticatePairedClient(request);
-            const { session, wrongCodes } = yield* verificationCode.unlock(
+            const { session, wrongCodes, reconnectMinutes } = yield* verificationCode.unlock(
               { session: paired, request },
               deriveAuthClientMetadata({ request }),
               args.payload.code,
@@ -148,7 +157,7 @@ export const layer = HttpApiBuilder.group(
               yield* appendUnlockedCookie(request, sessions.cookieName, session.token);
               return result;
             }
-            return { ...result, accessToken: Redacted.make(session.token) };
+            return { ...result, reconnectMinutes, accessToken: Redacted.make(session.token) };
           },
           Effect.catchTags({
             ...operationFailed,

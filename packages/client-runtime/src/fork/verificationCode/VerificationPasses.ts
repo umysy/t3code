@@ -1,4 +1,4 @@
-import { EnvironmentId, VERIFICATION_CODE_RECONNECT_WITHIN } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -17,6 +17,8 @@ import type { ConnectionTarget, PreparedConnection } from "../../connection/mode
 const VerificationPass = Schema.Struct({
   accessToken: Schema.String,
   expiresAtEpochMs: Schema.Number,
+  /** How long the host keeps it after the last connection that used it closed. */
+  reconnectMinutes: Schema.Number,
 });
 export type VerificationPass = typeof VerificationPass.Type;
 
@@ -117,7 +119,7 @@ const make = Effect.gen(function* () {
       const pass = passes.get(environmentId);
       const closedAt = pass && lastClosedAt.get(pass.accessToken);
       if (pass === undefined || closedAt === undefined) return pass;
-      if (now < closedAt + Duration.toMillis(VERIFICATION_CODE_RECONNECT_WITHIN)) return pass;
+      if (now < closedAt + Duration.toMillis(Duration.minutes(pass.reconnectMinutes))) return pass;
       yield* forget(environmentId, pass);
       return undefined;
     },

@@ -1,16 +1,14 @@
-import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 
 import { AuthClientMetadata } from "../auth.ts";
-import { NonNegativeInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { VerificationCodeLock } from "./verificationCodeLock.ts";
 
 /**
- * How long an unlocked device may be disconnected before it needs a new code. The host and the
- * device each count it, so a change takes effect once both run it. `docs/user/verification-codes.md`
- * tells users this time.
+ * How long an unlocked device may be disconnected before it needs a new code, until its host
+ * chooses another time. Devices also use it with a host that predates the choice.
  */
-export const VERIFICATION_CODE_RECONNECT_WITHIN = Duration.minutes(2);
+export const DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES = 2;
 
 /** A paired device: every session of one device key, or one session that has no key. */
 export const VerificationCodeDeviceId = TrimmedNonEmptyString.pipe(
@@ -38,6 +36,8 @@ export const VerificationCodeSettings = Schema.Struct({
   legacyOfficeMode: Schema.Boolean,
   /** Absent unless the caller is the environment's own app, the only one that may change these. */
   devices: Schema.optionalKey(Schema.Array(VerificationCodeDevice)),
+  /** Sent along with `devices`. */
+  reconnectMinutes: Schema.optionalKey(PositiveInt),
 });
 export type VerificationCodeSettings = typeof VerificationCodeSettings.Type;
 
@@ -63,6 +63,11 @@ export const VerificationCodeDeviceInput = Schema.Struct({
   codeRequired: Schema.Boolean,
 });
 export type VerificationCodeDeviceInput = typeof VerificationCodeDeviceInput.Type;
+
+export const VerificationCodeReconnectInput = Schema.Struct({
+  minutes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })),
+});
+export type VerificationCodeReconnectInput = typeof VerificationCodeReconnectInput.Type;
 
 /** A pairing code nobody used yet, for a device that needs no verification code. */
 export const VerificationCodePairingInput = Schema.Struct({
@@ -99,6 +104,8 @@ export type VerificationCodeUnlockInput = typeof VerificationCodeUnlockInput.Typ
 export const VerificationCodeUnlockResult = Schema.Struct({
   /** Replaces the pairing credential until the device locks. Absent when it is set as a cookie. */
   accessToken: Schema.optionalKey(Schema.RedactedFromValue(TrimmedNonEmptyString)),
+  /** How long that token outlives its last connection. Absent on hosts that predate the choice. */
+  reconnectMinutes: Schema.optionalKey(PositiveInt),
   expiresAt: Schema.DateTimeUtc,
   /** Entered on this device since it was last unlocked. */
   wrongCodes: NonNegativeInt,

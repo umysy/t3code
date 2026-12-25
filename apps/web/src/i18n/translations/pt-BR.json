@@ -9400,6 +9400,19 @@
   "aaa9976a35fdc312": "Os dispositivos precisam de um código de 6 dígitos do seu app autenticador antes de poderem usar esta máquina.",
   "b95831e4cabc8d5d": "App autenticador",
   "ffa732bb78edaab4": "Celular novo ou perdeu o antigo? Configure um novo app e os códigos dele substituem os antigos.",
+  "62b1e2758baa9d21": "Tempo para reconectar",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minuto"],
+        "other": [["count"], " minutos"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Não foi possível alterar o tempo para reconectar",
+  "5079f7f15a4039bc": "Se um dispositivo desbloqueado perder a conexão, ele não precisa de um novo código se voltar dentro desse tempo. Um tempo maior vale a partir do próximo desbloqueio.",
   "88e8fea35407ca81": [
     "Permitir que ",
     ["device"],

@@ -69,12 +69,13 @@ type HostOperationError = VerificationCodeHostOnlyError | VerificationCodeOperat
 export class VerificationCode extends Context.Service<
   VerificationCode,
   {
-    /** Lists devices only for the host's own app. */
+    /** Lists devices, and the time they have to reconnect, only for the host's own app. */
     readonly settings: (caller: VerificationCodeCaller) => Effect.Effect<
       {
         readonly enabled: boolean;
         readonly legacyOfficeMode: boolean;
         readonly devices?: ReadonlyArray<VerificationCodeDevice>;
+        readonly reconnectMinutes?: number;
       },
       VerificationCodeOperationError
     >;
@@ -97,6 +98,11 @@ export class VerificationCode extends Context.Service<
       device: VerificationCodeDeviceId,
       required: boolean,
     ) => Effect.Effect<void, HostOperationError>;
+    /** How long an unlocked device may be disconnected before it needs a new code. */
+    readonly setReconnectMinutes: (
+      caller: VerificationCodeCaller,
+      minutes: number,
+    ) => Effect.Effect<void, HostOperationError>;
     /** Makes the device that will spend this unused pairing code need no code. */
     readonly exemptPairing: (
       caller: VerificationCodeCaller,
@@ -113,7 +119,11 @@ export class VerificationCode extends Context.Service<
       client: AuthClientMetadata,
       code: string,
     ) => Effect.Effect<
-      { readonly session: SessionStore.IssuedSession; readonly wrongCodes: number },
+      {
+        readonly session: SessionStore.IssuedSession;
+        readonly wrongCodes: number;
+        readonly reconnectMinutes: number;
+      },
       VerificationCodeRefusedError | VerificationCodeOperationError
     >;
   }
@@ -193,12 +203,17 @@ const make = Effect.gen(function* () {
 
   const settings: VerificationCode["Service"]["settings"] = Effect.fn("VerificationCode.settings")(
     function* (caller) {
-      const enabled = (yield* locks.state) !== undefined;
+      const state = yield* locks.state;
       const isHost = yield* requireHostApp(caller).pipe(Effect.isSuccess);
       return {
-        enabled,
+        enabled: state !== undefined,
         legacyOfficeMode,
-        ...(isHost ? { devices: yield* listDevices() } : {}),
+        ...(isHost
+          ? {
+              devices: yield* listDevices(),
+              reconnectMinutes: DeviceLocks.reconnectMinutesOf(state),
+            }
+          : {}),
       };
     },
     failed("settings"),
@@ -259,6 +274,14 @@ const make = Effect.gen(function* () {
       Effect.andThen(locks.setCodeRequired(device, required).pipe(failed("change"))),
     );
 
+  const setReconnectMinutes: VerificationCode["Service"]["setReconnectMinutes"] = (
+    caller,
+    minutes,
+  ) =>
+    requireHostApp(caller).pipe(
+      Effect.andThen(locks.setReconnectMinutes(minutes).pipe(failed("change"))),
+    );
+
   const exemptPairing: VerificationCode["Service"]["exemptPairing"] = (caller, pairingCode) =>
     requireHostApp(caller).pipe(Effect.andThen(locks.exemptPairing(pairingCode)));
 
@@ -302,6 +325,7 @@ const make = Effect.gen(function* () {
     confirm,
     turnOff,
     setCodeRequired,
+    setReconnectMinutes,
     exemptPairing,
     restore,
     unlock,

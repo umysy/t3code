@@ -64,6 +64,7 @@ import {
   VerificationCodeEnrollmentError,
   VerificationCodeHostOnlyError,
   VerificationCodePairingInput,
+  VerificationCodeReconnectInput,
   VerificationCodeRefusedError,
   VerificationCodeSettings,
   VerificationCodeUnlockInput,
@@ -1335,6 +1336,14 @@ class EnvironmentVerificationCodeHttpApi extends HttpApiGroup.make("verification
     HttpApiEndpoint.post("setDevice", "/api/auth/verification-code/device", {
       headers: OptionalBearerHeaders,
       payload: VerificationCodeDeviceInput,
+      success: VerificationCodeSettings,
+      error: VerificationCodeSettingsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("setReconnectMinutes", "/api/auth/verification-code/reconnect", {
+      headers: OptionalBearerHeaders,
+      payload: VerificationCodeReconnectInput,
       success: VerificationCodeSettings,
       error: VerificationCodeSettingsErrors,
     }).middleware(EnvironmentAuthenticatedAuth),

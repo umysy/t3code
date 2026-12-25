@@ -9428,6 +9428,19 @@
   "aaa9976a35fdc312": "Geräte benötigen einen 6-stelligen Code aus deiner Authenticator-App, bevor sie diesen Rechner nutzen können.",
   "b95831e4cabc8d5d": "Authenticator-App",
   "ffa732bb78edaab4": "Neues Smartphone oder das alte verloren? Richte eine neue App ein – ihre Codes ersetzen die alten.",
+  "62b1e2758baa9d21": "Zeit zum erneuten Verbinden",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Minute"],
+        "other": [["count"], " Minuten"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Zeit zum erneuten Verbinden konnte nicht geändert werden",
+  "5079f7f15a4039bc": "Verliert ein entsperrtes Gerät die Verbindung, braucht es keinen neuen Code, wenn es innerhalb dieser Zeit zurück ist. Eine längere Zeit gilt ab dem nächsten Entsperren.",
   "88e8fea35407ca81": [
     "Darf ",
     ["device"],

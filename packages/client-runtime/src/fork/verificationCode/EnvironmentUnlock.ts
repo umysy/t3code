@@ -1,7 +1,8 @@
-import type {
-  EnvironmentId,
-  VerificationCodeLock,
-  VerificationCodeRefusedError,
+import {
+  DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
+  type EnvironmentId,
+  type VerificationCodeLock,
+  type VerificationCodeRefusedError,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import * as Context from "effect/Context";
@@ -114,7 +115,7 @@ const make = Effect.gen(function* () {
         yield* passes.unlocked(environmentId, null);
         return { wrongCodes: 0 };
       }
-      const { accessToken, expiresAt, wrongCodes } = answer.success;
+      const { accessToken, expiresAt, reconnectMinutes, wrongCodes } = answer.success;
       yield* passes.unlocked(
         environmentId,
         accessToken === undefined
@@ -122,6 +123,7 @@ const make = Effect.gen(function* () {
           : {
               accessToken: Redacted.value(accessToken),
               expiresAtEpochMs: DateTime.toEpochMillis(expiresAt),
+              reconnectMinutes: reconnectMinutes ?? DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
             },
       );
       return { wrongCodes };

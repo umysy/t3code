@@ -1,6 +1,7 @@
 import {
   AuthSessionId,
-  VERIFICATION_CODE_RECONNECT_WITHIN,
+  DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
+  PositiveInt,
   VerificationCodeDeviceId,
   type VerificationCodeLock,
   VerificationCodeRefusedError,
@@ -64,6 +65,8 @@ const StoredState = Schema.Struct({
   /** No code of this step or an earlier one is accepted again, also after a restart. */
   lastAcceptedStep: Schema.Number,
   exemptDevices: Schema.Array(VerificationCodeDeviceId),
+  /** Absent until the host chooses one. */
+  reconnectMinutes: Schema.optionalKey(PositiveInt),
   tries: Schema.Record(VerificationCodeDeviceId, StoredTries),
 });
 export type DeviceLocksState = typeof StoredState.Type;
@@ -112,6 +115,9 @@ const MAX_EXEMPT_PAIRINGS = 100;
 const NO_TRIES: StoredTries = { wrongAt: [] };
 const triesOf = (state: DeviceLocksState, device: VerificationCodeDeviceId): StoredTries =>
   state.tries[device] ?? NO_TRIES;
+
+export const reconnectMinutesOf = (state: DeviceLocksState | undefined) =>
+  state?.reconnectMinutes ?? DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES;
 
 export const wrongCodesOf = (tries: StoredTries, nowMs: number) =>
   tries.wrongAt.filter((at) => at > nowMs - LONG_WINDOW_MS);
@@ -169,6 +175,8 @@ export class DeviceLocks extends Context.Service<
       device: VerificationCodeDeviceId,
       required: boolean,
     ) => Effect.Effect<void, DeviceLocksStorageError>;
+    /** Counts from the next drop, also for devices that are unlocked already. */
+    readonly setReconnectMinutes: (minutes: number) => Effect.Effect<void, DeviceLocksStorageError>;
     /** Lets a stopped device enter codes again. It stays locked until it enters a right one. */
     readonly restore: (
       device: VerificationCodeDeviceId,
@@ -192,14 +200,15 @@ export class DeviceLocks extends Context.Service<
     ) => Effect.Effect<void, DeviceLocksStorageError>;
     /**
      * Spends a code on this device. A right one admits the session `issue` returns until the
-     * device locks, and says how many wrong ones came since it was last unlocked.
+     * device locks, and says how many wrong ones came since it was last unlocked and how long
+     * the session outlives its last connection.
      */
     readonly unlock: <A extends UnlockedSession, E, R>(
       caller: PairedCaller,
       code: string,
       issue: Effect.Effect<A, E, R>,
     ) => Effect.Effect<
-      { readonly session: A; readonly wrongCodes: number },
+      { readonly session: A; readonly wrongCodes: number; readonly reconnectMinutes: number },
       VerificationCodeRefusedError | DeviceLocksStorageError | E,
       R
     >;
@@ -364,6 +373,7 @@ const make = Effect.gen(function* () {
       // Settings that cannot be read are replaced: this is how the host recovers from them.
       const current = yield* read().pipe(Effect.orElseSucceed(() => undefined));
       yield* write({
+        ...current,
         key: input.key,
         lastAcceptedStep: input.acceptedStep,
         exemptDevices: [...new Set(input.exemptDevices ?? current?.exemptDevices ?? [])],
@@ -401,6 +411,12 @@ const make = Effect.gen(function* () {
         if (required) lockWhere((entry) => entry.device === device);
       }),
     );
+  });
+
+  const setReconnectMinutes: DeviceLocks["Service"]["setReconnectMinutes"] = Effect.fn(
+    "DeviceLocks.setReconnectMinutes",
+  )(function* (minutes) {
+    yield* change((current) => ({ ...current, reconnectMinutes: minutes }));
   });
 
   const restore: DeviceLocks["Service"]["restore"] = Effect.fn("DeviceLocks.restore")(
@@ -524,7 +540,7 @@ const make = Effect.gen(function* () {
         expiresAt: session.expiresAt.epochMilliseconds,
         connectBy: now + CONNECT_WITHIN_MS,
       });
-      return { session, wrongCodes };
+      return { session, wrongCodes, reconnectMinutes: reconnectMinutesOf(cached?.state) };
     },
     stateLock.withPermits(1),
     Effect.uninterruptible,
@@ -556,13 +572,13 @@ const make = Effect.gen(function* () {
         yield* announce;
         return connection.paired;
       }
-      const connectBy = now + Duration.toMillis(VERIFICATION_CODE_RECONNECT_WITHIN);
-      unlocked.set(sessionId, { ...entry, connectBy });
+      const reconnectWithin = Duration.minutes(reconnectMinutesOf(cached?.state));
+      unlocked.set(sessionId, { ...entry, connectBy: now + Duration.toMillis(reconnectWithin) });
       yield* FiberMap.run(
         awaitingReconnect,
         sessionId,
         Effect.gen(function* () {
-          yield* Effect.sleep(VERIFICATION_CODE_RECONNECT_WITHIN);
+          yield* Effect.sleep(reconnectWithin);
           if (connections.has(sessionId)) return;
           unlocked.delete(sessionId);
           yield* announce;
@@ -580,6 +596,7 @@ const make = Effect.gen(function* () {
     turnOn,
     turnOff,
     setCodeRequired,
+    setReconnectMinutes,
     restore,
     exemptPairing,
     paired,

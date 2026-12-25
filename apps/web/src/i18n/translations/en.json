@@ -9307,6 +9307,19 @@
   "aaa9976a35fdc312": "Devices need a 6-digit code from your authenticator app before they can use this machine.",
   "b95831e4cabc8d5d": "Authenticator app",
   "ffa732bb78edaab4": "New phone, or lost the old one? Set up a new app and its codes replace the old ones.",
+  "62b1e2758baa9d21": "Time to reconnect",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Could not change the time to reconnect",
+  "5079f7f15a4039bc": "If an unlocked device loses its connection, it needs no new code when it is back within this time. A longer time applies after its next unlock.",
   "88e8fea35407ca81": [
     "Let ",
     ["device"],

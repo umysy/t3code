@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadStreamItem,
   ThreadId,
-  VERIFICATION_CODE_RECONNECT_WITHIN,
   type VerificationCodeRefusedError,
   type VerificationCodeSettings,
 } from "@t3tools/contracts";
@@ -52,8 +52,11 @@ const bearerOf = (headers: Headers | Readonly<Record<string, string>>) => {
   return authorization?.split(" ")[1];
 };
 
-/** The host wants a code from this device, and never forgets a pass by itself. */
-const requireCode = (box: HostRef) =>
+/**
+ * The host wants a code from this device, and never forgets a pass by itself. Without
+ * `reconnectMinutes` it predates that choice.
+ */
+const requireCode = (box: HostRef, reconnectMinutes?: number) =>
   Story.Host.configure(box, "requires a verification code", (host) => {
     host.setHttpHandler(TICKET_PATH, ({ headers }) =>
       Effect.succeed(
@@ -85,6 +88,7 @@ const requireCode = (box: HostRef) =>
         bearerOf(headers) !== PASS && body?.includes(RIGHT_CODE) === true
           ? Response.json({
               ...(headers.has("authorization") ? { accessToken: PASS } : {}),
+              ...(reconnectMinutes === undefined ? {} : { reconnectMinutes }),
               expiresAt: "2099-01-01T00:00:00.000Z",
               wrongCodes: 1,
             })
@@ -116,12 +120,15 @@ const enterCode = (
   );
 
 /** Nothing gets through for as long as an unlocked device may be away, then the network is back. */
-const outlastUnlock = (box: HostRef) =>
+const outlastUnlock = (
+  box: HostRef,
+  reconnectMinutes = DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
+) =>
   [
     Connection.setEndpoint(box, { failSocketOpen: true }),
     Story.Host.dropSockets(box),
     Client.awaitPhase(box, "backoff"),
-    Story.advance(VERIFICATION_CODE_RECONNECT_WITHIN),
+    Story.advance(Duration.minutes(reconnectMinutes)),
     Connection.setEndpoint(box, { failSocketOpen: false }),
     Client.retryNow(box),
     Client.awaitPhase(box, "blocked"),
@@ -401,7 +408,7 @@ describe("Spec: Hosts that require a verification code", () => {
         httpBaseUrl: "http://100.101.102.91:3773",
       });
       return Story.make({ name: "verification-code-bearer", hosts: [locked, open] })(
-        requireCode(locked),
+        requireCode(locked, 5),
         Client.registerBearer(locked, { bearerToken: "paired" }),
         Client.registerBearer(open),
         Client.awaitPhase(locked, "blocked"),
@@ -427,12 +434,12 @@ describe("Spec: Hosts that require a verification code", () => {
         Connection.setEndpoint(locked, { failSocketOpen: true }),
         Story.Host.dropSockets(locked),
         Client.awaitPhase(locked, "backoff"),
-        Story.advance(Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.seconds(10))),
+        Story.advance(Duration.subtract(Duration.minutes(5), Duration.seconds(10))),
         Connection.setEndpoint(locked, { failSocketOpen: false }),
         Story.advance("9 seconds"),
         Client.awaitConnected(locked),
 
-        ...outlastUnlock(locked),
+        ...outlastUnlock(locked, 5),
         expectLocked(locked),
         Client.expectConnected(open, { generation: 1 }),
       );

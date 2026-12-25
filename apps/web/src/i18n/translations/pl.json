@@ -10031,6 +10031,21 @@
   "aaa9976a35fdc312": "Urządzenia potrzebują 6-cyfrowego kodu z aplikacji uwierzytelniającej, zanim będą mogły korzystać z tego komputera.",
   "b95831e4cabc8d5d": "Aplikacja uwierzytelniająca",
   "ffa732bb78edaab4": "Nowy telefon albo zgubiony stary? Skonfiguruj nową aplikację, a jej kody zastąpią stare.",
+  "62b1e2758baa9d21": "Czas na ponowne połączenie",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minuta"],
+        "few": [["count"], " minuty"],
+        "many": [["count"], " minut"],
+        "other": [["count"], " minuty"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Nie udało się zmienić czasu na ponowne połączenie",
+  "5079f7f15a4039bc": "Jeśli odblokowane urządzenie straci połączenie, nie potrzebuje nowego kodu, o ile wróci w tym czasie. Dłuższy czas obowiązuje od następnego odblokowania.",
   "88e8fea35407ca81": [
     "Pozwolić ",
     ["device"],

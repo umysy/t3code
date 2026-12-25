@@ -126,7 +126,12 @@ export const forLockedHosts = Effect.fn("lockedHostAuthorization.make")(function
       httpBaseUrl: endpoint.httpBaseUrl,
       socketUrl,
       descriptor,
-      httpAuthorization: { _tag: "Dpop", ...pass, unlocked: true },
+      httpAuthorization: {
+        _tag: "Dpop",
+        accessToken: pass.accessToken,
+        expiresAtEpochMs: pass.expiresAtEpochMs,
+        unlocked: true,
+      },
     } satisfies AuthorizedRemoteEnvironment;
   });
 

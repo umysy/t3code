@@ -2,7 +2,7 @@ import {
   AuthAccessWriteScope,
   AuthRelayWriteScope,
   connectDeviceVerificationCode,
-  VERIFICATION_CODE_RECONNECT_WITHIN,
+  DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -47,7 +47,8 @@ const refusal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 const verificationCode = VerificationCode.VerificationCode;
-const almostTooLong = Duration.subtract(VERIFICATION_CODE_RECONNECT_WITHIN, Duration.millis(1));
+const reconnectWithin = Duration.minutes(DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES);
+const justBefore = (time: Duration.Duration) => Duration.subtract(time, Duration.millis(1));
 
 it.effect("turns on only after the authenticator app proves it holds the key", () =>
   Effect.gen(function* () {
@@ -121,6 +122,7 @@ it.effect("lets only the host's own app see or change the settings", () =>
         service.confirm(caller, { enrollmentId: "any", code: "123456" }),
         service.turnOff(caller),
         service.setCodeRequired(caller, office.id, false),
+        service.setReconnectMinutes(caller, 10),
         service.restore(caller, office.id),
       ]) {
         expect((yield* Effect.flip(change))._tag).toBe("VerificationCodeHostOnlyError");
@@ -250,10 +252,10 @@ it.effect(
         expect(yield* listed()).toEqual([
           { sessionId: office.session.sessionId, connected: false },
         ]);
-        yield* TestClock.adjust(almostTooLong);
+        yield* TestClock.adjust(justBefore(reconnectWithin));
         expect((yield* office.connect(token)).sessionId).toBe(socket.sessionId);
         yield* sessions.markConnected(socket.sessionId);
-        yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+        yield* TestClock.adjust(reconnectWithin);
         expect((yield* office.get(token)).sessionId).toBe(socket.sessionId);
       }
 
@@ -261,7 +263,7 @@ it.effect(
         startImmediately: true,
       });
       yield* sessions.markDisconnected(socket.sessionId);
-      yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+      yield* TestClock.adjust(reconnectWithin);
       yield* Fiber.join(streamEnd);
       expect(yield* refusal(office.get(token))).toBe("verification_code_required");
       expect(yield* refusal(office.connect(token))).toBe("verification_code_required");
@@ -284,6 +286,39 @@ it.effect(
       yield* TestClock.adjust("1 minute");
       expect(yield* refusal(office.get(idle))).toBe("verification_code_required");
     }).pipe(Effect.provide(layer())),
+);
+
+it.effect("gives a dropped device the time to come back that the host chose", () =>
+  Effect.gen(function* () {
+    const service = yield* verificationCode;
+    const sessions = yield* SessionStore.SessionStore;
+    const { host, secret } = yield* requireCodes();
+    const chosen = Effect.map(service.settings(host), (settings) => settings.reconnectMinutes);
+    const office = yield* pairDevice(officePc);
+    expect(yield* chosen).toBe(DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES);
+
+    yield* service.setReconnectMinutes(host, 10);
+    expect(yield* chosen).toBe(10);
+    const { session, reconnectMinutes } = yield* office.unlock(yield* nextCode(secret));
+    expect(reconnectMinutes).toBe(10);
+    const { sessionId } = yield* office.connect(session.token);
+    yield* sessions.markConnected(sessionId);
+    yield* sessions.markDisconnected(sessionId);
+    yield* TestClock.adjust(justBefore(Duration.minutes(10)));
+    expect((yield* office.connect(session.token)).sessionId).toBe(sessionId);
+    yield* sessions.markConnected(sessionId);
+
+    // A shorter time also holds for a device that unlocked before.
+    yield* service.setReconnectMinutes(host, 1);
+    expect((yield* office.get(session.token)).sessionId).toBe(sessionId);
+    yield* sessions.markDisconnected(sessionId);
+    yield* TestClock.adjust("1 minute");
+    expect(yield* refusal(office.get(session.token))).toBe("verification_code_required");
+
+    // A new authenticator app changes nothing else.
+    yield* requireCodes();
+    expect(yield* chosen).toBe(1);
+  }).pipe(Effect.provide(layer())),
 );
 
 it.effect("cuts open connections at once when the host tightens something", () =>
@@ -451,7 +486,7 @@ it.effect("holds every way in to the same decision", () =>
     yield* sessions.markConnected(sessionId);
     yield* sessions.markDisconnected(sessionId);
     expect(yield* waysIn(token)).toEqual(everyWay("admitted"));
-    yield* TestClock.adjust(VERIFICATION_CODE_RECONNECT_WITHIN);
+    yield* TestClock.adjust(reconnectWithin);
     expect(yield* waysIn(token)).toEqual(everyWay("verification_code_required"));
   }).pipe(Effect.provide(layer())),
 );

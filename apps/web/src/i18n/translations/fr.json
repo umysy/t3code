@@ -9457,6 +9457,19 @@
   "aaa9976a35fdc312": "Les appareils ont besoin d’un code à 6 chiffres de votre app d’authentification avant de pouvoir utiliser cette machine.",
   "b95831e4cabc8d5d": "App d’authentification",
   "ffa732bb78edaab4": "Nouveau téléphone ou ancien perdu ? Configurez une nouvelle app : ses codes remplaceront les anciens.",
+  "62b1e2758baa9d21": "Délai de reconnexion",
+  "cf569fa5c17be3bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
+  "4584a998fc2b1b03": "Impossible de modifier le délai de reconnexion",
+  "5079f7f15a4039bc": "Si un appareil déverrouillé perd sa connexion, il n’a pas besoin d’un nouveau code s’il revient dans ce délai. Un délai plus long s’applique après son prochain déverrouillage.",
   "88e8fea35407ca81": [
     "Laisser ",
     ["device"],
