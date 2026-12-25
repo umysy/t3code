@@ -6,6 +6,7 @@ How to maintain `umysy/t3code` and update it to each new [official release](GLOS
 
 - **CMA & unified account limits**: reads CMA accounts (including per-account errors and reset credits) and displays every provider except Cursor as a single-account audit card or sortable multi-account matrix (Web + Mobile), plus a 5h quota pill beside the Web/Desktop composer and a quota strip on mobile.
 - **Account pool failover**: when a run hits a usage limit, continues the same model on another eligible account (CMA or provider instance) instead of waiting for the original reset; pinning and exclusion are managed from Web and Mobile.
+- **CMA switch**: turns Codex Multi-Auth on or off per environment under **Settings → Providers** (`apps/server/src/fork/cma/`). It is off until someone turns it on, including after an upgrade from a build without the switch. Every launch of CMA's Codex wrapper signs Codex in to CMA's current account, so a check made before the user confirms must launch it with that sync disabled.
 - **Windows process-tree reaping**: kills an agent's orphaned child processes on Windows when it exits (`apps/server/src/fork/processTree.ts`).
 - **Environment role safety**: development and test servers refuse to start against `~/.t3/userdata`.
 - **Windows payload limit**: raises `WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT` from `80` to `180`.

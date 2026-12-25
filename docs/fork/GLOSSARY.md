@@ -58,6 +58,10 @@ _Avoid_: production database, userdata
 The set of eligible accounts available to a provider driver within one environment, unifying both a CMA account pool under one Codex instance and multiple enabled provider instances of the same driver.
 _Avoid_: cluster, rotation group
 
+**CMA switch** (CMA 总开关):
+The per-environment choice between native Codex and Codex Multi-Auth for the default Codex instance. Off means T3 runs no CMA command and ignores CMA accounts everywhere; it is separate from CMA's own account rotation.
+_Avoid_: rotation proxy, CMA mode
+
 **Account failover** (自动故障转移):
 Automatically moving a rate-limited thread to another eligible account in the same account pool that has remaining quota and supports the thread's model, then resuming work without surfacing a usage-limit failure.
 _Avoid_: fallback, hot-swap
