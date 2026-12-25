@@ -8,6 +8,7 @@ How to maintain `umysy/t3code` and update it to each new [official release](GLOS
 - **Account pool failover**: when a run hits a usage limit, continues the same model on another eligible account (CMA or provider instance) instead of waiting for the original reset; pinning and exclusion are managed from Web and Mobile.
 - **CMA switch**: turns Codex Multi-Auth on or off per environment under **Settings → Providers** (`apps/server/src/fork/cma/`). It is off until someone turns it on, including after an upgrade from a build without the switch. Every launch of CMA's Codex wrapper signs Codex in to CMA's current account, so a check made before the user confirms must launch it with that sync disabled.
 - **Windows process-tree reaping**: kills an agent's orphaned child processes on Windows when it exits (`apps/server/src/fork/processTree.ts`).
+- **Memory pressure log** (Windows): records in `<state dir>/fork/memory-pressure.ndjson` when memory is about to run out and which agent command stopping would have relieved it (`apps/server/src/fork/memoryPressure/`). It stops nothing yet; the log decides whether the choice is good enough to act on.
 - **Environment role safety**: development and test servers refuse to start against `~/.t3/userdata`.
 - **Windows payload limit**: raises `WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT` from `80` to `180`.
 - **Dev tooling** (optional; drop if it conflicts): Windows dev memory limit and Windows symlink test skip.

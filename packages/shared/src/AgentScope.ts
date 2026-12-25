@@ -42,6 +42,13 @@ export interface AgentScopeShape {
   readonly hold: (unit: string, pid: number) => Effect.Effect<void>;
   /** Windows only: the processes in the unit's job, including workers whose shell has exited. */
   readonly windowsJobPids?: (unit: string) => ReadonlyArray<number>;
+  /** Windows only: every held agent with the processes in its job. */
+  readonly windowsJobs?: () => ReadonlyArray<{
+    readonly agent: string;
+    readonly threadId: string | undefined;
+    readonly rootPid: number;
+    readonly pids: ReadonlyArray<number>;
+  }>;
   /**
    * SIGKILLs every process in the thread's own scope, which works even while
    * the kernel throttles them. Shared scopes serve other threads and are never

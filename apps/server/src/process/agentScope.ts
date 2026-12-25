@@ -107,12 +107,23 @@ const unitName = (name: string, suffix: string) =>
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
 function makeWindows(): AgentScopeShape {
-  const jobs = new Map<string, WindowsKillJob>();
+  interface Owner {
+    readonly agent: string;
+    readonly threadId: string | undefined;
+  }
+  const jobs = new Map<
+    string,
+    Owner & { readonly job: WindowsKillJob; readonly rootPid: number }
+  >();
+  // Terminals are wrapped but never held, so owners waiting for a job are capped.
+  const waiting = new Map<string, Owner>();
   const hold = Effect.fn("AgentScope.windowsHold")(function* (unit: string, pid: number) {
     if (jobs.has(unit)) return;
     const job = windowsKillJob(pid);
     if (job !== undefined) {
-      jobs.set(unit, job);
+      const owner = waiting.get(unit) ?? { agent: unit, threadId: undefined };
+      waiting.delete(unit);
+      jobs.set(unit, { ...owner, job, rootPid: pid });
       return;
     }
     yield* Effect.logWarning("Failed to assign Windows agent process to job object", {
@@ -121,8 +132,9 @@ function makeWindows(): AgentScopeShape {
     });
   });
   const stop = Effect.fn("AgentScope.windowsStop")(function* (unit: string) {
-    const job = jobs.get(unit);
+    const job = jobs.get(unit)?.job;
     jobs.delete(unit);
+    waiting.delete(unit);
     if (job === undefined) return;
     const metrics = job.metrics();
     if (metrics !== undefined) {
@@ -138,10 +150,17 @@ function makeWindows(): AgentScopeShape {
   });
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name }) =>
-      Effect.sync(() => ({ command, args, unit: unitName(name, "job") })),
+    wrap: ({ command, args, name, threadId }) =>
+      Effect.sync(() => {
+        const unit = unitName(name, "job");
+        waiting.set(unit, { agent: name, threadId });
+        if (waiting.size > MAX_TRACKED_THREADS) waiting.delete(waiting.keys().next().value!);
+        return { command, args, unit };
+      }),
     hold,
-    windowsJobPids: (unit) => jobs.get(unit)?.pids() ?? [],
+    windowsJobPids: (unit) => jobs.get(unit)?.job.pids() ?? [],
+    windowsJobs: () =>
+      [...jobs.values()].map(({ job, ...owner }) => ({ ...owner, pids: job.pids() })),
     stop,
   };
 }
