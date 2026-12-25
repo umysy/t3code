@@ -1,3 +1,4 @@
+import { CmaRoute, wrapper } from "../../fork/cma/cmaMode.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -2515,12 +2516,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const settings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const useCma = (yield* CmaRoute) && !resolvedRuntime && settings.binaryPath === "codex";
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
+          settings: useCma ? { ...settings, binaryPath: wrapper } : settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);

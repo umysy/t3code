@@ -1,3 +1,4 @@
+import { CmaMode } from "./cmaMode.ts";
 import {
   ProviderDriverKind,
   UsageLimitSourceId,
@@ -83,10 +84,14 @@ const makeStorage = Effect.fn("CmaUsageSource.makeStorage")(function* (stateDir:
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const filePath = path.join(stateDir, "fork", "cma-usage.json");
-  const cached = yield* fs.readFileString(filePath).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(snapshotFile)),
-    Effect.orElseSucceed(() => undefined),
-  );
+  const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
+  const cached =
+    mode && !mode.enabled()
+      ? undefined
+      : yield* fs.readFileString(filePath).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(snapshotFile)),
+          Effect.orElseSucceed(() => undefined),
+        );
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   const initial =
     cached?.id === CMA_SOURCE_ID && cached.kind === "cma"
@@ -140,6 +145,7 @@ function cmaSnapshotFromCache(
 const make = Effect.fn("CmaUsageSource.make")(function* (
   storage?: Effect.Success<ReturnType<typeof makeStorage>>,
 ) {
+  const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
   const reader = yield* CmaUsageReader.CmaUsageReader;
   const accountPool = yield* Effect.serviceOption(AccountPoolService);
   const lastAttemptAtMs = yield* Ref.make<number | undefined>(undefined);
@@ -236,12 +242,6 @@ const make = Effect.fn("CmaUsageSource.make")(function* (
     yield* Ref.set(lastAttemptAtMs, observedAtMs);
     const checkedAt = DateTime.formatIso(observedAt);
     const reread = yield* reader.read.pipe(Effect.result);
-    if (
-      Option.isSome(accountPool) &&
-      (result.outcome === "reset" || result.outcome === "alreadyRedeemed")
-    ) {
-      yield* accountPool.value.notifyQuotaRestored(ProviderDriverKind.make("codex"));
-    }
     if (reread._tag === "Success") {
       if (storage) yield* storage.save(cmaSnapshot(checkedAt, reread.success));
       return Option.some({
@@ -266,9 +266,36 @@ const make = Effect.fn("CmaUsageSource.make")(function* (
   });
 
   return {
-    initial: storage?.initial,
-    read,
-    consumeResetCredit,
+    initial: mode && !mode.enabled() ? undefined : storage?.initial,
+    read: mode
+      ? (...args) =>
+          mode.cli.withPermits(1)(
+            Effect.suspend(() =>
+              mode.enabled()
+                ? read(...args)
+                : Effect.succeed([] as ReadonlyArray<UsageLimitSourceSnapshot>),
+            ),
+          )
+      : read,
+    consumeResetCredit: Effect.fn("CmaUsageSource.redeem")(function* (
+      input: UsageLimitSourceConsumeResetCreditInput,
+    ) {
+      const outcome = yield* mode
+        ? mode.cli.withPermits(1)(
+            Effect.suspend(() => (mode.enabled() ? consumeResetCredit(input) : Effect.succeedNone)),
+          )
+        : consumeResetCredit(input);
+      if (
+        Option.isSome(accountPool) &&
+        Option.isSome(outcome) &&
+        (!mode || mode.enabled()) &&
+        (outcome.value.result.outcome === "reset" ||
+          outcome.value.result.outcome === "alreadyRedeemed")
+      ) {
+        yield* accountPool.value.notifyQuotaRestored(ProviderDriverKind.make("codex"));
+      }
+      return outcome;
+    }),
   } satisfies UsageLimitSources.UsageLimitSourceExtension["Service"];
 });
 

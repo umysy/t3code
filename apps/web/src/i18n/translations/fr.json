@@ -12000,6 +12000,10 @@
     " ne modifie aucun fichier."
   ],
   "7c835f843c27a1a4": "Proxy de rotation",
+  "292fd068cf521691": "En attente de la fin des tâches Codex en cours.",
+  "035e4aa150ba96d9": "Codex se connectera à ce compte sur cet appareil.",
+  "78fbef1292d8b1aa": "Interrompre les tâches et changer maintenant",
+  "423bf0fb5c489b8d": "Confirmer",
   "7c8d8879807f87f4": "Afficher moins",
   "7c916d3cbe84d426": "Support ordinateur portable",
   "7c9698b0f83b15af": "Ouvrir dans le panneau de droite",
@@ -12426,6 +12430,11 @@
   "cdc757856a15c23e": "Cet ordinateur a été appairé par une ancienne version de T3 Code ; vous devrez donc l’appairer à nouveau ensuite.",
   "469321342de674aa": "Effacer et continuer",
   "cbaff09c5c3640a8": "Un fil requiert votre attention",
+  "396e9bd8ee4eefd7": "Connectez-vous à Codex et vérifiez le compte sélectionné.",
+  "ac0720d1218674f6": "Vérifiez l’exécutable, le répertoire personnel et le proxy de Codex.",
+  "2c6c223b89561090": "Les comptes ou la rotation diffèrent. Vérifiez-les avant de changer.",
+  "03f9c86ba176f6c3": "Vérifiez l’installation et les autorisations de Codex et de CMA.",
+  "905369387d37071d": "Échec du changement. Vérifiez le mode actuel et réessayez.",
   "81a0a9e28d128393": "Processus du terminal en cours",
   "81aa5ee351bbfbef": [
     [

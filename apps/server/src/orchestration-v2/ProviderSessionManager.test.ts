@@ -1,3 +1,5 @@
+import * as CmaMode from "../fork/cma/cmaMode.ts";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1190,6 +1192,56 @@ it.effect("ProviderSessionManagerV2 closes every live session for a provider ins
       ),
     );
   }),
+);
+
+it.effect("default Codex waits for the CMA startup check and reports when its turns end", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const mode = yield* CmaMode.makeMode(root);
+    yield* TestClock.withLive(mode.commit(true));
+    const checked = yield* Deferred.make<void>();
+    mode.startupCheck = Deferred.await(checked);
+    const routes: Array<boolean> = [];
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-cma-route");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const opening = yield* manager
+        .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      assert.deepEqual(routes, []);
+      yield* Deferred.succeed(checked, undefined);
+      yield* Fiber.join(opening);
+      assert.deepEqual(routes, [true]);
+
+      const providerThread = makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+      const before = yield* SubscriptionRef.get(mode.activity);
+      yield* manager.holdForTurnStart(
+        { providerSessionId, providerThreadId: providerThread.id, runOrdinal: 1 },
+        Effect.gen(function* () {
+          assert.isTrue(yield* manager.codexBusy!);
+        }),
+      );
+      assert.isFalse(yield* manager.codexBusy!);
+      assert.isAbove(yield* SubscriptionRef.get(mode.activity), before);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          beforeOpen: () => Effect.map(CmaMode.CmaRoute, (route) => void routes.push(route)),
+        }).pipe(Layer.provide(Layer.succeed(CmaMode.CmaMode, mode))),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("an update waits for a busy shared runtime to close before replacing its tools", () =>

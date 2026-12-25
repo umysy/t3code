@@ -336,18 +336,18 @@ it.layer(NodeServices.layer)("account pool service", (it) => {
           yield* pool.unpinAccount({ driverKind: codex, expectedAccountKey: backup.key });
           expect(yield* pool.tryFailover(input)).toEqual({ action: "pinned" });
           expect(yield* pool.tryFailover(input)).toEqual({ action: "pinned" });
-          yield* pool.setAccountExcluded({
-            driverKind: codex,
-            accountKey: backup.key,
-            excluded: true,
-          });
+          yield* TestClock.withLive(
+            pool.setAccountExcluded({ driverKind: codex, accountKey: backup.key, excluded: true }),
+          );
           expect(yield* pull).toEqual([undefined]);
           expect(yield* pool.getPoolState(input)).toMatchObject({
             pinnedAccountKey: current.key,
             excludedAccountKeys: [backup.key],
             cmaRotationEnabled: true,
           });
-          yield* pool.unpinAccount({ driverKind: codex, expectedAccountKey: current.key });
+          yield* TestClock.withLive(
+            pool.unpinAccount({ driverKind: codex, expectedAccountKey: current.key }),
+          );
           expect(yield* pull).toEqual([undefined]);
           expect(yield* pool.tryFailover(input)).toEqual({ action: "switched", account: instance });
           expect(yield* pull).toEqual([undefined]);

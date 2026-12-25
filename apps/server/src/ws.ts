@@ -1,3 +1,5 @@
+import { CmaMode } from "./fork/cma/cmaMode.ts";
+import { makeCmaCommand } from "./fork/cma/cmaRuntime.ts";
 import {
   accountPoolRpcHandlers,
   UsageLimitFailoverHook,
@@ -3465,8 +3467,14 @@ const layerWsRpc = (
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
-        const accountPool = accountPoolRpcHandlers(
-          Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook)),
+        const cmaMode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
+        const poolHook = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook));
+        const accountPool = accountPoolRpcHandlers(poolHook, cmaMode);
+        const setCmaMode = yield* makeCmaCommand(
+          cmaMode,
+          providerSessionsV2,
+          usageLimitSources,
+          poolHook,
         );
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
@@ -4224,6 +4232,7 @@ const layerWsRpc = (
           [WS_METHODS.forkAccountPoolPin]: accountPool.pin,
           [WS_METHODS.forkAccountPoolUnpin]: accountPool.unpin,
           [WS_METHODS.forkAccountPoolSetExcluded]: accountPool.setExcluded,
+          [WS_METHODS.forkAccountPoolSetCmaMode]: setCmaMode,
           [WS_METHODS.forkAccountPoolSetCmaRotation]: accountPool.setCmaRotation,
           [WS_METHODS.providerConsumeResetCredit]:
             /* Request instrumentation already owns the span; keep this helper in that context. */

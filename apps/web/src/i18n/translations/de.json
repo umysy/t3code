@@ -11966,6 +11966,10 @@
     ]
   ],
   "7c835f843c27a1a4": "Rotationsproxy",
+  "292fd068cf521691": "Warten auf den Abschluss laufender Codex-Aufgaben.",
+  "035e4aa150ba96d9": "Codex auf diesem Gerät meldet sich bei diesem Konto an.",
+  "78fbef1292d8b1aa": "Aufgaben abbrechen und jetzt wechseln",
+  "423bf0fb5c489b8d": "Bestätigen",
   "7c8d8879807f87f4": "Weniger anzeigen",
   "7c916d3cbe84d426": "Laptop-Ständer",
   "7c9698b0f83b15af": "Im rechten Panel öffnen",
@@ -12386,6 +12390,11 @@
   "cdc757856a15c23e": "Dieser Computer wurde mit einer älteren Version von T3 Code gekoppelt, daher musst du ihn danach erneut koppeln.",
   "469321342de674aa": "Löschen und fortfahren",
   "cbaff09c5c3640a8": "Ein Thread erfordert deine Aufmerksamkeit",
+  "396e9bd8ee4eefd7": "Melde dich bei Codex an und prüfe das ausgewählte Konto.",
+  "ac0720d1218674f6": "Prüfe Programmdatei, Stammverzeichnis und Proxy-Einstellungen von Codex.",
+  "2c6c223b89561090": "Konten oder Rotation stimmen nicht überein. Prüfe sie vor dem Wechsel.",
+  "03f9c86ba176f6c3": "Prüfe Installation und Berechtigungen von Codex und CMA.",
+  "905369387d37071d": "Wechsel fehlgeschlagen. Prüfe den aktuellen Modus und versuche es erneut.",
   "81a0a9e28d128393": "Terminal-Prozess läuft",
   "81aa5ee351bbfbef": [
     [

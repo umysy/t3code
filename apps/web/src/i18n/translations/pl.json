@@ -12740,6 +12740,10 @@
     " nie ma zmian w plikach."
   ],
   "7c835f843c27a1a4": "Proxy rotacji",
+  "292fd068cf521691": "Oczekiwanie na zakończenie aktywnych zadań Codex.",
+  "035e4aa150ba96d9": "Codex na tym urządzeniu zaloguje się na to konto.",
+  "78fbef1292d8b1aa": "Przerwij zadania i przełącz teraz",
+  "423bf0fb5c489b8d": "Potwierdź",
   "7c8d8879807f87f4": "Pokaż mniej",
   "7c916d3cbe84d426": "Podstawka laptopowa",
   "7c9698b0f83b15af": "Otwórz w prawym panelu",
@@ -13189,6 +13193,11 @@
   "cdc757856a15c23e": "Ten komputer został sparowany przez starszą wersję T3 Code, więc potem trzeba będzie sparować go ponownie.",
   "469321342de674aa": "Usuń i kontynuuj",
   "cbaff09c5c3640a8": "Wątek wymaga Twojej uwagi",
+  "396e9bd8ee4eefd7": "Zaloguj się do Codex i sprawdź wybrane konto.",
+  "ac0720d1218674f6": "Sprawdź plik wykonywalny, katalog domowy i ustawienia proxy Codex.",
+  "2c6c223b89561090": "Konta lub ustawienia rotacji różnią się. Sprawdź je przed zmianą.",
+  "03f9c86ba176f6c3": "Sprawdź instalację i uprawnienia Codex oraz CMA.",
+  "905369387d37071d": "Zmiana nie powiodła się. Sprawdź bieżący tryb i spróbuj ponownie.",
   "81a0a9e28d128393": "Proces terminala uruchomiony",
   "81aa5ee351bbfbef": [
     [

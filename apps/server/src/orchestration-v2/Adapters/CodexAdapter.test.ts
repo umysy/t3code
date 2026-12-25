@@ -1,3 +1,4 @@
+import { CmaRoute } from "../../fork/cma/cmaMode.ts";
 import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
@@ -666,6 +667,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   const fake = yield* makeFakeCodexClient(options.client);
   const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
   const commandStopWatchers: Array<PortScanner.AgentCommandStopWatcher> = [];
+  const openedBinaries: Array<string> = [];
   const continuationSignal =
     yield* Queue.unbounded<ProviderContinuationRequests.ProviderContinuationRequest>();
   const baseServerConfig = yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
@@ -679,12 +681,14 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     settings: DEFAULT_CODEX_SETTINGS,
     environment: {},
     clientFactory: {
-      open: () =>
-        Effect.succeed(
+      open: ({ settings }) => {
+        openedBinaries.push(settings.binaryPath);
+        return Effect.succeed(
           options.windowsShellThreads === undefined
             ? fake.client
             : { ...fake.client, windowsShellThreads: options.windowsShellThreads },
-        ),
+        );
+      },
     },
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
@@ -737,6 +741,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     continuationRequests,
     continuationSignal,
     commandStopWatchers,
+    openedBinaries,
     hasPendingBackgroundWork,
     nativeThreadId: () =>
       thread?.currentProviderThread().nativeThreadRef?.nativeId ?? "fake-codex-thread-1",
@@ -2107,6 +2112,17 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       });
       yield* thread.turn("Continue the task.");
       assert.deepEqual(yield* Deferred.await(recorded), response);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("launches through CMA only when the session is routed to it", () =>
+    Effect.gen(function* () {
+      const native = yield* openCodexHarness({ scenario: "native-route", ensureThread: false });
+      const cma = yield* openCodexHarness({ scenario: "cma-route", ensureThread: false }).pipe(
+        Effect.provideService(CmaRoute, true),
+      );
+      assert.deepEqual(native.openedBinaries, ["codex"]);
+      assert.deepEqual(cma.openedBinaries, ["codex-multi-auth-codex"]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

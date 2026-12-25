@@ -1,3 +1,6 @@
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Option from "effect/Option";
+import { CmaMode, defaultCodex } from "../cma/cmaMode.ts";
 import {
   AccountPoolRpcError,
   CommandId,
@@ -133,6 +136,7 @@ const instanceEntry = (provider: ServerProvider, model?: string): AccountPoolEnt
 const make = Effect.gen(function* () {
   const registry = yield* ProviderRegistry;
   const sources = yield* UsageLimitSources;
+  const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
   const pool = yield* AccountPoolService;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -141,7 +145,8 @@ const make = Effect.gen(function* () {
   const cmaHome = path.resolve(
     ambientCodexHome ? expandHomePath(ambientCodexHome, home) : path.join(home, ".codex"),
   );
-  const usesCmaHome = ({ driver, runtimePaths }: ServerProvider) =>
+  const usesCmaHome = ({ driver, runtimePaths, instanceId }: ServerProvider) =>
+    (!mode || (mode.enabled() && instanceId === defaultCodex)) &&
     driver === codex &&
     runtimePaths?.shadowHomePath === null &&
     path.relative(cmaHome, runtimePaths.homePath) === "";
@@ -151,7 +156,7 @@ const make = Effect.gen(function* () {
     model?: string,
     now?: number,
   ) =>
-    snapshots
+    (mode && !mode.enabled() ? [] : snapshots)
       .filter(({ kind, error }) => kind === "cma" && error === undefined)
       .flatMap(({ accounts }) =>
         accounts.map((account): AccountPoolEntry => {
@@ -316,6 +321,13 @@ const make = Effect.gen(function* () {
       return { command: null };
     }
 
+    if (
+      thread.poolUnavailable &&
+      mode &&
+      !mode.enabled() &&
+      modelSelection.instanceId === defaultCodex
+    )
+      return { command: null };
     const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
     const armed = recovery?.runId === latestRunId ? Date.parse(recovery.resetAt) : undefined;
     const resume =
@@ -529,7 +541,10 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(UsageLimitFailoverHook, make);
 
-export const accountPoolRpcHandlers = (hook: UsageLimitFailoverHook["Service"] | undefined) => {
+export const accountPoolRpcHandlers = (
+  hook: UsageLimitFailoverHook["Service"] | undefined,
+  mode?: CmaMode["Service"],
+) => {
   const call = <A, E extends { readonly message: string }>(
     run: (service: UsageLimitFailoverHook["Service"]) => Effect.Effect<A, E>,
   ) =>
@@ -542,9 +557,13 @@ export const accountPoolRpcHandlers = (hook: UsageLimitFailoverHook["Service"] |
   return {
     getState: ({ driverKind }: { readonly driverKind: ProviderDriverKind }) =>
       call(({ getAccounts, pool }) =>
-        getAccounts(driverKind).pipe(
-          Effect.flatMap((accounts) => pool.getPoolState({ driverKind, accounts })),
-        ),
+        Effect.gen(function* () {
+          const accounts = yield* getAccounts(driverKind);
+          const state = yield* pool.getPoolState({ driverKind, accounts });
+          if (!mode || driverKind !== codex) return state;
+          const cma = yield* SubscriptionRef.get(mode.state);
+          return { ...state, cma };
+        }),
       ),
     pin: ({
       driverKind,

@@ -1,3 +1,4 @@
+import { CmaMode, CmaRoute, defaultCodex } from "../fork/cma/cmaMode.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -289,6 +290,7 @@ export interface ProviderSessionManagerV2Shape {
   readonly close: (
     providerSessionId: ProviderSessionId,
   ) => Effect.Effect<void, ProviderSessionManagerV2Error>;
+  readonly codexBusy?: Effect.Effect<boolean>;
   readonly closeInstance: (
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<void, ProviderSessionManagerV2Error>;
@@ -571,6 +573,7 @@ export const layerWithOptions = (
           : portDiscovery.value
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
+      const cmaMode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
@@ -1805,6 +1808,7 @@ export const layerWithOptions = (
             Effect.flatMap(remove),
             candidate.requestEventPermit.withPermits(1),
           );
+          if (cmaMode) yield* SubscriptionRef.update(cmaMode.activity, (n) => n + 1);
           if (outcome === "changed") return yield* removeLiveEntry(input);
           return [
             outcome === "removed" ? Option.some(candidate) : Option.none<LiveSessionEntry>(),
@@ -2404,6 +2408,7 @@ export const layerWithOptions = (
               });
               return updated;
             });
+            if (cmaMode) yield* SubscriptionRef.update(cmaMode.activity, (n) => n + 1);
             yield* scheduleIdleReleaseInternal(providerSessionId);
             yield* scheduleThreadUnload(providerSessionId, providerThreadId);
           }),
@@ -3766,29 +3771,41 @@ export const layerWithOptions = (
                   Effect.forkIn(sessionScope),
                 );
               }
+              if (input.modelSelection.instanceId === defaultCodex)
+                yield* cmaMode?.startupCheck ?? Effect.void;
               const runtime = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
-                  adapter.openSession({
-                    threadId: input.threadId,
-                    providerSessionId: input.providerSessionId,
-                    modelSelection: input.modelSelection,
-                    runtimePolicy: input.runtimePolicy,
-                    promptSuggestions: promptSuggestionsEnabled,
-                    backgroundCompaction: backgroundCompactionEnabled,
-                    ...(input.resumeFromSession === undefined
-                      ? {}
-                      : { resumeFromSession: input.resumeFromSession }),
-                    ...(input.initialNativeThreadId === undefined
-                      ? {}
-                      : { initialNativeThreadId: input.initialNativeThreadId }),
-                    ...(input.initialProviderItemIdentityVersion === undefined
-                      ? {}
-                      : {
-                          initialProviderItemIdentityVersion:
-                            input.initialProviderItemIdentityVersion,
-                        }),
-                  }),
+                  Effect.suspend(() =>
+                    adapter
+                      .openSession({
+                        threadId: input.threadId,
+                        providerSessionId: input.providerSessionId,
+                        modelSelection: input.modelSelection,
+                        runtimePolicy: input.runtimePolicy,
+                        promptSuggestions: promptSuggestionsEnabled,
+                        backgroundCompaction: backgroundCompactionEnabled,
+                        ...(input.resumeFromSession === undefined
+                          ? {}
+                          : { resumeFromSession: input.resumeFromSession }),
+                        ...(input.initialNativeThreadId === undefined
+                          ? {}
+                          : { initialNativeThreadId: input.initialNativeThreadId }),
+                        ...(input.initialProviderItemIdentityVersion === undefined
+                          ? {}
+                          : {
+                              initialProviderItemIdentityVersion:
+                                input.initialProviderItemIdentityVersion,
+                            }),
+                      })
+                      .pipe(
+                        Effect.provideService(
+                          CmaRoute,
+                          cmaMode?.enabled() === true &&
+                            input.modelSelection.instanceId === defaultCodex,
+                        ),
+                      ),
+                  ),
                   requestIdleRelease && adapter.requiresInstallationWhileRunning
                     ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }
                     : undefined,
@@ -3954,6 +3971,13 @@ export const layerWithOptions = (
                 }),
             ),
           ),
+        codexBusy: Ref.get(sessions).pipe(
+          Effect.map((current) =>
+            [...current.values()].some(
+              (e) => e.runtime.instanceId === defaultCodex && e.busyTurns.size > 0,
+            ),
+          ),
+        ),
         closeInstance: Effect.fn("ProviderSessionManager.closeInstance")(
           function* (instanceId) {
             const active = [...(yield* Ref.get(sessions)).values()].filter(

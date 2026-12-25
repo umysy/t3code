@@ -11952,6 +11952,10 @@
     " no tiene cambios en archivos."
   ],
   "7c835f843c27a1a4": "Proxy de rotación",
+  "292fd068cf521691": "Esperando a que finalicen las tareas activas de Codex.",
+  "035e4aa150ba96d9": "Codex iniciará sesión en esta cuenta en este dispositivo.",
+  "78fbef1292d8b1aa": "Interrumpir tareas y cambiar ahora",
+  "423bf0fb5c489b8d": "Confirmar",
   "7c8d8879807f87f4": "Mostrar menos",
   "7c916d3cbe84d426": "Soporte de portátil",
   "7c9698b0f83b15af": "Abrir en el panel derecho",
@@ -12376,6 +12380,11 @@
   "cdc757856a15c23e": "Este ordenador se emparejó con una versión anterior de T3 Code, así que tendrás que volver a emparejarlo después.",
   "469321342de674aa": "Borrar y continuar",
   "cbaff09c5c3640a8": "Un hilo requiere tu atención",
+  "396e9bd8ee4eefd7": "Inicia sesión en Codex y verifica la cuenta seleccionada.",
+  "ac0720d1218674f6": "Comprueba el ejecutable, el directorio de inicio y el proxy de Codex.",
+  "2c6c223b89561090": "Las cuentas o la rotación no coinciden. Revísalas antes de cambiar.",
+  "03f9c86ba176f6c3": "Comprueba la instalación y los permisos de Codex y CMA.",
+  "905369387d37071d": "Error al cambiar. Comprueba el modo actual e inténtalo de nuevo.",
   "81a0a9e28d128393": "Proceso de terminal en ejecución",
   "81aa5ee351bbfbef": [
     [

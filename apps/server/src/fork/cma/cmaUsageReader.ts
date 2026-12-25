@@ -102,6 +102,8 @@ export class CmaUsageReader extends Context.Service<
       publish: (accounts: readonly CmaUsageAccount[]) => Effect.Effect<void>,
     ) => Effect.Effect<readonly CmaUsageAccount[], CmaProbeFailure>;
     readonly read: Effect.Effect<ReadonlyArray<CmaUsageAccount>, CmaProbeFailure>;
+    /** Reads the saved accounts only, without the slower quota, reset and subscription commands. */
+    readonly readSaved: Effect.Effect<ReadonlyArray<CmaUsageAccount>, CmaProbeFailure>;
     readonly resolveAccountRef: (accountId: string) => Effect.Effect<string, UsageLimitSourceError>;
     readonly redeemResetCredit: (
       accountId: string,
@@ -723,6 +725,11 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const readSaved = Effect.gen(function* () {
+    const observedAt = DateTime.formatIso(yield* DateTime.now);
+    return normalizeAccounts(yield* readStatus, [], observedAt);
+  });
+
   const lastLiveAt = yield* Ref.make<number | undefined>(undefined);
   const readProgress = Effect.fn("CmaUsageReader.readProgress")(function* (
     live: boolean,
@@ -905,6 +912,7 @@ const make = Effect.gen(function* () {
 
   return {
     read,
+    readSaved,
     readProgress,
     resolveAccountRef,
     redeemResetCredit,

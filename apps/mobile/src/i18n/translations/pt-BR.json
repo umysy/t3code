@@ -6874,6 +6874,11 @@
   "7c77c69eb7aa0d05": "Conecte um ambiente para ver o uso.",
   "7c822139370cacc2": "Atualização sem alterações",
   "7c835f843c27a1a4": "Proxy de rotação",
+  "292fd068cf521691": "Aguardando o fim das tarefas ativas do Codex.",
+  "035e4aa150ba96d9": "O Codex neste dispositivo entrará nesta conta.",
+  "78fbef1292d8b1aa": "Interromper tarefas e trocar agora",
+  "deac3ea8d60804a3": "Desativar",
+  "4a28b56ab348075e": "Ativar",
   "7c8d8879807f87f4": "Mostrar menos",
   "7c987398bdf3c14d": "Recursos",
   "7ca97056e5a14fad": "Offline",
@@ -9334,6 +9339,11 @@
   "a24a6ab86b80bbe6": "Maximizar dispositivo",
   "a24d19fb446705f6": "Nenhum modelo disponível",
   "a2574f8f3909bcee": "Baixar",
+  "396e9bd8ee4eefd7": "Entre no Codex e confira a conta selecionada.",
+  "ac0720d1218674f6": "Confira o executável, a pasta inicial e o proxy do Codex.",
+  "2c6c223b89561090": "As contas ou a rotação não coincidem. Confira antes de trocar.",
+  "03f9c86ba176f6c3": "Confira a instalação e as permissões do Codex e do CMA.",
+  "905369387d37071d": "Falha na troca. Confira o modo atual e tente de novo.",
   "a259d688b1eb38fe": [
     [
       "status",

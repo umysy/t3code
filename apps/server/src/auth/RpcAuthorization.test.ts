@@ -57,6 +57,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.forkAccountPoolPin,
       WS_METHODS.forkAccountPoolUnpin,
       WS_METHODS.forkAccountPoolSetExcluded,
+      WS_METHODS.forkAccountPoolSetCmaMode,
       WS_METHODS.forkAccountPoolSetCmaRotation,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthProvidersManageScope);

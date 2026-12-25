@@ -6912,6 +6912,11 @@
   "7c77c69eb7aa0d05": "Connectez un environnement pour voir l’utilisation.",
   "7c822139370cacc2": "Mise à jour sans changement",
   "7c835f843c27a1a4": "Proxy de rotation",
+  "292fd068cf521691": "En attente de la fin des tâches Codex en cours.",
+  "035e4aa150ba96d9": "Codex se connectera à ce compte sur cet appareil.",
+  "78fbef1292d8b1aa": "Interrompre les tâches et changer maintenant",
+  "deac3ea8d60804a3": "Désactiver",
+  "4a28b56ab348075e": "Activer",
   "7c8d8879807f87f4": "Afficher moins",
   "7c987398bdf3c14d": "Ressources",
   "7ca97056e5a14fad": "Hors ligne",
@@ -9369,6 +9374,11 @@
   "a24a6ab86b80bbe6": "Agrandir l’appareil",
   "a24d19fb446705f6": "Aucun modèle disponible",
   "a2574f8f3909bcee": "Télécharger",
+  "396e9bd8ee4eefd7": "Connectez-vous à Codex et vérifiez le compte sélectionné.",
+  "ac0720d1218674f6": "Vérifiez l’exécutable, le répertoire personnel et le proxy de Codex.",
+  "2c6c223b89561090": "Les comptes ou la rotation diffèrent. Vérifiez-les avant de changer.",
+  "03f9c86ba176f6c3": "Vérifiez l’installation et les autorisations de Codex et de CMA.",
+  "905369387d37071d": "Échec du changement. Vérifiez le mode actuel et réessayez.",
   "a259d688b1eb38fe": [
     [
       "status",

@@ -11803,6 +11803,10 @@
     " has no file changes."
   ],
   "7c835f843c27a1a4": "Rotation proxy",
+  "292fd068cf521691": "Waiting for active Codex tasks to finish.",
+  "035e4aa150ba96d9": "Codex on this device will sign in to this account.",
+  "78fbef1292d8b1aa": "Interrupt tasks and switch now",
+  "423bf0fb5c489b8d": "Confirm",
   "7c8d8879807f87f4": "Show less",
   "7c916d3cbe84d426": "Laptop stand",
   "7c9698b0f83b15af": "Open in right panel",
@@ -12219,6 +12223,11 @@
   "cdc757856a15c23e": "This computer was paired by an older version of T3 Code, so you need to pair it again afterwards.",
   "469321342de674aa": "Erase and continue",
   "cbaff09c5c3640a8": "A thread needs your attention",
+  "396e9bd8ee4eefd7": "Sign in to Codex and verify the selected account.",
+  "ac0720d1218674f6": "Check the Codex binary, home and proxy settings.",
+  "2c6c223b89561090": "The accounts or rotation settings do not match. Review them before switching.",
+  "03f9c86ba176f6c3": "Check the Codex and CMA installations and permissions.",
+  "905369387d37071d": "Switch failed. Check the current mode and try again.",
   "81a0a9e28d128393": "Terminal process running",
   "81aa5ee351bbfbef": [
     [

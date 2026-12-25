@@ -59,6 +59,11 @@ export class ProviderInstallationGate extends Context.Service<
       effect: Effect.Effect<A, E, R>,
       installation?: LocatedInstallation | null,
     ) => Effect.Effect<A, E, R>;
+    /** Like `update`, but leaves open sessions to `effect` instead of waiting for them to close. */
+    readonly exclusive: <A, E, R>(
+      instanceIds: ReadonlyArray<ProviderInstanceId>,
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     /** Names the installation an instance runs, so `execute` can wait for another server's update. */
     readonly setInstallationResolver: (
       resolve: (instanceId: ProviderInstanceId) => Effect.Effect<Installation | null>,
@@ -150,13 +155,37 @@ export const make = (marker: InstallingMarker) => {
     );
   });
 
+  // A stable order keeps two updates that share instances from deadlocking.
+  const sortedGates = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
+    Effect.forEach(Array.from(new Set(instanceIds)).sort(), gateFor);
+
+  const excludeNewWork = <A, E, R>(
+    instanceGates: ReadonlyArray<InstanceGate>,
+    effect: Effect.Effect<A, E, R>,
+  ) => {
+    const drained = instanceGates.reduceRight(
+      (inner, gate) => gate.room.withPermits(ROOM_PERMITS)(inner),
+      effect,
+    );
+    return instanceGates.reduceRight(
+      (inner, gate) => gate.turnstile.withPermits(1)(inner),
+      drained,
+    );
+  };
+
+  const exclusive = Effect.fn("ProviderInstallationGate.exclusive")(function* <A, E, R>(
+    instanceIds: ReadonlyArray<ProviderInstanceId>,
+    effect: Effect.Effect<A, E, R>,
+  ) {
+    return yield* excludeNewWork(yield* sortedGates(instanceIds), effect);
+  });
+
   const update = Effect.fn("ProviderInstallationGate.update")(function* <A, E, R>(
     instanceIds: ReadonlyArray<ProviderInstanceId>,
     effect: Effect.Effect<A, E, R>,
     installation?: LocatedInstallation | null,
   ) {
-    // A stable order keeps two updates that share instances from deadlocking.
-    const instanceGates = yield* Effect.forEach(Array.from(new Set(instanceIds)).sort(), gateFor);
+    const instanceGates = yield* sortedGates(instanceIds);
     // Marked only once this server's own work has drained, so other servers wait for the install
     // alone.
     const marked = installation
@@ -170,14 +199,7 @@ export const make = (marker: InstallingMarker) => {
         yield* Deferred.succeed(session.requestIdleRelease, undefined);
       for (const session of sessions) yield* Deferred.await(session.closed);
     });
-    const drained = instanceGates.reduceRight(
-      (inner, gate) => gate.room.withPermits(ROOM_PERMITS)(inner),
-      Effect.andThen(drainSessions, marked),
-    );
-    return yield* instanceGates.reduceRight(
-      (inner, gate) => gate.turnstile.withPermits(1)(inner),
-      drained,
-    );
+    return yield* excludeNewWork(instanceGates, Effect.andThen(drainSessions, marked));
   });
 
   const setInstallationResolver = (
@@ -187,7 +209,12 @@ export const make = (marker: InstallingMarker) => {
       resolveInstallation = resolve;
     });
 
-  return ProviderInstallationGate.of({ execute, update, setInstallationResolver });
+  return ProviderInstallationGate.of({
+    execute,
+    update,
+    exclusive,
+    setInstallationResolver,
+  });
 };
 
 export const layer = Layer.sync(ProviderInstallationGate, () => make(fileInstallingMarker()));

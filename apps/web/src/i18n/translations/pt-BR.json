@@ -11930,6 +11930,10 @@
     " não tem alterações em arquivos."
   ],
   "7c835f843c27a1a4": "Proxy de rotação",
+  "292fd068cf521691": "Aguardando o fim das tarefas ativas do Codex.",
+  "035e4aa150ba96d9": "O Codex neste dispositivo entrará nesta conta.",
+  "78fbef1292d8b1aa": "Interromper tarefas e trocar agora",
+  "423bf0fb5c489b8d": "Confirmar",
   "7c8d8879807f87f4": "Mostrar menos",
   "7c916d3cbe84d426": "Suporte notebook",
   "7c9698b0f83b15af": "Abrir no painel direito",
@@ -12358,6 +12362,11 @@
   "cdc757856a15c23e": "Este computador foi pareado por uma versão mais antiga do T3 Code, então você precisará pareá-lo novamente depois.",
   "469321342de674aa": "Apagar e continuar",
   "cbaff09c5c3640a8": "Uma thread precisa da sua atenção",
+  "396e9bd8ee4eefd7": "Entre no Codex e confira a conta selecionada.",
+  "ac0720d1218674f6": "Confira o executável, a pasta inicial e o proxy do Codex.",
+  "2c6c223b89561090": "As contas ou a rotação não coincidem. Confira antes de trocar.",
+  "03f9c86ba176f6c3": "Confira a instalação e as permissões do Codex e do CMA.",
+  "905369387d37071d": "Falha na troca. Confira o modo atual e tente de novo.",
   "81a0a9e28d128393": "Processo do terminal em execução",
   "81aa5ee351bbfbef": [
     [

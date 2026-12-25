@@ -15,6 +15,7 @@ import * as UsageLimitSources from "../../usage/UsageLimitSources.ts";
 import * as CmaUsageReader from "./cmaUsageReader.ts";
 import { AccountPoolService } from "../accountPool/AccountPoolService.ts";
 import * as CmaUsageSource from "./cmaUsageSource.ts";
+import { CmaMode, makeMode } from "./cmaMode.ts";
 
 const account = {
   id: "account-a",
@@ -65,6 +66,50 @@ it.effect("restores only display data across launches until the current login is
     yield* TestClock.adjust("24 hours");
     expect((yield* load.pipe(Effect.provide(layer)))?.accounts).toEqual([]);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "disabling withdraws cached accounts and stops refresh and redemption until re-enabled",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mode-" });
+      const mode = yield* makeMode(dir);
+      let reads = 0;
+      const source = CmaUsageSource.layerWithCache(dir).pipe(
+        Layer.provide(Layer.succeed(CmaMode, mode)),
+        Layer.provide(
+          readerLayer(
+            Effect.sync(() => {
+              reads++;
+              return [account];
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const ext = yield* UsageLimitSources.UsageLimitSourceExtension;
+        expect(yield* ext.read([], true)).toEqual([]);
+        expect(reads).toBe(0);
+        yield* TestClock.withLive(mode.commit(true));
+        const previous = yield* ext.read([], true);
+        expect(reads).toBe(1);
+        yield* TestClock.withLive(mode.commit(false));
+        expect(yield* ext.read(previous, true)).toEqual([]);
+        expect(
+          yield* ext.consumeResetCredit!({
+            sourceId: UsageLimitSourceId.make("cma"),
+            accountId: "account-a",
+            creditId: CmaUsageReader.CMA_NEXT_RESET_CREDIT_ID,
+          }),
+        ).toMatchObject({ _tag: "None" });
+        expect(reads).toBe(1);
+        expect((yield* makeMode(dir)).enabled()).toBe(false);
+        yield* TestClock.withLive(mode.commit(true));
+        expect(yield* TestClock.withLive(ext.read([], true))).toHaveLength(1);
+        expect(reads).toBe(2);
+      }).pipe(Effect.provide(source));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("shares a CMA CLI read across concurrent extension calls", () => {

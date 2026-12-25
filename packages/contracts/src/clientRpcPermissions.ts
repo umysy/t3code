@@ -25,6 +25,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.forkAccountPoolUnpin]: AuthProvidersManageScope,
   [WS_METHODS.forkAccountPoolSetExcluded]: AuthProvidersManageScope,
   [WS_METHODS.forkAccountPoolSetCmaRotation]: AuthProvidersManageScope,
+  [WS_METHODS.forkAccountPoolSetCmaMode]: AuthProvidersManageScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

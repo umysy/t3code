@@ -11861,6 +11861,10 @@
     " har inga filändringar."
   ],
   "7c835f843c27a1a4": "Rotationsproxy",
+  "292fd068cf521691": "Väntar på att aktiva Codex-uppgifter ska slutföras.",
+  "035e4aa150ba96d9": "Codex på den här enheten loggar in på det här kontot.",
+  "78fbef1292d8b1aa": "Avbryt uppgifter och byt nu",
+  "423bf0fb5c489b8d": "Bekräfta",
   "7c8d8879807f87f4": "Visa färre",
   "7c916d3cbe84d426": "Laptopställ",
   "7c9698b0f83b15af": "Öppna i högerpanelen",
@@ -12282,6 +12286,11 @@
   "cdc757856a15c23e": "Den här datorn parkopplades med en äldre version av T3 Code, så du måste parkoppla den igen efteråt.",
   "469321342de674aa": "Radera och fortsätt",
   "cbaff09c5c3640a8": "En tråd behöver din uppmärksamhet",
+  "396e9bd8ee4eefd7": "Logga in i Codex och kontrollera det valda kontot.",
+  "ac0720d1218674f6": "Kontrollera körbar fil, hemkatalog och proxyinställningar för Codex.",
+  "2c6c223b89561090": "Konton eller rotationsinställningar stämmer inte överens. Kontrollera dem före bytet.",
+  "03f9c86ba176f6c3": "Kontrollera installation och behörigheter för Codex och CMA.",
+  "905369387d37071d": "Bytet misslyckades. Kontrollera aktuellt läge och försök igen.",
   "81a0a9e28d128393": "Terminalprocess körs",
   "81aa5ee351bbfbef": [
     [

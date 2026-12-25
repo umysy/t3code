@@ -6815,6 +6815,11 @@
   "7c77c69eb7aa0d05": "Anslut en miljö för att se användning.",
   "7c822139370cacc2": "Uppdateringen ändrade inget",
   "7c835f843c27a1a4": "Rotationsproxy",
+  "292fd068cf521691": "Väntar på att aktiva Codex-uppgifter ska slutföras.",
+  "035e4aa150ba96d9": "Codex på den här enheten loggar in på det här kontot.",
+  "78fbef1292d8b1aa": "Avbryt uppgifter och byt nu",
+  "deac3ea8d60804a3": "Inaktivera",
+  "4a28b56ab348075e": "Aktivera",
   "7c8d8879807f87f4": "Visa färre",
   "7c987398bdf3c14d": "Resurser",
   "7ca97056e5a14fad": "Offline",
@@ -9265,6 +9270,11 @@
   "a24a6ab86b80bbe6": "Maximera enheten",
   "a24d19fb446705f6": "Inga modeller tillgängliga",
   "a2574f8f3909bcee": "Ladda ner",
+  "396e9bd8ee4eefd7": "Logga in i Codex och kontrollera det valda kontot.",
+  "ac0720d1218674f6": "Kontrollera körbar fil, hemkatalog och proxyinställningar för Codex.",
+  "2c6c223b89561090": "Konton eller rotationsinställningar stämmer inte överens. Kontrollera dem före bytet.",
+  "03f9c86ba176f6c3": "Kontrollera installation och behörigheter för Codex och CMA.",
+  "905369387d37071d": "Bytet misslyckades. Kontrollera aktuellt läge och försök igen.",
   "a259d688b1eb38fe": [
     [
       "status",

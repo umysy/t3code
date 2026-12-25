@@ -1,3 +1,4 @@
+import { CmaSettings } from "../../fork/usage/AccountPoolControls";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -63,6 +64,11 @@ export function SettingsProviderAccountsRouteScreen() {
         ) : (
           selectedTargets.map((environment) => (
             <SettingsSection key={environment.environmentId} title={environment.label}>
+              <CmaSettings
+                environmentId={environment.environmentId}
+                label={environment.label}
+                readOnly={!permittedEnvironments.has(environment.environmentId)}
+              />
               {!permittedEnvironments.has(environment.environmentId) ? (
                 <View className="gap-1 p-4">
                   <Text className="text-base text-foreground">
