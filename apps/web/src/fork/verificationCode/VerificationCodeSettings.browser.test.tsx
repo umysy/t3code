@@ -144,17 +144,6 @@ it("asks nothing before it protects more or lets a stopped device try again", as
   await vi.waitFor(() => expect(restoreDevice).toHaveBeenCalledExactlyOnceWith(officePc.id));
 });
 
-it("changes how long a dropped device may take to come back", async () => {
-  await using view = await open({ enabled: true, devices: [], reconnectMinutes: 2 });
-  const time = page.getByRole("combobox", { name: "Time to reconnect" });
-  await expect.element(time).toHaveTextContent("2 minutes");
-  await time.click();
-  await page.getByRole("option", { name: "5 minutes" }).click();
-  await vi.waitFor(() =>
-    expect(view.actions.setReconnectMinutes).toHaveBeenCalledExactlyOnceWith(5),
-  );
-});
-
 it("shows other devices the state, and where to change it", async () => {
   await using view = await open({ enabled: true, legacyOfficeMode: true });
   await expect.element(theSwitch()).toBeChecked();

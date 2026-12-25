@@ -23055,6 +23055,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback reenvío de puertos abrir en este dispositivo pestañas navegador transmitir seguridad port forwarding",
   "69bc980f0b4d48d3": "Pedir código de verificación",
   "724f32fb26d4c9e3": "totp app autenticación verificación dos factores 2fa modo oficina bloquear desbloquear dispositivos",
+  "ee165efc5342c62d": "tiempo para reconectar conexión perdida desconexión minutos",
   "f3b26c9b5a357a8a": [
     [
       "count",

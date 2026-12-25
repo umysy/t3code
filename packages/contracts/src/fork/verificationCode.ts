@@ -7,6 +7,7 @@ import { VerificationCodeLock } from "./verificationCodeLock.ts";
 /**
  * How long an unlocked device may be disconnected before it needs a new code, until its host
  * chooses another time. Devices also use it with a host that predates the choice.
+ * `docs/user/verification-codes.md` tells users this time.
  */
 export const DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES = 2;
 

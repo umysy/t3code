@@ -23,7 +23,9 @@ New devices need a code unless you say otherwise. You are asked when creating a 
 
 A **Code required** device locks when Windows locks or sleeps, when T3 Code closes, when it loses its connection and is not back in time, or 8 hours after unlocking. Minimizing the window does not lock it. Tasks already running on the machine continue while the device is locked.
 
-A device has 2 minutes to come back after it loses its connection. To give it 1, 5, or 10 minutes instead, open **Settings → Sharing & access** on the machine that requires codes and change **Time to reconnect**. A shorter time counts from the next lost connection, a longer one after the device is unlocked again. An ordinary browser gets no such time: it locks as soon as its connection is lost or you close its last T3 Code tab.
+A device has 2 minutes to come back after it loses its connection. To give it 1, 5, or 10 minutes instead, open **Settings → Sharing & access** on the machine that requires codes and change **Time to reconnect**. A shorter time counts from the next lost connection, a longer one after the device is unlocked again. Turning **Require verification code** off resets it to 2 minutes.
+
+An ordinary browser locks when you close its last T3 Code tab. If it opened the machine’s own address, it also locks as soon as its connection is lost.
 
 ## On a computer that has to enter codes
 

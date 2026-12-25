@@ -1679,7 +1679,10 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "verification-code",
     title: msg("Require verification code"),
     to: "/settings/access",
-    searchTerms: [msg("totp authenticator app two-factor 2fa office mode lock unlock devices")],
+    searchTerms: [
+      msg("totp authenticator app two-factor 2fa office mode lock unlock devices"),
+      msg("time to reconnect lost connection disconnect minutes"),
+    ],
   },
   {
     id: "connections-environment",

@@ -23163,6 +23163,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
   "69bc980f0b4d48d3": "Exiger un code de vérification",
   "724f32fb26d4c9e3": "totp application authentification deux facteurs 2fa mode bureau verrouiller déverrouiller appareils",
+  "ee165efc5342c62d": "délai de reconnexion connexion perdue déconnexion minutes",
   "f3b26c9b5a357a8a": [
     [
       "count",
