@@ -12,11 +12,13 @@ import {
   createContext,
   memo,
   use,
+  useRef,
   useState,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
 } from "react";
 
 import {
@@ -24,6 +26,7 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
+import { useSavedImageUrl } from "../../fork/imageCache/savedImages"; // fork hook
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@t3tools/shared/markdownClipboard";
@@ -239,6 +242,7 @@ export function ChatMarkdownImage(props: {
   readonly style?: CSSProperties | undefined;
   /** The loading or unavailable frame's size, when it differs from the image's. */
   readonly frameStyle?: CSSProperties | undefined;
+  readonly frameRef?: Ref<HTMLSpanElement> | undefined; // fork hook
   readonly imageProps?:
     | Omit<ComponentProps<"img">, "src" | "alt" | "className" | "style">
     | undefined;
@@ -309,6 +313,7 @@ export function ChatMarkdownImage(props: {
       />
     ) : (
       <span
+        ref={props.frameRef} // fork hook
         id={props.imageProps?.id}
         data-markdown-copy={props.copyMarkdown}
         role="status"
@@ -320,6 +325,7 @@ export function ChatMarkdownImage(props: {
   return (
     <MediaActions source={props.actionsSource}>
       <span
+        ref={props.frameRef} // fork hook
         id={props.imageProps?.id}
         data-markdown-copy={props.copyMarkdown}
         className={cn(
@@ -507,6 +513,17 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       : fallbackSrc === undefined
         ? null
         : fallbackSrc + (props.srcFragment ?? "");
+  // fork hook
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const savedSrc = useSavedImageUrl(
+    props.environmentId,
+    props.kind === "video" || props.pending || props.srcFragment || assetUrl._tag === "Failure"
+      ? null
+      : resource,
+    src,
+    assetUrl._tag === "Success" ? assetUrl.fileRevision : undefined,
+    frameRef,
+  );
   const knownSize =
     (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.knownSize;
   const maxHeightRem = props.maxHeightRem ?? 30;
@@ -553,7 +570,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   return (
     <ChatMarkdownImage
       key={JSON.stringify([props.environmentId, props.resource, props.srcFragment])}
-      src={src}
+      src={savedSrc}
       sourceFailed={unavailable}
       unavailableDetail={unavailableDetail}
       alt={props.alt}
@@ -565,6 +582,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       )}
       style={style}
       frameStyle={frameStyle}
+      frameRef={frameRef} // fork hook
       imageProps={props.imageProps}
       actionsSource={actionsSource}
       originalUrl={props.originalUrl}

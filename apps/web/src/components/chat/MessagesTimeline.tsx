@@ -20,6 +20,7 @@ import {
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import { FetchImagesAhead } from "../../fork/imageCache/FetchImagesAhead"; // fork hook
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
@@ -1929,6 +1930,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 {...(readFromHere ? { readFromHere } : {})}
               />
             ) : null}
+            {/* fork hook */}
+            <FetchImagesAhead
+              key={listIdentityKey}
+              rows={rows}
+              listRef={listRef}
+              viewport={timelineViewportElement}
+              target={{
+                environmentId: activeThreadEnvironmentId,
+                threadId: citationThreadRef?.threadId ?? null,
+                cwd: markdownCwd,
+              }}
+            />
             <LegendList<MessagesTimelineRow>
               ref={setTimelineList}
               data={rows}

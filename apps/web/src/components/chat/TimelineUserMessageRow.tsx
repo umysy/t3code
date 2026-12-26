@@ -55,6 +55,7 @@ import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { useSavedImageUrls } from "../../fork/imageCache/savedImages"; // fork hook
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
@@ -656,7 +657,11 @@ function UserTimelineRow({
       ? null
       : scopeThreadRef(ctx.activeThreadEnvironmentId, row.message.senderThreadId));
   const resources = selectMessageImageResources(row.message.attachments);
-  const previewUrls = useAssetUrls(ctx.activeThreadEnvironmentId, resources);
+  const previewUrls = useSavedImageUrls(
+    ctx.activeThreadEnvironmentId,
+    resources,
+    useAssetUrls(ctx.activeThreadEnvironmentId, resources),
+  ); // fork hook
   const [projectPreviews] = useState(createMessageAttachmentPreviewProjector);
   const previewUrlsById = new Map(
     resources.flatMap((resource, index) => {

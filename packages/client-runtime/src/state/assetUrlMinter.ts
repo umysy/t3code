@@ -2,9 +2,9 @@ import { type AssetCreateUrlInput, type EnvironmentId, WS_METHODS } from "@t3too
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Semaphore from "effect/Semaphore";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { makeNewestFirst } from "../fork/newestFirst.ts"; // fork hook
 import { request } from "../rpc/client.ts";
 
 export const ASSET_URL_MAX_IN_FLIGHT = 6;
@@ -43,13 +43,13 @@ export class AssetUrlMinter extends Context.Service<
 const make = Effect.sync(() => {
   const limits = new Map<
     EnvironmentId,
-    { readonly semaphore: Semaphore.Semaphore; users: number }
+    { readonly semaphore: ReturnType<typeof makeNewestFirst>; users: number } // fork hook
   >();
   const withLimit = <A, E, R>(environmentId: EnvironmentId, effect: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
         const entry = limits.get(environmentId) ?? {
-          semaphore: Semaphore.makeUnsafe(ASSET_URL_MAX_IN_FLIGHT),
+          semaphore: makeNewestFirst(ASSET_URL_MAX_IN_FLIGHT), // fork hook
           users: 0,
         };
         limits.set(environmentId, entry);

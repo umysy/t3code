@@ -49,6 +49,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
+import { clearThreadImages, savedImages } from "../fork/imageCache/savedImages"; // fork hook
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "t3code:connection-runtime";
@@ -1128,6 +1129,7 @@ export const layer = Layer.effectContext(
       removeThread: Effect.fn("Persistence.EnvironmentCacheStore.removeThread")(
         function (environmentId, threadId) {
           threadWriteOrder.removeThread(environmentId, threadId);
+          void clearThreadImages(environmentId, threadId); // fork hook
           return removeDatabaseValue(
             database,
             THREAD_STORE_NAME,
@@ -1140,6 +1142,7 @@ export const layer = Layer.effectContext(
         return Effect.all(
           [
             Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),
+            Effect.promise(async () => savedImages?.clear(environmentId)), // fork hook
             removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
             removeDatabaseValuesInRange(
               database,

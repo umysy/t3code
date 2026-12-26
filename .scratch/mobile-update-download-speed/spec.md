@@ -1,8 +1,8 @@
 # Slow APK download on the phone while Tailscale is on
 
 Status: needs-triage
-Target: next fork release (after 0.1.13-fork.5). Recorded 2026-12-01; not implemented yet.
-Suggested agent: Codex GPT 6.2 Sol or Astra (the user asked to have one of them look for a fix).
+Recorded 2026-12-01. Mostly shipped in 0.1.13-fork.6 (`26ea5fd25bd`, 2026-12-02): an arm64-only APK of about 107 MB, and an updater that reconnects on a stall, resumes from the last byte, and verifies the checksum.
+Left: the user has not said whether updating with Tailscale on is fast now, and the DNS guess below is untested.
 
 ## Problem
 

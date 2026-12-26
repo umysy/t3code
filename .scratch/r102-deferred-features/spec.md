@@ -17,8 +17,8 @@ Status: needs-triage
 - [ ] 服务器先生成图片和 PDF 的预览图，手机不用下载原文件。
 - [ ] 预览缓存。
 - [ ] 传输速度显示。
-- [ ] 打开对话时提前加载时间线里的图片。
-- [ ] 手机复用已经取得的媒体地址。
+- [ ] 手机打开对话时提前加载时间线里的图片。电脑端已重新做过，见 `.scratch/desktop-image-cache/spec.md`。
+- [x] 手机复用已经取得的媒体地址：正式版的手机端已按图片身份缓存（`apps/mobile/src/lib/assetImageSource.ts`），不用移。
 
 ## 移植前要确认
 
