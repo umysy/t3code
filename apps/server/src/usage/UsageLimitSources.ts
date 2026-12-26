@@ -12,6 +12,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
 import { hubRoutes, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -605,7 +606,7 @@ export function hubPoolResetAt(
       account.enabled === false ||
       !Number.isFinite(age) ||
       age < -30_000 ||
-      age > 5 * 60_000
+      age > QUOTA_READING_FRESH_MS
     )
       return null;
     const spent = account.usageLimits.windows.filter(

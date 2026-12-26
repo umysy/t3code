@@ -15,6 +15,7 @@ import {
   getAccountPoolRows,
   getExpiryWarning,
   getQuotaSeverity,
+  QUOTA_READING_FRESH_MS,
   isAccountInErrorState,
   type ProviderAccountGroup,
   type QuotaSeverity,
@@ -479,7 +480,8 @@ function MatrixRow({
   const showWarningWithQuota =
     errored && summary.pools.some((pool) => pool.fiveHour || pool.sevenDay || pool.fallbackWindow);
   const errorOnly = errored && !showWarningWithQuota;
-  const stale = now - Date.parse(account.limits.checkedAt) > 300000 || !!account.sourceError;
+  const stale =
+    now - Date.parse(account.limits.checkedAt) > QUOTA_READING_FRESH_MS || !!account.sourceError;
   const locale = useLocale();
   const checked = formatCmaTimestamp(account.limits.checkedAt, locale);
   const stamp =

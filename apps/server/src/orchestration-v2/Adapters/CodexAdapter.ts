@@ -66,6 +66,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
@@ -2718,7 +2719,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const recentLimits = Effect.gen(function* () {
           const cached = yield* Ref.get(rateLimitSnapshot);
           const age = DateTime.toEpochMillis(yield* DateTime.now) - (cached?.observed ?? -Infinity);
-          return age >= 0 && age <= 300000 ? cached?.snapshot : undefined;
+          return age >= 0 && age <= QUOTA_READING_FRESH_MS ? cached?.snapshot : undefined;
         });
         const limitedTurnItems = yield* Ref.make(
           new Map<ProviderThreadId, Extract<OrchestrationV2TurnItem, { type: "error" }>>(),

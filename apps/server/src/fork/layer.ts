@@ -30,7 +30,7 @@ export const layerMode = Layer.effect(
       }));
       // The CLIs take several seconds, so only new default Codex sessions wait for them.
       yield* probeCma(reader, adapter, "apply").pipe(
-        Effect.timeout("45 seconds"),
+        Effect.timeout(ProcessRunner.DEFAULT_TIMEOUT),
         Effect.matchEffect({
           onFailure: (error) =>
             mode.rejectStartup(typeof error === "string" ? error : "unavailable"),

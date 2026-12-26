@@ -161,6 +161,9 @@ export function usesAccountMatrix(driver: ProviderDriverKind): boolean {
   return driver !== "cursor";
 }
 
+/** How long a quota reading counts as current. Codex Multi-Auth reads no account again sooner. */
+export const QUOTA_READING_FRESH_MS = 5 * 60_000;
+
 const MS_PER_DAY = 86_400_000;
 const EXPIRY_WARNING_DAYS = 7;
 

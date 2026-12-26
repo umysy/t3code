@@ -152,7 +152,8 @@ export class ProcessRunner extends Context.Service<
   }
 >()("t3/processRunner") {}
 
-const DEFAULT_TIMEOUT = "60 seconds";
+// fork hook: exported for checks that run several commands
+export const DEFAULT_TIMEOUT = "60 seconds";
 // Keep SIGTERM-ignoring helpers from blocking timeouts or graceful shutdown.
 const FORCE_KILL_AFTER = "1 second";
 // SIGTERM grace plus the spawner's one-second wait after SIGKILL, with slack.

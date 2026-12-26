@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 // oxlint-disable effecttsgo/deterministic-keys, effecttsgo/global-date -- Parses codex-multi-auth output and its wall-clock timestamps.
 
 import * as ProcessRunner from "../../processRunner.ts";
+import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export type CmaUsageWindowId = "primary" | "secondary";
@@ -658,13 +659,11 @@ const make = Effect.gen(function* () {
   const runJson = Effect.fn("CmaUsageReader.runJson")(function* (
     command: CmaCommand,
     extraArgs: ReadonlyArray<string> = [],
-    timeout: "15 seconds" | "30 seconds" = "15 seconds",
   ) {
     const result = yield* processRunner
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, command, "--json", ...extraArgs],
-        timeout,
       })
       .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
     if (result.timedOut) return yield* new CmaProbeFailure({ command, kind: "timedOut" });
@@ -678,13 +677,11 @@ const make = Effect.gen(function* () {
   const runText = Effect.fn("CmaUsageReader.runText")(function* (
     command: CmaCommand,
     args: ReadonlyArray<string>,
-    timeout: "15 seconds" | "30 seconds" = "15 seconds",
   ) {
     const result = yield* processRunner
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, command, ...args],
-        timeout,
       })
       .pipe(Effect.mapError((error) => new CmaProbeFailure({ command, kind: failureKind(error) })));
     if (result.timedOut) return yield* new CmaProbeFailure({ command, kind: "timedOut" });
@@ -696,9 +693,7 @@ const make = Effect.gen(function* () {
     capacity: 1,
     timeToLive: "5 minutes",
     lookup: Effect.fn("CmaUsageReader.readMetadata")(function* (_identity: string) {
-      const resetsResult = yield* runText("resets", ["list", "--refresh"], "30 seconds").pipe(
-        Effect.result,
-      );
+      const resetsResult = yield* runText("resets", ["list", "--refresh"]).pipe(Effect.result);
       const resets =
         resetsResult._tag === "Success" ? parseCmaResetsList(resetsResult.success) : [];
       const subscriptionResult = yield* runJson("subscription").pipe(Effect.result);
@@ -746,7 +741,8 @@ const make = Effect.gen(function* () {
       if (record.enabled === false) return false;
       const quota = isRecord(record.quota) ? record.quota : {};
       const updated = optionalNumber(quota, "updatedAt");
-      if (updated === undefined || updated > nowMs || nowMs - updated >= 300_000) return true;
+      if (updated === undefined || updated > nowMs || nowMs - updated >= QUOTA_READING_FRESH_MS)
+        return true;
       const windows = tryParseLimitsQuota(quota)?.windows;
       return (
         !windows?.length ||
@@ -780,12 +776,10 @@ const make = Effect.gen(function* () {
       );
     }
     const liveResult = probe
-      ? yield* runJson("forecast", ["--live"], "30 seconds").pipe(Effect.result)
+      ? yield* runJson("forecast", ["--live"]).pipe(Effect.result)
       : undefined;
     const limitsResult =
-      refresh && !probe
-        ? yield* runJson("limits", ["--refresh"], "30 seconds").pipe(Effect.result)
-        : undefined;
+      refresh && !probe ? yield* runJson("limits", ["--refresh"]).pipe(Effect.result) : undefined;
     const limits =
       limitsResult?._tag === "Success"
         ? yield* Effect.try({
@@ -879,7 +873,6 @@ const make = Effect.gen(function* () {
       .run({
         command: cmaInvocation.command,
         args: [...cmaInvocation.prefix, "resets", "redeem", accountRef],
-        timeout: "30 seconds",
       })
       .pipe(
         Effect.mapError(

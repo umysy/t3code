@@ -25,10 +25,14 @@ import * as Stream from "effect/Stream";
 import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
 import type { limitRecoveryCommand } from "../../orchestration-v2/usageLimitRecovery.ts";
 import { windowLimitsModel } from "@t3tools/shared/usageLimits";
+import { DEFAULT_TIMEOUT } from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
-import { antigravityModelBucketMatches } from "@t3tools/shared/fork/usageAccountMatrix";
+import {
+  antigravityModelBucketMatches,
+  QUOTA_READING_FRESH_MS,
+} from "@t3tools/shared/fork/usageAccountMatrix";
 import { AccountPoolService } from "./AccountPoolService.ts";
 import type { AccountPoolEntry } from "./accountPoolSelection.ts";
 
@@ -111,7 +115,7 @@ const verifiedQuota = (
   const age = now - Date.parse(limits.checkedAt);
   return (
     age >= -30000 &&
-    age <= 300000 &&
+    age <= QUOTA_READING_FRESH_MS &&
     entry.windows.every((w) => w.resetsAt === undefined || w.resetsAt > now)
   );
 };
@@ -352,12 +356,12 @@ const make = Effect.gen(function* () {
       checkedSlots.set(latestRunId, slot);
       if (checkedSlots.size > 1024) checkedSlots.delete(checkedSlots.keys().next().value!);
       if (usesCmaHome(current)) {
-        if (!(yield* sources.refreshFresh.pipe(Effect.timeout("10 seconds"), Effect.isSuccess)))
+        if (!(yield* sources.refreshFresh.pipe(Effect.timeout(DEFAULT_TIMEOUT), Effect.isSuccess)))
           return wait;
       } else if (armed !== undefined || slot !== anchor) {
         yield* registry
           .refreshUsageLimits(current.instanceId, { fresh: true })
-          .pipe(Effect.timeout("10 seconds"), Effect.ignore);
+          .pipe(Effect.timeout(DEFAULT_TIMEOUT), Effect.ignore);
         providers = yield* registry.getProviders;
         current = providers.find((p) => p.instanceId === modelSelection.instanceId);
         if (!current) return wait;

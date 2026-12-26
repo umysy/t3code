@@ -58,7 +58,6 @@ const make = Effect.gen(function* () {
       .run({
         command: invocation.command,
         args: [...invocation.prefix, operation, ...args],
-        timeout: "15 seconds",
       })
       .pipe(
         Effect.mapError((error) => {

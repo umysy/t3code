@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProviderInstallationGate } from "../../provider/ProviderInstallationGate.ts";
+import { DEFAULT_TIMEOUT } from "../../processRunner.ts";
 import { defaultCodex, type CmaMode } from "./cmaMode.ts";
 
 export type ProbeError = NonNullable<CmaState["error"]>;
@@ -42,7 +43,7 @@ export function controller(
     mode.cli.withPermits(1)(
       operations.probe(!mode.enabled(), stage).pipe(
         Effect.interruptible,
-        Effect.timeout("45 seconds"),
+        Effect.timeout(DEFAULT_TIMEOUT),
         Effect.mapError((error) => (typeof error === "string" ? error : ("unavailable" as const))),
       ),
     );
