@@ -629,7 +629,7 @@ describe("CMA usage reader", () => {
 
         const failed = yield* reader.redeemResetCredit("89bbe3").pipe(Effect.flip);
         expect(failed._tag).toBe("UsageLimitSourceError");
-        expect(failed.detail).toContain("No reset credit was redeemed.");
+        expect(failed.detail).toBe("Account 1 ([email]): no reset credit was redeemed.");
       }).pipe(
         Effect.provide(
           CmaUsageReader.layer.pipe(
@@ -641,7 +641,7 @@ describe("CMA usage reader", () => {
                       output(
                         "",
                         1,
-                        "No reset credit was redeemed. Availability could not be confirmed.",
+                        "Account 1 (person@example.com): no reset credit was redeemed.\nTry again.",
                       ),
                     );
                   }

@@ -29,6 +29,11 @@ In short:
 - Does T3 drive CMA's rotation, or only observe it? What about Claude and other providers, and about the PC and cloud each having their own CMA?
 - What does "manual" mean today for the user: which steps do they perform, and on which machine?
 
+## Decided: which account runs (owner, 2026-12-03 and 2026-12-26)
+
+- Accounts with a 5-hour quota are used first. Once that quota is used up, T3 moves to another account, and it returns when the 5-hour quota resets.
+- The first version left an account at 95% used. Nobody asked for that number, and it wasted the rest, so an account is now used until its limit. A thread that hits the limit continues on the next account through account failover.
+
 ## Related
 
 `.scratch/cma-redeem-reset-credits/spec.md`, `.scratch/usage-account-dedup/spec.md`, `.scratch/cma-window-labels/spec.md`.

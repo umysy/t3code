@@ -95,7 +95,7 @@ export class AccountPoolService extends Context.Service<
       | { readonly action: "keep" }
       | {
           readonly action: "switched";
-          readonly reason: "near_exhausted" | "session_restored";
+          readonly reason: "session_used_up" | "session_restored";
           readonly account: AccountPoolEntry;
         },
       PoolError

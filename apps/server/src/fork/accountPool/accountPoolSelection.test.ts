@@ -115,7 +115,7 @@ describe("account pool selection", () => {
     ).toBe(sooner);
   });
 
-  it("prefers accounts with healthy 5h quota over weekly-only accounts and proactively switches / fails back", () => {
+  it("spends 5h quota first, moves on once it is used up, and returns when it resets", () => {
     const now = 1_000;
     const with5h: AccountPoolEntry = {
       kind: "cma",
@@ -139,22 +139,27 @@ describe("account pool selection", () => {
       account: with5h,
     });
 
-    // When 5h account is nearly exhausted (>= 95% used), proactively switch to weeklyOnly.
-    const nearlyExhausted5h: AccountPoolEntry = {
+    // The 5h quota is spent to the end before weeklyOnly takes over.
+    const with5hUsed = (usedPercent: number): AccountPoolEntry => ({
       ...with5h,
       windows: [
-        { kind: "session", usedPercent: 96, resetsAt: now + 3_600_000 },
+        { kind: "session", usedPercent, resetsAt: now + 3_600_000 },
         { kind: "weekly", usedPercent: 40, resetsAt: now + 6 * 86_400_000 },
       ],
-    };
-    expect(
+    });
+    const leave = (current: AccountPoolEntry) =>
       selectProactiveSwitch({
-        accounts: [nearlyExhausted5h, weeklyOnly],
-        currentAccountKey: nearlyExhausted5h.key,
+        accounts: [current, weeklyOnly],
+        currentAccountKey: current.key,
         modelSlug: "gpt",
         now,
-      }),
-    ).toEqual({ action: "switch", reason: "near_exhausted", account: weeklyOnly });
+      });
+    expect(leave(with5hUsed(99))).toEqual({ action: "keep" });
+    expect(leave(with5hUsed(100))).toEqual({
+      action: "switch",
+      reason: "session_used_up",
+      account: weeklyOnly,
+    });
 
     // Once 5h recovers, proactively fail back from weeklyOnly to the 5h account.
     expect(
@@ -177,20 +182,20 @@ describe("account pool selection", () => {
       }),
     ).toEqual({ action: "keep" });
 
-    // Never oscillate between two near-exhausted 5h accounts.
-    const secondNearEmpty: AccountPoolEntry = {
+    // Never moves between two accounts that are both used up.
+    const secondUsedUp: AccountPoolEntry = {
       kind: "cma",
-      key: "cma:second-near-empty",
+      key: "cma:second-used-up",
       accountRef: "3",
       windows: [
-        { kind: "session", usedPercent: 96, resetsAt: now + 90_000 },
+        { kind: "session", usedPercent: 100, resetsAt: now + 90_000 },
         { kind: "weekly", usedPercent: 25, resetsAt: now + 86_400_000 },
       ],
     };
     expect(
       selectProactiveSwitch({
-        accounts: [nearlyExhausted5h, secondNearEmpty],
-        currentAccountKey: nearlyExhausted5h.key,
+        accounts: [with5hUsed(100), secondUsedUp],
+        currentAccountKey: with5h.key,
         modelSlug: "gpt",
         now,
       }),

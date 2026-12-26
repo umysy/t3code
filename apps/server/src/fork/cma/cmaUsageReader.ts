@@ -450,11 +450,13 @@ export const parseCmaRedeemOutcome = (
   return CMA_REDEEM_OUTCOMES[match[1].toLowerCase()];
 };
 
+/** What the CLI says went wrong, without the emails that it names accounts by. */
 const firstErrorLine = (raw: string): string | undefined =>
   stripTerminalControl(raw)
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .find((line) => line.length > 0);
+    .find((line) => line.length > 0)
+    ?.replace(/[^\s@<>()[\]"',;:=]+@[^\s@<>()[\]"',;:=]+/gu, "[email]");
 
 const normalizeAccounts = (
   status: ReadonlyArray<JsonRecord>,

@@ -6,8 +6,6 @@ interface QuotaWindow {
   readonly resetsAt?: number;
 }
 
-const NEAR_EXHAUSTED_SESSION_USED_PERCENT = 95;
-
 interface AccountPoolEntryFields {
   readonly label?: string;
   readonly enabled?: boolean;
@@ -94,19 +92,17 @@ export const computePoolWakeAt = (input: PoolSelectionInput): number | null => {
 const activeWindowsOf = (account: AccountPoolEntry, now: number) =>
   account.windows.filter(({ resetsAt }) => resetsAt === undefined || resetsAt > now);
 
-const hasHealthySessionQuota = (account: AccountPoolEntry, now: number) => {
+const hasSessionQuota = (account: AccountPoolEntry, now: number) => {
   const active = activeWindowsOf(account, now);
-  if (active.some(({ usedPercent }) => usedPercent >= 100)) return false;
-  return active.some(
-    ({ kind, usedPercent }) =>
-      kind === "session" && usedPercent < NEAR_EXHAUSTED_SESSION_USED_PERCENT,
+  return (
+    active.some(({ kind }) => kind === "session") &&
+    active.every(({ usedPercent }) => usedPercent < 100)
   );
 };
 
-const isNearExhaustedSession = (account: AccountPoolEntry, now: number) =>
+const isSessionUsedUp = (account: AccountPoolEntry, now: number) =>
   activeWindowsOf(account, now).some(
-    ({ kind, usedPercent }) =>
-      kind === "session" && usedPercent >= NEAR_EXHAUSTED_SESSION_USED_PERCENT,
+    ({ kind, usedPercent }) => kind === "session" && usedPercent >= 100,
   );
 
 export const selectAccount = (input: PoolSelectionInput) => {
@@ -130,8 +126,8 @@ export const selectAccount = (input: PoolSelectionInput) => {
     );
     if (activeWindows.length > 0 && remaining <= 0) continue;
 
-    // Tier 0: accounts with a healthy 5h (session) window; Tier 1: weekly-only or near-exhausted 5h.
-    const tier = hasHealthySessionQuota(account, input.now) ? 0 : 1;
+    // The owner wants 5-hour quota spent first: what is left of it is lost at its reset.
+    const tier = hasSessionQuota(account, input.now) ? 0 : 1;
     const reset = earliestReset(account, input.now);
     if (
       !best ||
@@ -148,41 +144,22 @@ export const selectAccount = (input: PoolSelectionInput) => {
     : ({ action: "exhausted", wakeAt: computePoolWakeAt(input) } as const);
 };
 
+/** Leaves an account once its 5-hour quota is used up, and returns when one has such quota again. */
 export const selectProactiveSwitch = (
   input: PoolSelectionInput & { readonly currentAccountKey: AccountPoolEntry["key"] },
 ) => {
   if (presentPin(input)) return { action: "keep" } as const;
   const current = input.accounts.find(({ key }) => key === input.currentAccountKey);
-  if (!current) return { action: "keep" } as const;
+  if (!current || hasSessionQuota(current, input.now)) return { action: "keep" } as const;
 
-  // Case 1: Current 5h account is nearly exhausted (<= 5% left) -> proactively switch away
-  // to an account that is not itself near-exhausted on 5h (avoiding A <-> B oscillation).
-  if (isNearExhaustedSession(current, input.now)) {
-    const failed = new Set(input.failedAccountKeys);
-    failed.add(current.key);
-    for (const account of input.accounts) {
-      if (isNearExhaustedSession(account, input.now)) {
-        failed.add(account.key);
-      }
-    }
-    const next = selectAccount({ ...input, failedAccountKeys: failed });
-    if (next.action === "switch" && next.account.key !== current.key) {
-      return { action: "switch", reason: "near_exhausted", account: next.account } as const;
-    }
+  const next = selectAccount(input);
+  if (next.action !== "switch" || next.account.key === current.key) {
     return { action: "keep" } as const;
   }
-
-  // Case 2: Currently on a weekly-only (non-5h) account, and a 5h account has healthy quota -> fail back.
-  if (!hasHealthySessionQuota(current, input.now)) {
-    const next = selectAccount(input);
-    if (
-      next.action === "switch" &&
-      next.account.key !== current.key &&
-      hasHealthySessionQuota(next.account, input.now)
-    ) {
-      return { action: "switch", reason: "session_restored", account: next.account } as const;
-    }
+  if (isSessionUsedUp(current, input.now)) {
+    return { action: "switch", reason: "session_used_up", account: next.account } as const;
   }
-
-  return { action: "keep" } as const;
+  return hasSessionQuota(next.account, input.now)
+    ? ({ action: "switch", reason: "session_restored", account: next.account } as const)
+    : ({ action: "keep" } as const);
 };
