@@ -25,6 +25,7 @@ import { WindowsMemory } from "./windowsMemory.ts";
 const SAMPLE_INTERVAL = "1 second";
 const USAGE_SAMPLES = 10;
 const SUMMARY_MS = 10 * 60_000;
+/** About two months of summaries. The file before this one is kept too. */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const LISTED_COMMANDS = 5;
 

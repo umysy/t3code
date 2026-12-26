@@ -13,6 +13,7 @@ import {
 import { verificationCodeRequiredError } from "./refusal.ts";
 import { VerificationPasses } from "./VerificationPasses.ts";
 
+/** Each failed connection waits for this check, so it must not hold up the next attempt for long. */
 const LOCK_CHECK_TIMEOUT_MS = 2_500;
 
 /** Whether closing this connection starts the countdown to a lock, so nothing should replace it early. */

@@ -44,6 +44,7 @@ export const isHostSubject = (subject: string) =>
   subject === DESKTOP_BOOTSTRAP_SUBJECT || subject === CLI_SUBJECT;
 
 const STATE_SECRET_NAME = "verification-code.json";
+/** Six digits are only hard to guess while tries are few: a handful at once, and few in a month. */
 const SHORT_WINDOW_MS = Duration.toMillis(Duration.minutes(15));
 const SHORT_WINDOW_TRIES = 5;
 const LONG_WINDOW_MS = Duration.toMillis(Duration.days(30));
@@ -109,6 +110,7 @@ export const deviceIdOf = (caller: Omit<PairedCaller, "subject">) =>
     ? deviceIdOfSession(caller.sessionId)
     : deviceIdOfKey(caller.proofKeyThumbprint);
 
+/** Only a safeguard: both lists live in memory until the server stops, and nobody has this many. */
 const MAX_SAME_MACHINE_CLIENTS = 1_000;
 const MAX_EXEMPT_PAIRINGS = 100;
 

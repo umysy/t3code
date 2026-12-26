@@ -26,6 +26,7 @@ import {
 import { executeAuthenticatedEnvironmentHttpRequest } from "../../state/environmentHttpAuth.ts";
 import { VerificationPasses } from "./VerificationPasses.ts";
 
+/** Someone is waiting with a code that changes every 30 seconds, so they need time for another try. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
 /** Enters verification codes for environments that refused this device without one. */

@@ -382,6 +382,7 @@ export function UsagePage() {
       if (!document.hidden) autoRefreshLimits();
     };
     refresh();
+    // An open page follows a running agent. The server decides whether a provider is read again.
     const timer = globalThis.setInterval(refresh, 60_000);
     document.addEventListener("visibilitychange", refresh);
     return () => {

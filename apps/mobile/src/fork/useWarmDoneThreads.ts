@@ -10,6 +10,11 @@ import { AppState } from "react-native";
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentThreads } from "../state/threads";
 
+/** Longer than the navigation animation. The detail screen holds the subscription itself by then. */
+const BRIDGE_NAVIGATION_MS = 1000;
+/** A conversation that is not live by now has a slow connection, which warming would only load more. */
+const WARM_WITHIN_MS = 6000;
+
 export function prepareThreadOpen(thread: EnvironmentThreadShell) {
   const { environmentId, id, updatedAt } = thread;
   previewTimings?.open(
@@ -19,7 +24,7 @@ export function prepareThreadOpen(thread: EnvironmentThreadShell) {
   environmentThreads.noteShellUpdate(appAtomRegistry, environmentId, id, Date.parse(updatedAt));
   // Bridge the navigation animation with the same subscription the detail route will mount.
   const release = appAtomRegistry.mount(environmentThreads.stateAtom(environmentId, id));
-  setTimeout(release, 1000);
+  setTimeout(release, BRIDGE_NAVIGATION_MS);
 }
 
 function useWarmThread(thread: EnvironmentThreadShell | undefined) {
@@ -39,7 +44,7 @@ function useWarmThread(thread: EnvironmentThreadShell | undefined) {
       lifecycle.remove();
       unsubscribe();
     };
-    const timer = setTimeout(stop, 6000);
+    const timer = setTimeout(stop, WARM_WITHIN_MS);
     const lifecycle = AppState.addEventListener("change", (state) => {
       if (state !== "active") stop();
     });

@@ -23,6 +23,7 @@ export const followPresence = Effect.fn("desktop.memoryWindow.followPresence")(f
     away = !away;
     return away ? input.leave : input.back;
   });
+  // Only "locked" matters here, and Windows reports it whatever the idle seconds are.
   const followLockScreen = Effect.flatMap(powerMonitor.getSystemIdleState(60), (state) => {
     asleep = false;
     locked = state === "locked";

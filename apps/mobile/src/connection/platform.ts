@@ -35,6 +35,7 @@ const mobileNetworkState = createMobileNetworkState({
 });
 
 const processStartedAtMs = Date.now();
+/** A first activation this soon is the launch itself, which connects anyway, not a return. */
 const MOBILE_LAUNCH_ACTIVATION_WITHIN_MS = 5_000;
 
 const layerConnectivity = mobileNetworkState.layerConnectivity;

@@ -30,6 +30,7 @@ const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
 const ROWS_PER_CHUNK = 32;
 const WORK_SLICE_MS = 2;
+/** Leaves part of a 16 ms frame, so opening a long conversation does not freeze the screen. */
 const DECODE_SLICE_NS = 10_000_000n;
 
 const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({

@@ -157,6 +157,7 @@ export function buildWindowsUpdateRecoveryWatchdogScript(): string {
     "  foreach ($i in $Installers) { if ($i.Name -ne 'powershell.exe') { $io += [double]$i.ReadTransferCount + [double]$i.WriteTransferCount } }",
     "  return $io",
     "}",
+    // An app that has not quit after this long is still there to use, so there is nothing to rescue.
     "$exitWatch = [System.Diagnostics.Stopwatch]::StartNew()",
     "$exited = $false",
     "while ($true) {",

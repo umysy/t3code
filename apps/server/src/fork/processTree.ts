@@ -4,7 +4,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { windowsKillJob, type WindowsKillJob } from "../process/windowsJob.ts";
 
+/** This blocks a server that is shutting down, which gets five seconds before it is killed. */
 const TASKKILL_SYNC_TIMEOUT_MS = 3_000;
+/** A query that fails leaves orphans running, which does no harm beyond their memory. */
 const REAP_QUERY_TIMEOUT_MS = 5_000;
 
 function isValidPid(pid: number): boolean {

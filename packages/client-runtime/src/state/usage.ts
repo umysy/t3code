@@ -90,6 +90,7 @@ const limitsRefreshes = new Map<
   }
 >();
 
+/** The server answers as soon as it has the request; the readings follow on their own stream. */
 const LIMITS_REFRESH_TIMEOUT_MS = 5_000;
 
 function withRefreshTimeout<A>(
@@ -147,6 +148,7 @@ export async function refreshUsageLimits<A>(
         result._tag === "Failure"
       )
     ) {
+      // Pages poll every minute. This only stops a second page or a quick return from asking again.
       // oxlint-disable-next-line effecttsgo/global-date -- plain async function that stamps the next allowed automatic refresh
       limitsRefreshAfter.set(environmentId, Date.now() + 30_000);
     }

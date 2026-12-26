@@ -46,6 +46,7 @@ const limitsAutoRefreshAtom = Atom.family((environmentId: EnvironmentId) =>
         void refreshEnvironmentLimits(registry, environmentId, { automatic: true });
     };
     refresh();
+    // An open page follows a running agent. The server decides whether a provider is read again.
     const timer = setInterval(refresh, 60_000);
     const subscription = onAppStateChange((state) => {
       if (state === "active") refresh();

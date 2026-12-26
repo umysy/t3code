@@ -25,6 +25,7 @@ import type {
 } from "../../rpc/http.ts";
 import { createEnvironmentCommand, createEnvironmentQueryAtomFamily } from "../../state/runtime.ts";
 
+/** The server only reads or writes a small file, so a longer wait means it is out of reach. */
 const REQUEST_TIMEOUT_MS = 8_000;
 
 const isRefusal = Schema.is(
