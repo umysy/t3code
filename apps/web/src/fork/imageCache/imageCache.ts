@@ -69,6 +69,20 @@ interface ImageAhead {
   readonly source: () => Promise<ImageSource | null>;
 }
 
+interface Download {
+  readonly version: ImageVersion;
+  readonly blob: Promise<Blob | null>;
+  /** Its image was deleted meanwhile, so it must not come back. */
+  cleared: boolean;
+}
+
+interface RunningAhead {
+  readonly image: ImageAhead;
+  readonly controller: AbortController;
+  /** Its image was deleted, so it does not get another turn. */
+  cleared: boolean;
+}
+
 /** How long recent images took: until the first byte, and from there to the last. */
 interface Link {
   readonly latencyMs: number;
@@ -90,10 +104,10 @@ export function createImageCache(options: ImageCacheOptions) {
   // Newest request first: the reader is where the newest rows mounted.
   let waiting: Array<Entry> = [];
   let waitingAhead: Array<ImageAhead> = [];
-  const runningAhead = new Map<string, AbortController>();
+  const runningAhead = new Map<string, RunningAhead>();
   const refusedAhead = new Set<string>();
-  const downloads = new Map<string, Promise<Blob | null>>();
-  const cleared = new Map<EnvironmentId, number>();
+  const downloads = new Map<string, Download>();
+  const saving = new Set<Promise<void>>();
   const links = new Map<EnvironmentId, Link>();
   let active = 0;
 
@@ -180,23 +194,38 @@ export function createImageCache(options: ImageCacheOptions) {
 
   const downloadId = ({ key, revision }: ImageVersion) => JSON.stringify([key, revision]);
 
-  /** One download per version at a time, saved to disk unless its environment was cleared since. */
+  const save = (version: ImageVersion, blob: Blob) => {
+    const saved: Promise<void> = store
+      .put(version, blob)
+      .catch(() => {})
+      .finally(() => saving.delete(saved));
+    saving.add(saved);
+  };
+
+  /** One download per version at a time, saved to disk unless its image was cleared since. */
   const download = (version: ImageVersion, url: string, signal?: AbortSignal) => {
     const id = downloadId(version);
-    const { environmentId } = version;
     const running = downloads.get(id);
-    if (running) return running;
-    const clearedBefore = cleared.get(environmentId) ?? 0;
-    const started = request(url, environmentId, signal)
-      .catch(() => null)
-      .then((blob) => {
-        if ((cleared.get(environmentId) ?? 0) !== clearedBefore) return null;
-        if (blob !== null) void store.put(version, blob).catch(() => {});
-        return blob;
-      })
-      .finally(() => downloads.delete(id));
+    if (running) return running.blob;
+    const forget = () => {
+      if (downloads.get(id) === started) downloads.delete(id);
+    };
+    const started: Download = {
+      version,
+      cleared: false,
+      blob: request(url, version.environmentId, signal)
+        .catch(() => null)
+        .then((blob) => {
+          if (started.cleared || signal?.aborted) return null;
+          if (blob !== null) save(version, blob);
+          return blob;
+        })
+        .finally(forget),
+    };
     downloads.set(id, started);
-    return started;
+    // An image that scrolls into view now downloads itself instead of sharing this end.
+    signal?.addEventListener("abort", forget, { once: true });
+    return started.blob;
   };
 
   /** The images that the reader looks at and does not see yet. Rows off screen are mounted too. */
@@ -228,14 +257,15 @@ export function createImageCache(options: ImageCacheOptions) {
       if (next === undefined || runningAhead.size >= parallel(next.environmentId)) return;
       waitingAhead.shift();
       if (runningAhead.has(next.key)) continue;
-      const controller = new AbortController();
-      runningAhead.set(next.key, controller);
-      void loadAhead(next, controller.signal)
+      const running = { image: next, controller: new AbortController(), cleared: false };
+      runningAhead.set(next.key, running);
+      const { signal } = running.controller;
+      void loadAhead(next, signal)
         .catch(() => {})
         .finally(() => {
           runningAhead.delete(next.key);
           // It made way for an image on screen.
-          if (controller.signal.aborted) waitingAhead.unshift(next);
+          if (signal.aborted && !running.cleared) waitingAhead.unshift(next);
           pump();
         });
     }
@@ -255,7 +285,9 @@ export function createImageCache(options: ImageCacheOptions) {
     const { key, environmentId, current } = entry;
     if (current === null || isCurrent(entry)) return;
     // The images ahead give the connection to this one, except those that are on screen by now.
-    for (const [ahead, controller] of runningAhead) if (!entries.has(ahead)) controller.abort();
+    for (const [ahead, { controller }] of runningAhead) {
+      if (!entries.has(ahead)) controller.abort();
+    }
     const blob = await download({ key, environmentId, revision: current.revision }, current.url);
     // The file changed again meanwhile, and that version is queued.
     if (entry.current?.revision !== current.revision || isCurrent(entry)) return;
@@ -356,10 +388,22 @@ export function createImageCache(options: ImageCacheOptions) {
 
     /** Deletes the images of a removed environment, or only those that `isImage` picks. */
     clear: async (environmentId: EnvironmentId, isImage?: (key: string) => boolean) => {
-      if (!isImage) cleared.set(environmentId, (cleared.get(environmentId) ?? 0) + 1);
-      for (const entry of entries.values()) {
-        if (entry.environmentId === environmentId && (isImage?.(entry.key) ?? true)) discard(entry);
+      const isCleared = (image: Pick<ImageVersion, "key" | "environmentId">) =>
+        image.environmentId === environmentId && (isImage?.(image.key) ?? true);
+      waitingAhead = waitingAhead.filter((image) => !isCleared(image));
+      for (const running of runningAhead.values()) {
+        if (!isCleared(running.image)) continue;
+        running.cleared = true;
+        running.controller.abort();
       }
+      for (const [id, download] of downloads) {
+        if (!isCleared(download.version)) continue;
+        download.cleared = true;
+        downloads.delete(id);
+      }
+      for (const entry of entries.values()) if (isCleared(entry)) discard(entry);
+      // One that is being written now would land on the disk after the deletion.
+      await Promise.all(saving);
       await store.clear(environmentId, isImage).catch(() => {});
     },
   };

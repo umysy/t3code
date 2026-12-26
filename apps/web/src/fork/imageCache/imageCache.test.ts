@@ -123,10 +123,50 @@ describe("image cache", () => {
     await vi.waitFor(() => expect([...disk.keys()]).toEqual(["shown", "ahead"]));
   });
 
+  it("shows an image that scrolls into view just after its download ahead was interrupted", async () => {
+    const { cache, fetchImage, view } = setup();
+    const started = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<Response>();
+    fetchImage.mockImplementationOnce(() => {
+      started.resolve();
+      return end.promise;
+    });
+    const source = async () => ({ url: "https://host/a", revision: "" });
+    cache.fetchAhead([{ key: "a", environmentId, source }]);
+    await started.promise;
+    await view("shown", "https://host/shown");
+    const image = view("a", "https://host/a");
+    await vi.waitFor(() => expect(fetchImage).toHaveBeenCalledTimes(3));
+    end.reject(new Error("aborted"));
+    expect((await image).image._tag).toBe("Saved");
+  });
+
   it("loads an image it cannot keep from its URL", async () => {
     const { disk, view } = setup({ bytes: 101 });
     expect((await view("a", "https://host/a")).image._tag).toBe("Direct");
     expect(disk.size).toBe(0);
+  });
+
+  it("does not save or start images ahead of a thread that was deleted", async () => {
+    const { cache, disk, fetchImage } = setup();
+    const started = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<Response>();
+    fetchImage.mockImplementationOnce(() => {
+      started.resolve();
+      return end.promise;
+    });
+    const ahead = ["deleted-1", "deleted-2", "deleted-3", "kept"].map((key) => ({
+      key,
+      environmentId,
+      source: async () => ({ url: `https://host/${key}`, revision: "" }),
+    }));
+    cache.fetchAhead([ahead[0]!]);
+    await started.promise;
+    await cache.clear(environmentId, (key) => key.startsWith("deleted"));
+    end.resolve(new Response(new Uint8Array(10), { headers: { "content-type": "image/png" } }));
+    cache.fetchAhead([ahead[3]!]);
+    await vi.waitFor(() => expect([...disk.keys()]).toEqual(["kept"]));
+    expect(fetchImage).toHaveBeenCalledTimes(2);
   });
 
   it("does not save a download that finishes after its environment was removed", async () => {
