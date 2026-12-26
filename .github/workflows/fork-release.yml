@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   windows:
-    if: github.repository == 'umysy/t3code'
+    if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
     runs-on: windows-latest
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
             fork-release/latest.yml
 
   android:
-    if: github.repository == 'umysy/t3code'
+    if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
             T3-Code-Fork-${{ inputs.version }}.apk.sha256
 
   release:
-    if: github.repository == 'umysy/t3code'
+    if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
     needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:

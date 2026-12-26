@@ -8,13 +8,13 @@ The fork workflows keep `umysy/t3code` aware of stable upstream releases and pro
 
 ## Cutting a release
 
-1. Open **Fork release** under Actions and dispatch it with a version such as `0.1.12-fork.1`.
+1. Open **Fork release** under Actions and dispatch it on `fork/main` with a version such as `0.1.12-fork.1`. On any other branch its jobs are skipped.
 2. Wait for the Windows x64 and Android jobs to build and upload their artifacts.
 3. Review the generated draft release and publish it when the owner approves.
 
 The version must match `MAJOR.MINOR.PATCH-fork.N`. The `-fork.N` suffix keeps the build on electron-updater's `latest` channel while allowing normal SemVer ordering between fork releases and upstream versions.
 
-The workflow checks out the dispatched ref, installs dependencies with the shared `setup-ci-deps` action, and builds an unsigned Windows NSIS installer plus a signed Android APK. The release contains the installer, its blockmap, `latest.yml`, and `T3-Code-Fork-<version>.apk`.
+The workflow checks out `fork/main`, installs dependencies with the shared `setup-ci-deps` action, and builds an unsigned Windows NSIS installer plus a signed Android APK. The release contains the installer, its blockmap, `latest.yml`, and `T3-Code-Fork-<version>.apk`.
 
 The desktop auto-update feed points at `umysy/t3code`. Windows SmartScreen can warn because fork installers are unsigned.
 
