@@ -20,18 +20,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_REDIRECTS = 6
-private const val MAX_RECONNECTS = 25
+/** Two to eight minutes without a single byte: the network is gone, not slow. */
+private const val MAX_TRIES_WITHOUT_DATA = 25
 private const val CONNECT_TIMEOUT_MS = 15_000
 private const val READ_TIMEOUT_MS = 10_000
 private const val BUFFER_SIZE_BYTES = 32 * 1024
 private const val PROGRESS_INTERVAL_MS = 500L
-private const val STALL_WARMUP_MS = 3_000L
-private const val STALL_WINDOW_MS = 5_000L
-private const val STALL_MIN_BYTES_PER_SEC = 64L * 1024L
+/** Long enough to even out the bursts of a mobile network. */
+private const val SPEED_WINDOW_MS = 5_000L
+/** What trying a new connection may cost, as a share of the time the download still needs. */
+private const val RECONNECT_SHARE_OF_TIME_LEFT = 0.01
 
-private class DownloadStalledException(message: String) : IOException(message)
+private class SlowConnectionException : IOException("Trying a faster connection.")
 private class DownloadCancelledException : IOException("Download cancelled.")
 private class FatalDownloadException(message: String) : IOException(message)
+
+/**
+ * GitHub can serve one connection at a crawl while a new one is fast, but on a slow network every
+ * connection is slow. So a new one must cost little of the time left at the speed measured now,
+ * and each one that was no faster doubles what the next is taken to cost.
+ */
+private class ConnectionChoice {
+  private var triesWithoutGain = 0
+  private var speedBeforeTry: Long? = null
+
+  fun shouldReconnect(bytesPerSec: Long, remainingBytes: Long, connectMs: Long): Boolean {
+    speedBeforeTry?.let { before ->
+      triesWithoutGain = if (bytesPerSec >= 2 * before) 0 else triesWithoutGain + 1
+    }
+    speedBeforeTry = null
+    val remainingMs = remainingBytes * 1_000.0 / maxOf(1L, bytesPerSec)
+    val costMs = connectMs * Math.pow(2.0, triesWithoutGain.toDouble())
+    if (costMs > remainingMs * RECONNECT_SHARE_OF_TIME_LEFT) return false
+    speedBeforeTry = maxOf(1L, bytesPerSec)
+    return true
+  }
+}
 
 class ForkApkUpdaterModule : Module() {
   private val executor = Executors.newSingleThreadExecutor()
@@ -151,6 +175,8 @@ class ForkApkUpdaterModule : Module() {
 
     var totalBytes = expectedSizeBytes ?: -1L
     var reconnectCount = 0
+    var triesWithoutData = 0
+    val connectionChoice = ConnectionChoice()
 
     while (true) {
       if (cancelled.get()) throw DownloadCancelledException()
@@ -162,9 +188,17 @@ class ForkApkUpdaterModule : Module() {
         partFile.delete()
       }
 
+      val currentOffset = if (partFile.exists()) partFile.length() else 0L
       try {
-        val currentOffset = if (partFile.exists()) partFile.length() else 0L
+        val connectStartedAt = System.currentTimeMillis()
         val connection = openWithRedirects(url, currentOffset)
+        val connectMs = System.currentTimeMillis() - connectStartedAt
+        // Without ranges a new connection would start over.
+        val shouldReconnect = { bytesPerSec: Long, remainingBytes: Long ->
+          (connection.responseCode == HttpURLConnection.HTTP_PARTIAL ||
+            connection.getHeaderField("Accept-Ranges") == "bytes") &&
+            connectionChoice.shouldReconnect(bytesPerSec, remainingBytes, connectMs)
+        }
         activeConnection.set(connection)
         try {
           val code = connection.responseCode
@@ -175,7 +209,7 @@ class ForkApkUpdaterModule : Module() {
               // Server ignored Range header; restart cleanly from byte 0.
               partFile.delete()
             }
-            streamToFile(connection, partFile, append = false, startOffset = 0L, totalBytes = totalBytes, reconnectCount = reconnectCount)
+            streamToFile(connection, partFile, append = false, startOffset = 0L, totalBytes = totalBytes, reconnectCount = reconnectCount, shouldReconnect = shouldReconnect)
           } else if (code == HttpURLConnection.HTTP_PARTIAL) {
             val contentRange = connection.getHeaderField("Content-Range")
             val parsedRange = parseContentRange(contentRange)
@@ -187,7 +221,7 @@ class ForkApkUpdaterModule : Module() {
             } else if (totalBytes <= 0L && connection.contentLengthLong > 0L) {
               totalBytes = currentOffset + connection.contentLengthLong
             }
-            streamToFile(connection, partFile, append = true, startOffset = currentOffset, totalBytes = totalBytes, reconnectCount = reconnectCount)
+            streamToFile(connection, partFile, append = true, startOffset = currentOffset, totalBytes = totalBytes, reconnectCount = reconnectCount, shouldReconnect = shouldReconnect)
           } else if (code == 416) {
             if (expectedSizeBytes != null && currentOffset == expectedSizeBytes) {
               break
@@ -208,29 +242,21 @@ class ForkApkUpdaterModule : Module() {
         if (totalBytes <= 0L || finalLength >= totalBytes) {
           break
         }
-        // Connection closed early before reaching totalBytes: resume on a fresh socket.
-        reconnectCount += 1
-        if (reconnectCount > MAX_RECONNECTS) {
-          throw IOException("Download stopped after $MAX_RECONNECTS reconnect attempts.")
-        }
+        throw IOException("The connection closed early.")
       } catch (error: DownloadCancelledException) {
         throw error
       } catch (error: FatalDownloadException) {
         throw error
-      } catch (error: DownloadStalledException) {
+      } catch (error: SlowConnectionException) {
         reconnectCount += 1
-        if (reconnectCount > MAX_RECONNECTS) {
-          throw IOException("Download stalled too many times ($MAX_RECONNECTS reconnects).")
-        }
-        // Stall reconnect is immediate so we get a fresh TCP socket right away.
       } catch (error: IOException) {
         if (cancelled.get()) throw DownloadCancelledException()
         reconnectCount += 1
-        if (reconnectCount > MAX_RECONNECTS) {
-          throw IOException("Download failed after $MAX_RECONNECTS retries: ${error.message}", error)
+        triesWithoutData = if (partFile.length() > currentOffset) 0 else triesWithoutData + 1
+        if (triesWithoutData >= MAX_TRIES_WITHOUT_DATA) {
+          throw IOException("Download failed after $MAX_TRIES_WITHOUT_DATA tries: ${error.message}", error)
         }
-        val backoffMs = minOf(1_000L * reconnectCount, 5_000L)
-        Thread.sleep(backoffMs)
+        Thread.sleep(minOf(1_000L * triesWithoutData, 5_000L))
       }
     }
 
@@ -301,12 +327,12 @@ class ForkApkUpdaterModule : Module() {
     startOffset: Long,
     totalBytes: Long,
     reconnectCount: Int,
+    shouldReconnect: (bytesPerSec: Long, remainingBytes: Long) -> Boolean,
   ) {
     val buffer = ByteArray(BUFFER_SIZE_BYTES)
     var downloaded = startOffset
-    val connectionStartedAt = System.currentTimeMillis()
-    var lastProgressAt = connectionStartedAt
-    var windowStartedAt = connectionStartedAt
+    var lastProgressAt = System.currentTimeMillis()
+    var windowStartedAt = lastProgressAt
     var windowBytes = 0L
 
     connection.inputStream.use { input ->
@@ -327,11 +353,9 @@ class ForkApkUpdaterModule : Module() {
             emitProgress(downloaded, totalBytes, bytesPerSec, reconnectCount, "downloading")
             lastProgressAt = now
 
-            if (now - connectionStartedAt >= STALL_WARMUP_MS && windowElapsedMs >= STALL_WINDOW_MS) {
-              val remaining = if (totalBytes > 0L) totalBytes - downloaded else Long.MAX_VALUE
-              if (remaining > BUFFER_SIZE_BYTES && bytesPerSec < STALL_MIN_BYTES_PER_SEC) {
-                output.flush()
-                throw DownloadStalledException("Throughput dropped to ${bytesPerSec / 1024} KB/s.")
+            if (windowElapsedMs >= SPEED_WINDOW_MS) {
+              if (totalBytes > downloaded && shouldReconnect(bytesPerSec, totalBytes - downloaded)) {
+                throw SlowConnectionException()
               }
               windowStartedAt = now
               windowBytes = 0L
