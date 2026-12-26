@@ -8,7 +8,7 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`docs/fork/MAINTENANCE.md`**: what the fork carries, where fork hooks live, and how to sync an official release.
 - **`docs/fork/adr/`**: decisions about how the fork is built, released, and kept in step with official releases.
 
-Official T3 Code has no root glossary. Its shared vocabulary is in `docs/internals/glossary.md`; read it for product terms.
+Official T3 Code has no root glossary. Its shared vocabulary is in `docs/internals/00_glossary.md`; read it for product terms.
 
 ## File structure
 
@@ -17,7 +17,7 @@ Official T3 Code has no root glossary. Its shared vocabulary is in `docs/interna
 ├── docs/fork/
 │   ├── GLOSSARY.md           ← fork-only vocabulary
 │   └── adr/                  ← fork-only decisions
-└── docs/internals/glossary.md ← official product vocabulary
+└── docs/internals/00_glossary.md ← official product vocabulary
 ```
 
 Fork documents stay under `docs/fork/` so official updates never conflict with them.
