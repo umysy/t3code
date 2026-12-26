@@ -55,7 +55,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: ["old,new", "new,old"]
+        include:
+          - { part: open, order: "old,new" }
+          - { part: open, order: "new,old" }
+          - { part: emails, order: "old,new" }
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -95,7 +98,7 @@ jobs:
           disk-size: 6144M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: adb install -r phone-open.apk && node scripts/phone-open-test/run.ts --order "${{ matrix.order }}" --out "$RUNNER_TEMP/phone-open"
+          script: adb install -r phone-open.apk && node scripts/phone-open-test/run.ts --part "${{ matrix.part }}" --order "${{ matrix.order }}" --out "$RUNNER_TEMP/phone-open"
       - name: Contact sheets of the recorded openings
         if: always()
         run: |

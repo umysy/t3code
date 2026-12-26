@@ -23,7 +23,7 @@ const CHANGED = [
   "apps/mobile/src/persistence/mobile-preferences.ts",
 ];
 const { values } = NodeUtil.parseArgs({
-  options: { order: { type: "string" }, out: { type: "string" } },
+  options: { order: { type: "string" }, out: { type: "string" }, part: { type: "string" } },
 });
 const OUT = NodePath.resolve(values.out ?? "phone-open");
 const ORDER = (values.order ?? "old,new").split(",") as Array<"old" | "new">;
@@ -224,7 +224,7 @@ const testVersion = Effect.fn("testVersion")(function* (version: "old" | "new") 
     deviceName: "",
     platform: "android",
     forgetOtherEnvironments: true,
-    longTurns: 40,
+    longTurns: values.part === "emails" ? 1 : 40,
     environment: {
       serverEnv: {
         T3_TEST_FAKE_CMA: "1",
@@ -239,6 +239,17 @@ const testVersion = Effect.fn("testVersion")(function* (version: "old" | "new") 
     },
   });
   yield* Effect.gen(function* () {
+    if (values.part === "emails") {
+      yield* emails(session, version).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            append("errors.jsonl", { version, phase: "emails", error: error.message });
+            yield* Console.log(`${version} emails: ${error.message}`);
+          }),
+        ),
+      );
+      return;
+    }
     const threads = [
       { id: session.longThread, title: session.longTitle },
       { id: yield* session.env.longThread("Middle test thread", 18), title: "Middle test thread" },
@@ -273,14 +284,6 @@ const testVersion = Effect.fn("testVersion")(function* (version: "old" | "new") 
     yield* round("restarted");
     yield* session.relaunch;
     yield* round("restarted");
-    yield* emails(session, version).pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          append("errors.jsonl", { version, phase: "emails", error: error.message });
-          yield* Console.log(`${version} emails: ${error.message}`);
-        }),
-      ),
-    );
     yield* session.relaunch;
     yield* round("video");
   }).pipe(
