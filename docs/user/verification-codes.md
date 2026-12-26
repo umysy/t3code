@@ -37,6 +37,8 @@ Before the first unlock, T3 Code asks you to choose **Erase and continue**. From
 - System notifications only say **"A thread needs your attention"**.
 - A computer that was paired by an older version of T3 Code has to be paired once more: choose **Pair again**, then create a pairing link with **Code required** on the other machine.
 
+If T3 Code can't erase what it saved before, it says so where you enter the code and tries again each time the computer locks or sleeps, and when T3 Code starts.
+
 An ordinary web browser does not erase its storage and can briefly show saved content before it is refused, so use the T3 Code desktop app on a shared or work computer.
 
 ## Wrong codes

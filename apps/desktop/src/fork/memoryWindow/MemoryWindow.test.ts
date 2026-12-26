@@ -145,6 +145,22 @@ describe("MemoryWindow", () => {
       ),
   );
 
+  it.effect("says when the disk could not be erased, until a later window managed to", () =>
+    inTemporaryHome((home) =>
+      withApp(home, ({ memoryWindow, disk }) =>
+        Effect.gen(function* () {
+          yield* memoryWindow.setHosts(wanted);
+          disk.erased.mockRejectedValueOnce(new Error("in use"));
+          yield* memoryWindow.openSession;
+          assert.isTrue(memoryWindow.isActive());
+          assert.isTrue(memoryWindow.eraseFailed());
+          yield* memoryWindow.openSession;
+          assert.isFalse(memoryWindow.eraseFailed());
+        }),
+      ),
+    ),
+  );
+
   it.effect("stays off the disk when it cannot read which machines want a code", () =>
     inTemporaryHome((home) =>
       Effect.gen(function* () {

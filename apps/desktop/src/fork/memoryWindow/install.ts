@@ -53,10 +53,15 @@ const install = Effect.gen(function* () {
   yield* ipc.handleSync(
     DesktopIpc.makeSyncIpcMethod({
       channel: Channels.START_CHANNEL,
-      result: Schema.Struct({ active: Schema.Boolean, appearance: Appearance }),
+      result: Schema.Struct({
+        active: Schema.Boolean,
+        eraseFailed: Schema.Boolean,
+        appearance: Appearance,
+      }),
       handler: () =>
         Effect.sync(() => ({
           active: memoryWindow.isActive(),
+          eraseFailed: memoryWindow.eraseFailed(),
           appearance: memoryWindow.appearance(),
         })),
     }),

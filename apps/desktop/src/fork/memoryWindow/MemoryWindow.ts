@@ -39,6 +39,8 @@ export interface MemoryWindow {
   readonly isChangingWindows: () => boolean;
   /** Whether the current app window stores nothing on disk. */
   readonly isActive: () => boolean;
+  /** Whether the disk still holds what was saved before; each window that opens tries again. */
+  readonly eraseFailed: () => boolean;
   /** Also forgets what this session holds when the person leaves, if they use a memory window. */
   readonly forgetWithWindow: (session: Electron.Session) => void;
   readonly appearance: () => Appearance;
@@ -61,6 +63,7 @@ const noop: MemoryWindow = {
   untilBack: Effect.void,
   isChangingWindows: () => false,
   isActive: () => false,
+  eraseFailed: () => false,
   forgetWithWindow: () => undefined,
   appearance: () => ({}),
   keepAppearance: () => Effect.void,
@@ -195,6 +198,7 @@ const make = Effect.fn("desktop.memoryWindow.make")(function* (
     untilBack: present.await,
     isChangingWindows: () => changing > 0,
     isActive: () => active,
+    eraseFailed: () => active && !saved.diskErased,
     forgetWithWindow: (session) => {
       if (active && !sessions.includes(session)) sessions.push(session);
     },

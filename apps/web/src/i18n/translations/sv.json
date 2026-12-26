@@ -12275,6 +12275,7 @@
   "8199deb7ae65312b": "Överordnad tråd",
   "819b8358f449c6c2": "Radhöjd",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
+  "15ab0a01df708423": "T3 Code kunde inte radera konversationerna som tidigare sparats på den här datorn. Det försöker igen varje gång datorn låses eller försätts i viloläge, och när T3 Code startar.",
   "5878cfc18fa63e8f": [
     "Innan du låser upp ",
     {

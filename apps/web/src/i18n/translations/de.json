@@ -12379,6 +12379,7 @@
   "8199deb7ae65312b": "Übergeordneter Thread",
   "819b8358f449c6c2": "Zeilenhöhe",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
+  "15ab0a01df708423": "T3 Code konnte die Unterhaltungen, die es zuvor auf diesem Computer gespeichert hat, nicht löschen. Es versucht es jedes Mal erneut, wenn dieser Computer gesperrt wird oder in den Ruhezustand wechselt, und beim Start von T3 Code.",
   "5878cfc18fa63e8f": [
     "Bevor du ",
     {

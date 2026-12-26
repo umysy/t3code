@@ -9,8 +9,9 @@ export function startMemoryWindow(
   ipcRenderer: Pick<Electron.IpcRenderer, "sendSync" | "invoke">,
 ): DesktopMemoryWindow {
   const storage = window.localStorage;
-  const start: { active?: boolean; appearance?: Record<string, string> } | undefined =
-    ipcRenderer.sendSync(Channels.START_CHANNEL);
+  const start:
+    | { active?: boolean; eraseFailed?: boolean; appearance?: Record<string, string> }
+    | undefined = ipcRenderer.sendSync(Channels.START_CHANNEL);
   const active = start?.active === true;
   if (active) {
     for (const [key, value] of Object.entries(start?.appearance ?? {})) storage.setItem(key, value);
@@ -34,6 +35,7 @@ export function startMemoryWindow(
 
   return {
     active,
+    eraseFailed: start?.eraseFailed === true,
     setHosts: (hosts) => {
       // The answer can be that this window goes away.
       keepAppearance();

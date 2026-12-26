@@ -10,6 +10,7 @@ it.effect("keeps its key when the desktop app opens a window with empty storage"
     let kept: string | null = null;
     const memoryWindow: DesktopMemoryWindow = {
       active: true,
+      eraseFailed: false,
       setHosts: async () => undefined,
       getDeviceKey: async () => kept,
       setDeviceKey: async (key) => {

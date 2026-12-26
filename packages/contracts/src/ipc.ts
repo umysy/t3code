@@ -1131,6 +1131,8 @@ export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 /** fork hook: an app window that stores nothing on disk, for machines that want a verification code. */
 export interface DesktopMemoryWindow {
   readonly active: boolean;
+  /** Whether this computer's disk still holds conversations from before `active`. */
+  readonly eraseFailed: boolean;
   /**
    * Which machines want a code from this device; those in neither list keep what was said before.
    * Once one does, the ordinary window is erased and opens again with its storage in memory.

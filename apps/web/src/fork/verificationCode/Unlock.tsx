@@ -25,7 +25,7 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { memoryWindowBridge } from "../memoryWindow/bridge";
-import { EraseStorageNotice } from "../memoryWindow/EraseStorageNotice";
+import { EraseFailedNotice, EraseStorageNotice } from "../memoryWindow/EraseStorageNotice";
 import { PairAgainNotice } from "./PairAgainNotice";
 import { environmentUnlock, mustPairAgainAtom, useLockedHosts } from "./state";
 import { UnlockForm } from "./UnlockForm";
@@ -44,7 +44,10 @@ function Unlock(props: LockedHostProps) {
   return memoryWindow?.active === false ? (
     <EraseStorageNotice host={props.host} memoryWindow={memoryWindow} />
   ) : (
-    <EnterCode {...props} />
+    <>
+      {memoryWindow?.eraseFailed ? <EraseFailedNotice /> : null}
+      <EnterCode {...props} />
+    </>
   );
 }
 

@@ -5,12 +5,27 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { T, Var } from "gt-react";
 import { useState } from "react";
 
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { codeHostsAtom } from "./codeHosts";
 import { readDeviceKey } from "./deviceKey";
 
 /** Versions that left the key to the window's storage could not export it. */
 const pairedByOlderVersionAtom = Atom.make(readDeviceKey.pipe(Effect.map((key) => key === null)));
+
+/** Shows with each unlock while the disk still holds what should be gone. */
+export function EraseFailedNotice() {
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        <T>
+          T3 Code couldn’t erase the conversations it saved on this computer before. It tries again
+          each time this computer locks or sleeps, and when T3 Code starts.
+        </T>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 /** Comes before the first code: a window that shows a locked machine stores nothing on disk. */
 export function EraseStorageNotice({
