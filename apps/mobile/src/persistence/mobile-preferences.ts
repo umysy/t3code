@@ -202,6 +202,8 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   /** Fork: Usage → Limits account sort per provider driver. */
   readonly forkUsageAccountSort?: Readonly<Record<string, string>>;
+  /** Fork: Usage → Limits shows full account emails. */
+  readonly forkUsageEmailsRevealed?: boolean;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -320,6 +322,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     labsWarningAccepted?: boolean;
     workflowQuestionKind?: string;
     forkUsageAccountSort?: Readonly<Record<string, string>>;
+    forkUsageEmailsRevealed?: boolean;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
@@ -543,6 +546,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
         (entry): entry is [string, string] => typeof entry[1] === "string",
       ),
     );
+  }
+  if (typeof parsed.forkUsageEmailsRevealed === "boolean") {
+    preferences.forkUsageEmailsRevealed = parsed.forkUsageEmailsRevealed;
   }
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;

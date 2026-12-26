@@ -812,7 +812,8 @@ export function UsageAccountMatrixSection({
   const sortPreferences = AsyncResult.isSuccess(preferences)
     ? (preferences.value.forkUsageAccountSort ?? {})
     : {};
-  const [revealed, setRevealed] = useState(false);
+  const revealed =
+    AsyncResult.isSuccess(preferences) && preferences.value.forkUsageEmailsRevealed === true;
   if (groups.length === 0) return null;
   return (
     <RevealEmail value={revealed}>
@@ -820,7 +821,7 @@ export function UsageAccountMatrixSection({
         {accounts.some((account) => account.email || account.displayName?.includes("@")) ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => setRevealed((value) => !value)}
+            onPress={() => void savePreferences({ forkUsageEmailsRevealed: !revealed })}
             className="min-h-11 flex-row items-center gap-2 self-end px-2 active:opacity-60"
           >
             <SymbolView
