@@ -83,13 +83,25 @@ export function parseWindowsChildPids(stdout: string, excludePid: number): Reado
   return [...pids];
 }
 
+/** The clock that Windows stamps process creation with, in epoch milliseconds. */
+// oxlint-disable-next-line effecttsgo/global-date -- the spawn pool runs outside Effect and compares this with the system's own timestamps
+export const systemTime = () => Date.now();
+
+/** A process that ended, with when it ran in epoch milliseconds. */
+interface EndedProcess {
+  readonly pid: number;
+  readonly startedAt: number;
+  readonly endedAt: number;
+}
+
 /**
  * When a Windows CLI process exits on its own, `taskkill /pid <cli> /T` can no longer find the
  * exited parent, so detached grandchildren would survive. Query any still-running processes whose
- * ParentProcessId equals the exited parent and kill each of their trees.
+ * ParentProcessId equals the exited parent and kill each of their trees. Windows reuses process
+ * ids, so one that started before or after the parent ran belongs to another program.
  */
 export function reapWindowsDirectChildren(
-  parentPid: number,
+  { pid: parentPid, startedAt, endedAt }: EndedProcess,
   killChildTree: (childPid: number) => void,
   onDone?: () => void,
 ): void {
@@ -97,7 +109,7 @@ export function reapWindowsDirectChildren(
     onDone?.();
     return;
   }
-  const command = `Get-CimInstance Win32_Process -Filter "ParentProcessId = ${parentPid}" | Select-Object -ExpandProperty ProcessId`;
+  const command = `Get-CimInstance Win32_Process -Filter "ParentProcessId = ${parentPid}" | Where-Object { $created = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(); $created -ge ${startedAt} -and $created -le ${endedAt} } | Select-Object -ExpandProperty ProcessId`;
   try {
     const child = NodeChildProcess.execFile(
       windowsSystem32Path(process.env, "WindowsPowerShell\\v1.0\\powershell.exe"),

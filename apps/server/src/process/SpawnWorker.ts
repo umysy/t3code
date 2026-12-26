@@ -14,6 +14,7 @@ import {
   killWindowsProcessTreeSync,
   reapWindowsDirectChildren,
   registerWindowsExitTreeCleanup,
+  systemTime,
   terminateWindowsJob,
 } from "../fork/processTree.ts";
 
@@ -192,6 +193,7 @@ class WorkerChild
   killsTree = false;
   pendingTreeKill = false;
   treeKilled = false;
+  readonly startedAt = systemTime(); // fork hook
   readonly #writes = new Map<number, Array<(error?: Error | null) => void>>();
   readonly #finals = new Map<number, (error?: Error | null) => void>();
   readonly #paused = new Set<number>();
@@ -443,8 +445,9 @@ class SpawnWorker {
         ) {
           child.treeKilled = true;
           terminateWindowsJob(`spawn-${child.id}`);
-          reapWindowsDirectChildren(child.pid, (descendantPid) =>
-            this.pool.killTree(descendantPid, () => {}),
+          reapWindowsDirectChildren(
+            { pid: child.pid, startedAt: child.startedAt, endedAt: systemTime() },
+            (descendantPid) => this.pool.killTree(descendantPid, () => {}),
           );
         }
         break;

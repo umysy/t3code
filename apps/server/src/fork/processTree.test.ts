@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the test needs a process that the spawn worker does not own.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -16,6 +18,7 @@ import {
   killWindowsProcessTreeSync,
   parseWindowsChildPids,
   reapWindowsDirectChildren,
+  systemTime,
   terminateWindowsJob,
 } from "./processTree.ts";
 
@@ -91,6 +94,7 @@ describe("fork Windows process tree cleanup", () => {
     "reaps a detached grandchild after its Windows parent exits on its own",
     () =>
       Effect.gen(function* () {
+        const startedAt = systemTime();
         const cli = SpawnWorker.spawnPiped(
           process.execPath,
           [
@@ -110,15 +114,50 @@ describe("fork Windows process tree cleanup", () => {
         yield* Effect.promise(() => exitPromise);
         expect(grandchildPid).toBeGreaterThan(1);
 
-        const parentPid = cli.pid ?? 0;
+        const parent = { pid: cli.pid ?? 0, startedAt, endedAt: systemTime() };
         yield* Effect.promise(
           () =>
             new Promise<void>((resolve) => {
-              reapWindowsDirectChildren(parentPid, killWindowsProcessTreeSync, resolve);
+              reapWindowsDirectChildren(parent, killWindowsProcessTreeSync, resolve);
             }),
         );
 
         expect(killIfAlive(grandchildPid)).toBe(false);
+      }),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+    "spares a process whose Windows parent had the same process id at another time",
+    () =>
+      Effect.promise(async () => {
+        const startedAt = systemTime();
+        const orphan = NodeChildProcess.spawn(process.execPath, ["-e", "setInterval(()=>{},1e3)"], {
+          stdio: "ignore",
+        });
+        try {
+          const endedAt = await new Promise<number>((resolve) => {
+            orphan.once("spawn", () => resolve(systemTime()));
+          });
+          const reap = (from: number, to: number) =>
+            new Promise<ReadonlyArray<number>>((resolve) => {
+              const reaped: Array<number> = [];
+              reapWindowsDirectChildren(
+                { pid: process.pid, startedAt: from, endedAt: to },
+                (child) => void reaped.push(child),
+                () => resolve(reaped),
+              );
+            });
+          const [before, during, after] = await Promise.all([
+            reap(0, startedAt - 1_000),
+            reap(startedAt - 1_000, endedAt + 1_000),
+            reap(endedAt + 1_000, endedAt + 2_000),
+          ]);
+          expect(before).not.toContain(orphan.pid);
+          expect(during).toContain(orphan.pid);
+          expect(after).not.toContain(orphan.pid);
+        } finally {
+          orphan.kill();
+        }
       }),
   );
 
