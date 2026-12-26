@@ -123,7 +123,7 @@ describe("windowsUpdaterResilience", () => {
           SystemRoot: "C:\\Windows",
           TEMP: "C:\\Users\\agent\\.t3\\projects\\bad\\temp",
         },
-        timeoutSeconds: 120,
+        stallSeconds: 120,
         spawn,
       }),
     ).toBe(true);
@@ -151,7 +151,7 @@ describe("windowsUpdaterResilience", () => {
             "C:\\Users\\agent\\AppData\\Local\\Programs\\t3code\\T3 Code Fork.exe",
           T3_WATCHDOG_INSTALLER_PATH:
             "C:\\Users\\agent\\AppData\\Local\\t3code-updater\\pending\\T3-Code-0.1.13-fork.7-x64.exe",
-          T3_WATCHDOG_TIMEOUT_SEC: "120",
+          T3_WATCHDOG_STALL_SEC: "120",
         }),
       }),
     );
@@ -165,7 +165,7 @@ describe("windowsUpdaterResilience", () => {
     expect(script).toContain("agent-device");
     expect(script).toContain("[System.Diagnostics.Stopwatch]::StartNew()");
     expect(script).toContain("@(Find-ActiveInstallers -Procs $procs)");
-    expect(script).toContain("deadline_exceeded killing stalled installers=");
+    expect(script).toContain("killing stalled installers=");
     expect(script).toContain("restoring_rollback");
     expect(script).toContain("ELECTRON_RUN_AS_NODE");
     expect(script).toContain("SessionId");
@@ -230,7 +230,7 @@ describe("windowsUpdaterResilience", () => {
             T3_WATCHDOG_OLD_PID: "100",
             T3_WATCHDOG_EXE_PATH: "C:\\Apps\\Fork\\T3 Code Fork.exe",
             T3_WATCHDOG_INSTALLER_PATH: "C:\\Temp\\custom-installer.exe",
-            T3_WATCHDOG_TIMEOUT_SEC: "180",
+            T3_WATCHDOG_STALL_SEC: "180",
           },
         },
       ).trim();

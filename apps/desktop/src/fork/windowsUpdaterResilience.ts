@@ -84,14 +84,20 @@ export function sanitizeWindowsUpdaterTempEnv(
   };
 }
 
+/**
+ * How long an installer may write nothing before it counts as stuck, however long it takes in all.
+ * As long as DesktopUpdates gives an install (INSTALL_APPLY_GRACE_MS): Defender can hold a file.
+ */
+const INSTALLER_STALL_SECONDS = 5 * 60;
+
 export function buildWindowsUpdateRecoveryWatchdogScript(): string {
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
     "$oldPid = [int]$env:T3_WATCHDOG_OLD_PID",
     "$exePath = $env:T3_WATCHDOG_EXE_PATH",
     "$installerPath = $env:T3_WATCHDOG_INSTALLER_PATH",
-    "$timeoutSec = [int]$env:T3_WATCHDOG_TIMEOUT_SEC",
-    "if (-not $exePath -or $timeoutSec -le 0) { exit 0 }",
+    "$stallSec = [int]$env:T3_WATCHDOG_STALL_SEC",
+    "if (-not $exePath -or $stallSec -le 0) { exit 0 }",
     "$startedAt = Get-Date",
     "$sessionId = (Get-Process -Id $PID -ErrorAction SilentlyContinue).SessionId",
     "$instDir = [IO.Path]::GetDirectoryName($exePath)",
@@ -144,6 +150,13 @@ export function buildWindowsUpdateRecoveryWatchdogScript(): string {
     "  foreach ($t in $tracked) { $knownInstallerPids[[int]$t.ProcessId] = $t.CreationDate }",
     "  return @($tracked)",
     "}",
+    // The rollback guard is a PowerShell that polls until the installer ends, so it is no progress.
+    "function Measure-InstallerIo {",
+    "  param([object[]]$Installers)",
+    "  $io = [double]0",
+    "  foreach ($i in $Installers) { if ($i.Name -ne 'powershell.exe') { $io += [double]$i.ReadTransferCount + [double]$i.WriteTransferCount } }",
+    "  return $io",
+    "}",
     "$exitWatch = [System.Diagnostics.Stopwatch]::StartNew()",
     "$exited = $false",
     "while ($true) {",
@@ -156,7 +169,8 @@ export function buildWindowsUpdateRecoveryWatchdogScript(): string {
     "  Start-Sleep -Seconds 1",
     "}",
     "if (-not $exited) { exit 0 }",
-    "$installWatch = [System.Diagnostics.Stopwatch]::StartNew()",
+    "$stallWatch = [System.Diagnostics.Stopwatch]::StartNew()",
+    "$lastIo = -1",
     "$idleTicks = 0",
     "$timedOutWithInstaller = $false",
     "while ($true) {",
@@ -164,25 +178,28 @@ export function buildWindowsUpdateRecoveryWatchdogScript(): string {
     "  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
     "  if (Find-NewDesktopMain -Procs $procs) { exit 0 }",
     "  $installers = @(Find-ActiveInstallers -Procs $procs)",
-    "  if ($installWatch.Elapsed.TotalSeconds -ge $timeoutSec) {",
-    "    if ($installers.Count -gt 0) {",
-    "      $timedOutWithInstaller = $true",
-    "      Write-WatchdogLog ('deadline_exceeded killing stalled installers=' + (($installers | ForEach-Object { $_.ProcessId }) -join ','))",
-    "      foreach ($inst in $installers) { Stop-Process -Id $inst.ProcessId -Force -ErrorAction SilentlyContinue }",
-    "      for ($w = 0; $w -lt 15; $w++) {",
-    "        Start-Sleep -Seconds 1",
-    "        $checkProcs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
-    "        if (@(Find-ActiveInstallers -Procs $checkProcs).Count -eq 0) { break }",
-    "      }",
-    "    }",
-    "    break",
-    "  }",
-    "  if ($installers.Count -gt 0) {",
-    "    $idleTicks = 0",
+    "  if ($installers.Count -eq 0) {",
+    "    $idleTicks++",
+    "    if ($idleTicks -ge 2) { break }",
     "    continue",
     "  }",
-    "  $idleTicks++",
-    "  if ($idleTicks -ge 2) { break }",
+    "  $idleTicks = 0",
+    "  $io = Measure-InstallerIo -Installers $installers",
+    "  if ($io -ne $lastIo) {",
+    "    $lastIo = $io",
+    "    $stallWatch.Restart()",
+    "    continue",
+    "  }",
+    "  if ($stallWatch.Elapsed.TotalSeconds -lt $stallSec) { continue }",
+    "  $timedOutWithInstaller = $true",
+    "  Write-WatchdogLog ('killing stalled installers=' + (($installers | ForEach-Object { $_.ProcessId }) -join ','))",
+    "  foreach ($inst in $installers) { Stop-Process -Id $inst.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "  for ($w = 0; $w -lt 15; $w++) {",
+    "    Start-Sleep -Seconds 1",
+    "    $checkProcs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
+    "    if (@(Find-ActiveInstallers -Procs $checkProcs).Count -eq 0) { break }",
+    "  }",
+    "  break",
     "}",
     "$finalProcs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
     "if (-not (Find-NewDesktopMain -Procs $finalProcs) -and @(Find-ActiveInstallers -Procs $finalProcs).Count -eq 0) {",
@@ -225,7 +242,7 @@ export function spawnWindowsUpdateRecoveryWatchdog(options?: {
   readonly execPath?: string;
   readonly installerPath?: string | undefined;
   readonly env?: NodeJS.ProcessEnv;
-  readonly timeoutSeconds?: number;
+  readonly stallSeconds?: number;
   readonly spawn?: typeof NodeChildProcess.spawn;
 }): boolean {
   const platform = options?.platform ?? HostProcess.Platform.defaultValue();
@@ -268,7 +285,7 @@ export function spawnWindowsUpdateRecoveryWatchdog(options?: {
           T3_WATCHDOG_OLD_PID: String(options?.pid ?? process.pid),
           T3_WATCHDOG_EXE_PATH: execPath,
           ...(options?.installerPath ? { T3_WATCHDOG_INSTALLER_PATH: options.installerPath } : {}),
-          T3_WATCHDOG_TIMEOUT_SEC: String(options?.timeoutSeconds ?? 180),
+          T3_WATCHDOG_STALL_SEC: String(options?.stallSeconds ?? INSTALLER_STALL_SECONDS),
         },
       },
     );
