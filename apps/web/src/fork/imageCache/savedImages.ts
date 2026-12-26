@@ -2,6 +2,7 @@ import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts"
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { type RefObject, useEffect, useSyncExternalStore } from "react";
 
+import { heldImageUrls } from "./heldImageUrls";
 import { createImageCache, type ImageCache } from "./imageCache";
 import { createImageStore } from "./imageStore";
 
@@ -17,7 +18,7 @@ const start = (): ImageCache | null => {
     }),
     fetch: (url, init) => fetch(url, init),
     createObjectUrl: (blob) => URL.createObjectURL(blob),
-    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+    revokeObjectUrl: heldImageUrls.revoke,
   });
   window.addEventListener(
     "error",

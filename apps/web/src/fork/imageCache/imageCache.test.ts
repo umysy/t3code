@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { createHeldImageUrls } from "./heldImageUrls";
 import { createImageCache, type ImageStore } from "./imageCache";
 import { imageBudget } from "./imageStore";
 
@@ -45,6 +46,17 @@ function setup(options: { readonly bytes?: number } = {}) {
 }
 
 describe("image cache", () => {
+  it("keeps the images of an open preview until it closes", () => {
+    const revoked: Array<string> = [];
+    const urls = createHeldImageUrls((url) => void revoked.push(url));
+    urls.hold(["blob:shown"]);
+    urls.revoke("blob:shown");
+    urls.revoke("blob:other");
+    expect(revoked).toEqual(["blob:other"]);
+    urls.hold([]);
+    expect(revoked).toEqual(["blob:other", "blob:shown"]);
+  });
+
   it("downloads an image once, whatever its URL is later", async () => {
     const { disk, fetchImage, view } = setup();
     const first = await view("a", "https://host/1");
