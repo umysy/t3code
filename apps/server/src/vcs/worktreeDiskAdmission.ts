@@ -1,173 +1,157 @@
-// oxlint-disable effecttsgo/node-builtin-import -- fs.statfs provides native O(1) volume free-space inspection without recursive directory walks.
+// oxlint-disable effecttsgo/node-builtin-import -- only fs.statfs reports free space without walking a directory
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-
-const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
-
-const DEFAULT_WORKTREE_MIN_FREE_BYTES = 4 * GIB;
-const DEFAULT_WORKTREE_RESERVATION_BYTES = 512 * MIB;
 
 export class WorktreeDiskSpaceError extends Schema.TaggedError<WorktreeDiskSpaceError>()(
   "WorktreeDiskSpaceError",
   {
     targetPath: Schema.String,
     volumePath: Schema.String,
+    /** What other checkouts that are still being written have left free. */
     availableBytes: Schema.Number,
-    reservedBytes: Schema.Number,
-    requiredFreeBytes: Schema.Number,
-    detail: Schema.String,
+    checkoutBytes: Schema.Number,
+    databaseBytes: Schema.Number,
   },
 ) {
   override get message(): string {
-    return this.detail;
+    const keep =
+      this.databaseBytes === 0
+        ? ""
+        : ` and ${formatGiB(this.databaseBytes)} GiB must stay free for T3 Code to back up and compact its database`;
+    return (
+      `Not enough free disk space on "${this.volumePath}" to create a worktree: ` +
+      `${formatGiB(this.availableBytes)} GiB is free, the checkout needs ${formatGiB(this.checkoutBytes)} GiB${keep}. ` +
+      `Free disk space or run Storage Cleanup (Settings → Maintenance → Cleanup) and try again.`
+    );
   }
 }
 
-export interface DiskSpaceProbeResult {
-  readonly volumeKey: string;
-  readonly volumePath: string;
+const formatGiB = (bytes: number) => (Math.max(0, bytes) / 1024 ** 3).toFixed(2);
+
+export interface Volume {
+  /** Tells volumes apart, as `fs.stat` reports it. */
+  readonly device: number;
+  readonly path: string;
   readonly availableBytes: number;
+  readonly blockBytes: number;
 }
 
-export type DiskSpaceProbe = (targetPath: string) => Promise<DiskSpaceProbeResult | undefined>;
-
-export interface WorktreeDiskAdmissionOptions {
-  readonly minFreeBytes?: number | undefined;
-  readonly reservationBytes?: number | undefined;
-  readonly probe?: DiskSpaceProbe | undefined;
-}
-
-const formatGiB = (bytes: number) => (Math.max(0, bytes) / GIB).toFixed(2);
-
-const parseEnvMiB = (name: string, fallbackBytes: number): number => {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === "") return fallbackBytes;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) return fallbackBytes;
-  return Math.floor(parsed * MIB);
-};
-
-/**
- * Resolves the nearest existing ancestor of `targetPath` and reads its volume's available space
- * via native `fs.statfs` (O(1), < 50 ms). Returns `undefined` when volume stats are unavailable.
- */
-export const probeVolumeAvailableSpace: DiskSpaceProbe = async (targetPath) => {
+/** The volume that holds `targetPath`, which may not exist yet. */
+export async function readVolume(targetPath: string): Promise<Volume | undefined> {
   let current = NodePath.resolve(targetPath);
-  for (let depth = 0; depth < 64; depth += 1) {
+  while (true) {
     try {
-      const stats = await NodeFSP.statfs(current);
-      const blockSize = Number(stats.bsize);
-      const availableBlocks = Number(stats.bavail);
-      if (!Number.isFinite(blockSize) || !Number.isFinite(availableBlocks)) {
-        return undefined;
-      }
-      const root = NodePath.parse(current).root || current;
-      // oxlint-disable-next-line t3code/no-global-process-runtime -- The Promise-based probe runs outside the Effect runtime.
-      const volumeKey = process.platform === "win32" ? root.toLowerCase() : root;
+      const [{ dev }, stats] = await Promise.all([NodeFSP.stat(current), NodeFSP.statfs(current)]);
       return {
-        volumeKey,
-        volumePath: root,
-        availableBytes: Math.max(0, blockSize * availableBlocks),
+        device: dev,
+        path: NodePath.parse(current).root,
+        availableBytes: stats.bavail * stats.bsize,
+        blockBytes: stats.bsize,
       };
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
-        return undefined;
-      }
       const parent = NodePath.dirname(current);
-      if (parent === current) return undefined;
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return undefined;
       current = parent;
     }
   }
-  return undefined;
-};
+}
 
 /**
- * Tracks in-flight worktree creation reservations per volume so concurrent creations near the
- * free-space floor cannot oversell the disk.
+ * How much the database takes on `device`. A backup before an update and a compaction each write
+ * it once more, so a disk filled past this could neither update T3 Code nor be cleaned up.
  */
-export function makeWorktreeDiskAdmissionGate(defaults?: WorktreeDiskAdmissionOptions) {
-  const reservedByVolume = new Map<string, number>();
+export async function databaseBytesOn(device: number, databasePath: string): Promise<number> {
+  // SQLite keeps the WAL beside the resolved file, not beside a symlink to it.
+  const resolved = await NodeFSP.realpath(databasePath).catch(() => databasePath);
+  const files = await Promise.all(
+    [resolved, `${resolved}-wal`].map((file) => NodeFSP.stat(file).catch(() => undefined)),
+  );
+  return files.reduce(
+    (total, file) => total + (file !== undefined && file.dev === device ? file.size : 0),
+    0,
+  );
+}
 
-  const releaseReservation = (volumeKey: string, bytes: number) => {
-    if (bytes <= 0) return;
-    const current = reservedByVolume.get(volumeKey) ?? 0;
-    const next = current - bytes;
-    if (next <= 0) reservedByVolume.delete(volumeKey);
-    else reservedByVolume.set(volumeKey, next);
-  };
+/** Prints the size of each file in a commit or tree. Git before 2.36 refuses the format. */
+export const checkoutSizeArgs = (tree: string) => [
+  "ls-tree",
+  "-r",
+  "--full-tree",
+  "--format=%(objectsize)",
+  tree,
+];
 
-  const withAdmission = <A, E, R>(
-    targetPath: string,
+/** What those files take on a disk that hands out whole blocks. */
+export function checkoutBytes(sizes: string, blockBytes: number): number {
+  let total = 0;
+  for (const line of sizes.split("\n")) {
+    // A submodule has no size.
+    const size = Number(line);
+    if (size > 0) total += Math.ceil(size / blockBytes) * blockBytes;
+  }
+  return total;
+}
+
+export interface WorktreeCheckout {
+  readonly targetPath: string;
+  readonly databasePath: string;
+  /** What the checkout will write, or 0 when that is unknown. */
+  readonly bytes: (blockBytes: number) => Effect.Effect<number>;
+}
+
+/** Refuses a checkout the disk cannot hold, counting the ones that are still being written. */
+export function makeWorktreeDiskAdmissionGate(
+  probe: {
+    readonly volume: typeof readVolume;
+    readonly databaseBytes: typeof databaseBytesOn;
+  } = { volume: readVolume, databaseBytes: databaseBytesOn },
+) {
+  const reservedByDevice = new Map<number, number>();
+  const readTarget = (targetPath: string) =>
+    Effect.promise(() => probe.volume(targetPath).catch(() => undefined));
+
+  const withAdmission = Effect.fn("WorktreeDiskAdmission.withAdmission")(function* <A, E, R>(
+    checkout: WorktreeCheckout,
     effect: Effect.Effect<A, E, R>,
-    options?: WorktreeDiskAdmissionOptions,
-  ): Effect.Effect<A, E | WorktreeDiskSpaceError, R> => {
-    const minFreeBytes =
-      options?.minFreeBytes ??
-      defaults?.minFreeBytes ??
-      parseEnvMiB("T3CODE_WORKTREE_MIN_FREE_MIB", DEFAULT_WORKTREE_MIN_FREE_BYTES);
-    const reservationBytes =
-      options?.reservationBytes ??
-      defaults?.reservationBytes ??
-      parseEnvMiB("T3CODE_WORKTREE_RESERVATION_MIB", DEFAULT_WORKTREE_RESERVATION_BYTES);
-    const probe = options?.probe ?? defaults?.probe ?? probeVolumeAvailableSpace;
-
-    if (minFreeBytes <= 0 && reservationBytes <= 0) {
-      return effect;
-    }
-
-    return Effect.acquireUseRelease(
+  ) {
+    const target = yield* readTarget(checkout.targetPath);
+    if (target === undefined) return yield* effect;
+    const { device } = target;
+    const needed = yield* checkout.bytes(target.blockBytes);
+    const databaseBytes = yield* Effect.promise(() =>
+      probe.databaseBytes(device, checkout.databasePath),
+    );
+    return yield* Effect.acquireUseRelease(
       Effect.gen(function* () {
-        const probed = yield* Effect.tryPromise({
-          try: () => probe(targetPath),
-          catch: () => undefined,
-        }).pipe(Effect.orElseSucceed(() => undefined));
-
-        if (probed === undefined) {
-          return undefined;
-        }
-
-        const alreadyReserved = reservedByVolume.get(probed.volumeKey) ?? 0;
-        const effectiveAvailable = probed.availableBytes - alreadyReserved;
-        const requiredBytes = minFreeBytes + reservationBytes;
-        if (effectiveAvailable < requiredBytes) {
+        // Read again: measuring takes seconds in a large repository, and others write meanwhile.
+        const volume = (yield* readTarget(checkout.targetPath)) ?? target;
+        const reserved = reservedByDevice.get(device) ?? 0;
+        const availableBytes = volume.availableBytes - reserved;
+        if (availableBytes < needed + databaseBytes) {
           return yield* new WorktreeDiskSpaceError({
-            targetPath,
-            volumePath: probed.volumePath,
-            availableBytes: probed.availableBytes,
-            reservedBytes: alreadyReserved,
-            requiredFreeBytes: minFreeBytes,
-            detail:
-              `Not enough free disk space on "${probed.volumePath}" to create a worktree ` +
-              `(${formatGiB(effectiveAvailable)} GiB available` +
-              `${alreadyReserved > 0 ? ` after ${formatGiB(alreadyReserved)} GiB reserved by concurrent creations` : ""}; ` +
-              `requires at least ${formatGiB(requiredBytes)} GiB including the ${formatGiB(minFreeBytes)} GiB safety floor). ` +
-              `Free disk space or run Storage Cleanup (Settings → Maintenance → Cleanup) and try again.`,
+            targetPath: checkout.targetPath,
+            volumePath: volume.path,
+            availableBytes,
+            checkoutBytes: needed,
+            databaseBytes,
           });
         }
-
-        if (reservationBytes > 0) {
-          reservedByVolume.set(probed.volumeKey, alreadyReserved + reservationBytes);
-        }
-        return { volumeKey: probed.volumeKey, bytes: reservationBytes };
+        reservedByDevice.set(device, reserved + needed);
       }),
       () => effect,
-      (reservation) =>
+      () =>
         Effect.sync(() => {
-          if (reservation !== undefined) {
-            releaseReservation(reservation.volumeKey, reservation.bytes);
-          }
+          const left = (reservedByDevice.get(device) ?? 0) - needed;
+          if (left > 0) reservedByDevice.set(device, left);
+          else reservedByDevice.delete(device);
         }),
     );
-  };
+  });
 
-  return {
-    withAdmission,
-    reservedBytesForVolume: (volumeKey: string) => reservedByVolume.get(volumeKey) ?? 0,
-  };
+  return { withAdmission };
 }
 
 export const defaultWorktreeDiskAdmissionGate = makeWorktreeDiskAdmissionGate();

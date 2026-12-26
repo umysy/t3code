@@ -19,7 +19,12 @@ import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
-import { defaultWorktreeDiskAdmissionGate } from "../../vcs/worktreeDiskAdmission.ts";
+import * as ServerConfig from "../../config.ts";
+import {
+  checkoutBytes,
+  checkoutSizeArgs,
+  defaultWorktreeDiskAdmissionGate,
+} from "../../vcs/worktreeDiskAdmission.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
 export const MAX_HANDOFF_BUNDLE_BYTES = 50 * 1024 * 1024;
@@ -383,6 +388,7 @@ const make = Effect.gen(function* () {
   const processes = yield* VcsProcess.VcsProcess;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { dbPath } = yield* ServerConfig.ServerConfig;
   const hostPlatform = yield* HostProcess.Platform;
   // Per-repository claim lock: serializes branch updates and worktree creation per repo,
   // while network submodule clones run outside it on the already-claimed worktree. Each
@@ -2273,7 +2279,15 @@ const make = Effect.gen(function* () {
       // Hold the disk admission reservation across worktree checkout, submodules, and index reset.
       yield* defaultWorktreeDiskAdmissionGate
         .withAdmission(
-          input.worktreePath,
+          {
+            targetPath: input.worktreePath,
+            databasePath: dbPath,
+            bytes: (blockBytes) =>
+              out(repoRoot, checkoutSizeArgs(input.snapshot)).pipe(
+                Effect.map((sizes) => checkoutBytes(sizes, blockBytes)),
+                Effect.orElseSucceed(() => 0),
+              ),
+          },
           Effect.gen(function* () {
             // The working tree as it was, untracked files included, then submodules, then
             // the index as the sender had it staged (or the tip) so the changes show as uncommitted.
@@ -2330,7 +2344,7 @@ const make = Effect.gen(function* () {
             WorktreeDiskSpaceError: (error) =>
               new HandoffGitStepError({
                 step: "worktree",
-                detail: error.detail,
+                detail: error.message,
               }),
           }),
         );
