@@ -70,6 +70,24 @@ export function fillerText(words: number, seed = 0): string {
       const count = out.length;
       out.push(`${count % 5 === 0 ? `## Part ${count / 5 + 1}\n\n` : ""}${paragraph.join(" ")}.`);
       paragraph = [];
+      // Rows whose height a list cannot guess: code, tables and lists, as in real replies.
+      const kind = (count + seed) % 4;
+      if (kind === 1)
+        out.push(
+          `\`\`\`ts\n${Array.from({ length: 6 + ((count + seed) % 5) * 4 }, (_, line) => `const step${line} = await run("task-${line}", { retries: ${line % 3} });`).join("\n")}\n\`\`\``,
+        );
+      if (kind === 2)
+        out.push(
+          `| File | Change | Result |\n| --- | --- | --- |\n${Array.from({ length: 5 }, (_, row) => `| src/part${row}.ts | rewrote the parser and its tests | ${row * 7} passed |`).join("\n")}`,
+        );
+      if (kind === 3)
+        out.push(
+          Array.from(
+            { length: 6 },
+            (_, item) =>
+              `- **Point ${item + 1}**: checked \`part${item}\` and kept the old behaviour`,
+          ).join("\n"),
+        );
     }
   }
   return out.join("\n\n");

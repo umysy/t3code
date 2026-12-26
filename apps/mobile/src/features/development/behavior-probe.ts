@@ -65,13 +65,39 @@ interface PerfWindow {
   readonly keys: number[];
 }
 let perf: PerfWindow | null = null;
+
+/** One opening: the tap, the commit that showed the conversation, and the list on each frame after it. */
+interface OpenWatch {
+  touchAt: number | null;
+  shownAt: number | null;
+  thread: string | null;
+  feed: Feed | null;
+  readonly samples: Array<Record<string, unknown>>;
+}
+let watch: OpenWatch | null = null;
+function watchShown(thread: string) {
+  const current = watch;
+  if (!current || current.shownAt !== null) return;
+  current.shownAt = performance.now();
+  current.thread = thread;
+  current.feed = scanTree().feeds.find((feed) => thread.endsWith(feed.threadId)) ?? null;
+  const sample = () => {
+    if (watch !== current || !current.feed) return;
+    current.samples.push({ at: performance.now(), ...feedState(current.feed) });
+    requestAnimationFrame(sample);
+  };
+  sample();
+}
 const perfInput = (kind: string) => perf?.inputs.push({ kind, at: performance.now() });
 
 // The app's input points (see perf-probe-hooks.ts); they record only inside a window.
 Object.assign(globalThis, {
   __t3PerfProbe: {
     touchStart: () => perfInput("touch-start"),
-    touchEnd: () => perfInput("touch-end"),
+    touchEnd: () => {
+      if (watch && watch.shownAt === null) watch.touchAt = performance.now();
+      perfInput("touch-end");
+    },
     menuAction: () => perfInput("menu-action"),
     key: () => {
       const window = perf;
@@ -81,6 +107,7 @@ Object.assign(globalThis, {
       requestAnimationFrame(() => window.keys.push(performance.now() - at));
     },
     contentShown: (thread: string) => {
+      watchShown(thread);
       const window = perf;
       if (!window) return;
       const entry = { thread, at: performance.now(), frameAt: null as number | null };
@@ -368,6 +395,19 @@ Object.assign(globalThis, {
       frames.on = false;
       sampled = null;
       return JSON.stringify({ js: frames.js, ui: runOnUISync(uiFramesStop), feed: samples });
+    },
+    openWatchStart() {
+      watch = { touchAt: null, shownAt: null, thread: null, feed: null, samples: [] };
+      return true;
+    },
+    openWatchPeek: () =>
+      JSON.stringify({
+        shownFor: watch?.shownAt == null ? null : performance.now() - watch.shownAt,
+      }),
+    openWatchStop() {
+      const done = watch;
+      watch = null;
+      return JSON.stringify(done ? { ...done, feed: undefined } : null);
     },
     /** Opens a perf window: inputs, commits, timeline content and frames until `perfStop`. */
     perfStart() {

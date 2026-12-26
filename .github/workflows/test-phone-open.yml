@@ -1,0 +1,114 @@
+# Temporary: compares opening conversations before and after a mobile change on an Android emulator.
+name: Test Phone Open
+on:
+  push:
+    branches: [test/phone-open-emulator]
+concurrency:
+  group: test-phone-open
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  OLD_SHA: 9b910bb6024712a5c1edf3180aefebf2236a9573
+  APK_KEY: phone-open-apk-v1
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - id: apk
+        uses: actions/cache@v6
+        with:
+          path: phone-open.apk
+          key: ${{ env.APK_KEY }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.ts', 'apps/mobile/package.json', 'apps/mobile/plugins/**', 'apps/mobile/modules/**', 'patches/**') }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: |
+            args:
+              - --filter=@t3tools/mobile...
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build the development client
+        if: steps.apk.outputs.cache-hit != 'true'
+        env:
+          APP_VARIANT: development
+          EXPO_NO_GIT_STATUS: "1"
+          NODE_ENV: development
+        run: |
+          set -euo pipefail
+          (cd apps/mobile && vp exec expo prebuild --platform android --clean --no-install)
+          (cd apps/mobile/android && ./gradlew app:assembleDebug -PreactNativeArchitectures=x86_64)
+          cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk phone-open.apk
+  test:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["old,new", "new,old"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Fetch the version before the change
+        run: git fetch --no-tags --depth=1 https://github.com/${{ github.repository }}.git "$OLD_SHA"
+      - uses: actions/cache/restore@v6
+        with:
+          path: phone-open.apk
+          key: ${{ env.APK_KEY }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.ts', 'apps/mobile/package.json', 'apps/mobile/plugins/**', 'apps/mobile/modules/**', 'patches/**') }}
+          fail-on-cache-miss: true
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: |
+            args:
+              - --filter=@t3tools/mobile...
+              - --filter=@t3tools/scripts...
+              - --filter=t3...
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          free -g; nproc; df -h /
+      - name: Open conversations on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6144M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: adb install -r phone-open.apk && node scripts/phone-open-test/run.ts --order "${{ matrix.order }}" --out "$RUNNER_TEMP/phone-open"
+      - name: Contact sheets of the recorded openings
+        if: always()
+        run: |
+          for video in "$RUNNER_TEMP"/phone-open/*/*.mp4; do
+            [ -f "$video" ] || continue
+            ffmpeg -loglevel error -y -i "$video" -vf "fps=10,scale=216:-1,tile=12x6" -frames:v 1 "${video%.mp4}.png" || true
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-open-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/phone-open
+            !${{ runner.temp }}/phone-open/*/env/workspace
+            !${{ runner.temp }}/phone-open/*/env/userdata/secrets
+          retention-days: 7

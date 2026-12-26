@@ -94,7 +94,7 @@ const isThread = (state: ProbeState, threadId: string) =>
   state.route?.name === "Thread" && state.route.params.threadId === threadId;
 
 /** Back to Home's chat list, unmeasured: phones stack threads over it, and tabs share its route. */
-const toHome = Effect.fn("metrics.toHome")(function* (ctx: CaseContext) {
+export const toHome = Effect.fn("metrics.toHome")(function* (ctx: CaseContext) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const state = yield* ctx.device.state;
     if (state.route?.name === "Home") break;
@@ -144,7 +144,10 @@ const isRow = (label: string | undefined, title: string) =>
   label === title || label?.startsWith(`${title}, `) === true;
 
 /** Waits for a Home row and returns its selector, opening the Working shelf if the row folded into it. */
-const waitForRow = Effect.fn("metrics.waitForRow")(function* (ctx: CaseContext, title: string) {
+export const waitForRow = Effect.fn("metrics.waitForRow")(function* (
+  ctx: CaseContext,
+  title: string,
+) {
   for (let attempt = 0; attempt < 20; attempt++) {
     const nodes = yield* ctx.device.nodes;
     const row = nodes.find((node) => isRow(node.label, title)) as

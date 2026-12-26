@@ -160,7 +160,7 @@ export const startSession = Effect.fn("session.start")(function* (options: Sessi
   // agent-device answers iOS's "Open in" prompt; the flags keep dev-menu chrome off the app.
   const metroUrl = new URL(metro);
   const launchUrl = `${SCHEME}://expo-development-client/?url=${encodeURIComponent(metro)}&disableOnboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1`;
-  yield* device
+  const launch = device
     .run(
       [
         "open",
@@ -176,22 +176,26 @@ export const startSession = Effect.fn("session.start")(function* (options: Sessi
       240_000,
     )
     .pipe(Effect.retry({ times: 2 }));
-  for (let attempt = 0; ; attempt++) {
-    const loaded = yield* device
-      .evaluate("typeof __t3Behavior")
-      .pipe(Effect.orElseSucceed(() => ""));
-    if (loaded === "object") break;
-    // iOS asks before a URL opens another app; busy hosts can miss the first accept.
-    if (options.platform !== "android" && attempt % 5 === 0) {
-      yield* device.acceptOpenPrompt.pipe(Effect.ignore);
+  yield* launch;
+  const probeLoaded = Effect.gen(function* () {
+    for (let attempt = 0; ; attempt++) {
+      const loaded = yield* device
+        .evaluate("typeof __t3Behavior")
+        .pipe(Effect.orElseSucceed(() => ""));
+      if (loaded === "object") break;
+      // iOS asks before a URL opens another app; busy hosts can miss the first accept.
+      if (options.platform !== "android" && attempt % 5 === 0) {
+        yield* device.acceptOpenPrompt.pipe(Effect.ignore);
+      }
+      if (attempt > 120)
+        return yield* new DeviceError({
+          message:
+            "The probe never loaded. Is this a dev client built from this checkout's native fingerprint?",
+        });
+      yield* Effect.sleep("2 seconds");
     }
-    if (attempt > 120)
-      return yield* new DeviceError({
-        message:
-          "The probe never loaded. Is this a dev client built from this checkout's native fingerprint?",
-      });
-    yield* Effect.sleep("2 seconds");
-  }
+  });
+  yield* probeLoaded;
   if (options.fold) yield* device.fold(options.fold);
   const forget = (ids: ReadonlyArray<string>) =>
     device
@@ -226,7 +230,13 @@ export const startSession = Effect.fn("session.start")(function* (options: Sessi
       message: `The app has ${others.length} other saved environment(s). Use a device with no other connections, or pass --forget-other-environments on a disposable device.`,
     });
   if (others.length > 0) yield* forget(others);
-  return { env, device, metro, longThread, longTitle, seeded };
+  /** Ends the app's process and starts it again, as after swiping it away. */
+  const relaunch = launch.pipe(
+    Effect.andThen(Effect.sleep("3 seconds")),
+    Effect.andThen(probeLoaded),
+    Effect.andThen(device.waitFor("the thread list after a relaunch", seeded, 90_000)),
+  );
+  return { env, device, metro, longThread, longTitle, seeded, relaunch };
 });
 
 export type Session = Effect.Success<ReturnType<typeof startSession>>;

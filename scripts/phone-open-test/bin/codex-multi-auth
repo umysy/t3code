@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Made-up accounts, so the Limits page has emails to hide.
+const [command] = process.argv.slice(2);
+const now = Date.now();
+const account = (id, email, used, current) => ({
+  id,
+  email,
+  enabled: true,
+  current,
+  plan: "plus",
+  quota: {
+    updatedAt: now,
+    primary: { usedPercent: used, windowMinutes: 300, resetAtMs: now + 7_200_000 },
+    secondary: { usedPercent: used + 10, windowMinutes: 10_080, resetAtMs: now + 259_200_000 },
+  },
+});
+const replies = {
+  status: {
+    accounts: [
+      account("acct-a", "alice.sample@example.test", 12, true),
+      account("acct-b", "bruno.sample@example.test", 48, false),
+      account("acct-c", "carla.sample@example.test", 71, false),
+    ],
+  },
+  limits: { accounts: [] },
+  subscription: { accounts: [] },
+  forecast: { liveProbe: true, accounts: [] },
+  resets: "",
+};
+if (!(command in replies)) process.exit(1);
+const reply = replies[command];
+console.log(typeof reply === "string" ? reply : JSON.stringify(reply));

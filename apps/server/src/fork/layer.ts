@@ -19,7 +19,8 @@ export const layerMode = Layer.effect(
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig;
     const mode = yield* makeMode(stateDir);
-    if (mode.enabled()) {
+    // oxlint-disable-next-line effecttsgo/process-env-in-effect -- temporary test branch only
+    if (mode.enabled() && process.env.T3_TEST_FAKE_CMA !== "1") {
       const reader = yield* CmaUsageReader.CmaUsageReader;
       const adapter = yield* CmaPool.CmaPoolAdapter;
       const checked = yield* Deferred.make<void>();
