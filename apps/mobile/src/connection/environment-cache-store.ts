@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { createDecodedThreadCache } from "../fork/decodedThreadCache";
 import * as MobileDatabase from "../persistence/mobile-database";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
 import {
@@ -141,7 +142,9 @@ function loadDecodedCache<A, B, E>(input: {
   );
 }
 
-export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
+export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
+  phoneMemory: number | null = null,
+) {
   const database = yield* MobileDatabase.MobileDatabase;
   attachProjectFaviconDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
@@ -154,25 +157,15 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   });
   const threadWriteOrder = makeThreadCacheWriteOrder();
   type DecodedThread = Effect.Success<ReturnType<typeof decodeStoredThreadSnapshot>>;
-  const decodedThreads = new Map<string, { raw: string; value: DecodedThread }>();
+  const decodedThreads = createDecodedThreadCache<DecodedThread>(phoneMemory);
   const decodeThread = Effect.fn("MobileEnvironmentCache.decodeThread")(function* (
     raw: string,
     key: string,
   ) {
-    const hit = decodedThreads.get(key);
-    decodedThreads.delete(key);
-    if (hit?.raw === raw) {
-      decodedThreads.set(key, hit);
-      return hit.value;
-    }
+    const hit = decodedThreads.get(key, raw);
+    if (hit !== undefined) return hit;
     const value = yield* decodeStoredThreadSnapshot(raw);
-    if (raw.length <= 512 * 1024) {
-      decodedThreads.set(key, { raw, value });
-      if (decodedThreads.size > 8) {
-        const oldest = decodedThreads.keys().next().value;
-        if (oldest !== undefined) decodedThreads.delete(oldest);
-      }
-    }
+    decodedThreads.put(key, raw, value);
     return value;
   });
   return Persistence.EnvironmentCacheStore.of({
@@ -266,7 +259,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       );
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
-      decodedThreads.delete(JSON.stringify([environmentId, threadId]));
+      decodedThreads.remove(JSON.stringify([environmentId, threadId]));
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
         .removeCache(environmentId, "thread", threadId)
@@ -354,4 +347,5 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(Persistence.EnvironmentCacheStore, make());
+export const layer = (phoneMemory: number | null) =>
+  Layer.effect(Persistence.EnvironmentCacheStore, make(phoneMemory));

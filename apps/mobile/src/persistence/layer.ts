@@ -1,3 +1,4 @@
+import { totalMemory } from "expo-device";
 import * as Layer from "effect/Layer";
 
 import * as PullRequestCacheStore from "../connection/pull-request-cache-store";
@@ -11,7 +12,7 @@ const layerBase = Layer.merge(MobileDatabase.layer, MobileSecureStorage.layer);
 const layerDependent = Layer.mergeAll(
   MobilePreferences.layer,
   MobileStorage.layer,
-  EnvironmentCacheStore.layer,
+  EnvironmentCacheStore.layer(totalMemory),
   PullRequestCacheStore.layer,
 ).pipe(Layer.provide(layerBase));
 
