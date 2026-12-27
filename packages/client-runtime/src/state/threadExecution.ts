@@ -684,6 +684,7 @@ export function withoutUsageLimitNoticeRows<
 
 /** Whether a usage-limit recovery holds the thread's snooze, so its notice offers Wake now. */
 export function limitRecoveryOwnsSnooze(input: {
+  readonly nowMs: number;
   readonly runId: RunId | null | undefined;
   readonly resetAt: string | null | undefined;
   readonly recovery: OrchestrationV2LimitRecovery | null | undefined;
@@ -695,6 +696,7 @@ export function limitRecoveryOwnsSnooze(input: {
     runId != null &&
     recovery.runId === runId &&
     snoozedUntil != null &&
+    Date.parse(snoozedUntil) > input.nowMs &&
     Date.parse(snoozedUntil) === Date.parse(recovery.resetAt)
   );
 }
@@ -720,6 +722,7 @@ export function threadLimitRecoveryOwnsSnooze(
     thread.runtime?.status === "failed" &&
     thread.runtime.lastErrorClass === "usage_limit" &&
     limitRecoveryOwnsSnooze({
+      nowMs,
       runId: thread.latestRun?.runId,
       resetAt: threadLimitNoticeResetAt(thread, nowMs),
       recovery: thread.limitRecovery,

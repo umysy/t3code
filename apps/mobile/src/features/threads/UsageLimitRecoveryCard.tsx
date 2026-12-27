@@ -129,13 +129,13 @@ export function UsageLimitRecoveryCard({
         : resetPassed
           ? gt`Reset ${{ date: resetDate }}.`
           : gt`Resets ${{ date: resetDate }}.`;
-  const snoozed =
-    limitRecoveryOwnsSnooze({
-      runId,
-      resetAt,
-      recovery,
-      snoozedUntil: thread.snoozedUntil,
-    }) && !resetPassed;
+  const snoozed = limitRecoveryOwnsSnooze({
+    nowMs,
+    runId,
+    resetAt,
+    recovery,
+    snoozedUntil: thread.snoozedUntil,
+  });
   async function toggle(action: "resume" | "snooze") {
     if (!resetAt || !runId || !canSchedule) return;
     if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {

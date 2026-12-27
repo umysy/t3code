@@ -114,9 +114,13 @@ function UsageLimitRecoveryCardContent(props: {
         : resetPassed
           ? m(msg`Reset ${{ date: resetDate }}.`)
           : m(msg`Resets ${{ date: resetDate }}.`);
-  const snoozed =
-    limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil: thread.snoozedUntil }) &&
-    !resetPassed;
+  const snoozed = limitRecoveryOwnsSnooze({
+    nowMs,
+    runId,
+    resetAt,
+    recovery,
+    snoozedUntil: thread.snoozedUntil,
+  });
 
   async function toggle(action: "resume" | "snooze") {
     if (!resetAt || !runId || !canSchedule) return;

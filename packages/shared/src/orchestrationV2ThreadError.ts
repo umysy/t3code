@@ -194,24 +194,18 @@ export function usageLimitNoticeResetAt(input: {
   readonly nowMs: number;
 }): string | null {
   const { runId, resetAt, stoppedAtMs, recovery, snoozedUntilMs, nowMs } = input;
-  if (resetAt != null && Date.parse(resetAt) > stoppedAtMs) {
-    if (
-      runId != null &&
-      recovery?.runId === runId &&
-      recovery.requestId !== undefined &&
-      recovery.autoResume &&
-      Date.parse(recovery.resetAt) > stoppedAtMs &&
-      Date.parse(recovery.resetAt) < Date.parse(resetAt)
-    )
-      return recovery.resetAt;
-    return resetAt;
-  }
   if (runId == null || recovery?.runId !== runId) return resetAt ?? null;
   const retryMs = Date.parse(recovery.resetAt);
   const armed =
     recovery.autoResume ||
     (recovery.snooze === true && snoozedUntilMs === retryMs && retryMs > nowMs);
-  return armed && retryMs > stoppedAtMs ? recovery.resetAt : (resetAt ?? null);
+  if (!armed || !(retryMs > stoppedAtMs)) return resetAt ?? null;
+  if (resetAt != null && Date.parse(resetAt) > stoppedAtMs) {
+    return recovery.requestId !== undefined && retryMs < Date.parse(resetAt)
+      ? recovery.resetAt
+      : resetAt;
+  }
+  return recovery.resetAt;
 }
 
 /** Retains a limited run's outcome when higher-ordinal runs never started. */

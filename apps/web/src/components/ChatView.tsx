@@ -1283,6 +1283,7 @@ export default function ChatView(props: ChatViewProps) {
       : threadLimitNoticeResetAt(activeThreadShell, limitRecoveryNowMs);
   // The recovery banner offers Wake now for a snooze it set.
   const limitRecoveryHoldsSnooze = limitRecoveryOwnsSnooze({
+    nowMs: limitRecoveryNowMs, // fork hook
     runId: limitRecoveryRun?.runId,
     resetAt: limitRecoveryResetAt,
     recovery: activeThreadShell?.limitRecovery,

@@ -15,7 +15,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
-import { useDeadlinePassed } from "../../hooks/useDeadline";
+import { useDeadlinePassed, useNowAfter } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { Button, InlineButton } from "../ui/button";
@@ -168,8 +168,9 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
   // The server leaves snoozedUntil in place after the timer wakes the thread,
   // so a snooze whose reset has passed is no longer active.
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
-  const snoozed =
-    limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil }) && !resetPassed;
+  // fork hook
+  const nowMs = useNowAfter(parseEpochMs(snoozedUntil));
+  const snoozed = limitRecoveryOwnsSnooze({ nowMs, runId, resetAt, recovery, snoozedUntil });
   async function toggle(action: "resume" | "snooze") {
     if (resetAt === null) return;
     if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {

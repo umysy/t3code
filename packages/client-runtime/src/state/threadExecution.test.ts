@@ -46,6 +46,7 @@ describe("limitRecoveryOwnsSnooze", () => {
 
     expect(
       limitRecoveryOwnsSnooze({
+        nowMs: Date.parse("2026-07-28T10:00:00.000Z"),
         runId,
         resetAt: "2026-07-28T12:00:00.000Z",
         recovery: {
@@ -64,6 +65,7 @@ describe("limitRecoveryOwnsSnooze", () => {
 
     expect(
       limitRecoveryOwnsSnooze({
+        nowMs: Date.parse("2026-07-28T10:00:00.000Z"),
         runId,
         resetAt: null,
         recovery: {
@@ -694,6 +696,14 @@ describe("usageLimitNoticeResetAt", () => {
       later,
       { ...recovery, requestId: CommandId.make("limit-arm") },
       null,
+      stoppedAt,
+      retryAt,
+    ],
+    [
+      "the active snooze-only pool wake time",
+      later,
+      { ...snoozed, requestId: CommandId.make("limit-arm") },
+      retryAt,
       stoppedAt,
       retryAt,
     ],
