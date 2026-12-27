@@ -42,7 +42,7 @@ jobs:
           body=$(cat <<EOF
           Upstream stable release: https://github.com/pingdotgg/t3code/releases/tag/$tag
 
-          - [ ] Rebase fork/main onto $tag
+          - [ ] Merge $tag on a sync branch based on fork/main
           - [ ] Run checks
           - [ ] Build with the Fork release workflow
           - [ ] Publish on the owner's approval

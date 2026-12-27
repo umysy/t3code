@@ -4,7 +4,7 @@ The fork workflows keep `umysy/t3code` aware of stable upstream releases and pro
 
 ## Upstream checks
 
-`fork-upstream-check.yml` runs hourly and can also be dispatched manually. It reads the latest stable release from `pingdotgg/t3code`. For a new tag, it opens one issue in the fork with the rebase, checks, build, and approval checklist. Prerelease and nightly tags are ignored.
+`fork-upstream-check.yml` runs hourly and can also be dispatched manually. It reads the latest stable release from `pingdotgg/t3code`. For a new tag, it opens one issue in the fork with the merge, checks, build, and approval checklist. Prerelease and nightly tags are ignored.
 
 ## Cutting a release
 
