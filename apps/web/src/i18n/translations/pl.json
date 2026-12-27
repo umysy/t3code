@@ -13955,35 +13955,13 @@
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
   "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
   "0325345a208bc875": "Aktywne",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Wygasa za ", ["count"], " dzień"],
-        "few": ["Wygasa za ", ["count"], " dni"],
-        "many": ["Wygasa za ", ["count"], " dni"],
-        "other": ["Wygasa za ", ["count"], " dni"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Wygasa za ", ["count"], " dzień"], "few": ["Wygasa za ", ["count"], " dni"], "many": ["Wygasa za ", ["count"], " dni"], "other": ["Wygasa za ", ["count"], " dni"] }]],
   "07ec97fc0be859ab": "Następny reset",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7d",
   "155f7678d0995d73": "Wykluczone",
   "15793904d8e21d74": "Najbardziej dostępne",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Odnawia się za ", ["count"], " dzień"],
-        "few": ["Odnawia się za ", ["count"], " dni"],
-        "many": ["Odnawia się za ", ["count"], " dni"],
-        "other": ["Odnawia się za ", ["count"], " dni"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Odnawia się za ", ["count"], " dzień"], "few": ["Odnawia się za ", ["count"], " dni"], "many": ["Odnawia się za ", ["count"], " dni"], "other": ["Odnawia się za ", ["count"], " dni"] }]],
   "1df7ca0ed9c22c55": "Dane o limitach są niedostępne.",
   "235e0a9d94658a3f": ["równe tempo: pozostało ", ["timeLeft"], "%"],
   "2ce72cb2777b0dcf": ["Kończy się ", ["date"]],
@@ -13992,11 +13970,7 @@
   "372a76e209454d33": "Najbardziej dostępne:",
   "3c0436f5cc02fd31": "Brak okien limitów",
   "3f540ba4dcf8ee6f": "Nie udało się wczytać ustawień rotacji kont.",
-  "3e8cec578528682a": [
-    "Żądanie do głównego środowiska nie powiodło się podczas ",
-    ["operation"],
-    "."
-  ],
+  "3e8cec578528682a": ["Żądanie do głównego środowiska nie powiodło się podczas ", ["operation"], "."],
   "5c38d867a92d1716": "Nieaktywne",
   "6497e74d636bbfa6": "CMA może odczytywać dane konta co najwyżej raz na minutę",
   "51a6e2be622ca8dd": ["Kod weryfikacyjny dla ", ["device"]],
@@ -14010,14 +13984,7 @@
   "fb93f06c1ed734e0": "Czy to urządzenie potrzebuje kodu weryfikacyjnego?",
   "955217ccfc4e0953": "Dla Twojego telefonu lub komputera, z którego korzystasz tylko Ty.",
   "ae7b113ada110594": "Dla komputera, do którego dostęp mogą mieć inne osoby.",
-  "6996a4ebc5176fcb": [
-    "Poprzednie parowanie tego komputera z ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " już nie działa. Sparuj je ponownie, a potem wpisz kod."
-  ],
+  "6996a4ebc5176fcb": ["Poprzednie parowanie tego komputera z ", { "i": 1, "v": "v" }, " już nie działa. Sparuj je ponownie, a potem wpisz kod."],
   "ecf6034d7dbbc739": "Sparuj ponownie",
   "ec3d88b86e64f02f": "Kod QR do aplikacji uwierzytelniającej",
   "f28d601e48dec763": "Włącz",
@@ -14030,47 +13997,19 @@
   "cb890062da4f7a3f": "Zeskanuj aplikacją uwierzytelniającą",
   "fb73a9b9ac101585": "Trzymaj aplikację uwierzytelniającą na telefonie, a nie na komputerze, który chcesz zablokować.",
   "ad5db9b331be7ab8": "Nie możesz zeskanować? Wpisz ten klucz ręcznie",
-  "5c7c52930ba4b91b": [
-    "6-cyfrowy kod dla ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["6-cyfrowy kod dla ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Odblokuj",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " jest zablokowany"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " jest zablokowany"],
   "d3b7f5277be36a9f": "Który komputer chcesz odblokować?",
   "e261944af6777f56": [
     [
       "count",
       "plural",
-      {
-        "one": ["Od ostatniego odblokowania wpisano ", ["count"], " błędny kod."],
-        "few": ["Od ostatniego odblokowania wpisano ", ["count"], " błędne kody."],
-        "many": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnych kodów."],
-        "other": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnego kodu."]
-      }
+      { "one": ["Od ostatniego odblokowania wpisano ", ["count"], " błędny kod."], "few": ["Od ostatniego odblokowania wpisano ", ["count"], " błędne kody."], "many": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnych kodów."], "other": ["Od ostatniego odblokowania wpisano ", ["count"], " błędnego kodu."] }
     ]
   ],
   "496552d402838171": "Ten kod został już użyty. Poczekaj na nowy.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Błędny kod. Została ", ["count"], " próba."],
-        "few": ["Błędny kod. Zostały ", ["count"], " próby."],
-        "many": ["Błędny kod. Zostało ", ["count"], " prób."],
-        "other": ["Błędny kod. Zostało ", ["count"], " próby."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Błędny kod. Została ", ["count"], " próba."], "few": ["Błędny kod. Zostały ", ["count"], " próby."], "many": ["Błędny kod. Zostało ", ["count"], " prób."], "other": ["Błędny kod. Zostało ", ["count"], " próby."] }]],
   "0f4176cca761d2d8": "6-cyfrowy kod",
   "c096cac2c62d1931": [
     [
@@ -14084,73 +14023,23 @@
       }
     ]
   ],
-  "954a079b7e805dd6": [
-    "Odblokowywanie zostało wyłączone dla tego urządzenia po zbyt wielu błędnych kodach. Otwórz T3 Code na ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", aby je ponownie włączyć."
-  ],
-  "0b7d774357526e6e": [
-    "Wpisz 6-cyfrowy kod dla ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " z aplikacji uwierzytelniającej."
-  ],
+  "954a079b7e805dd6": ["Odblokowywanie zostało wyłączone dla tego urządzenia po zbyt wielu błędnych kodach. Otwórz T3 Code na ", { "i": 1, "v": "v" }, ", aby je ponownie włączyć."],
+  "0b7d774357526e6e": ["Wpisz 6-cyfrowy kod dla ", { "i": 1, "v": "v" }, " z aplikacji uwierzytelniającej."],
   "dd403001f3dbf785": ["Aby to zmienić, otwórz T3 Code na ", ["host"], "."],
   "b8aa6b7a12c0b17c": "Ten kod nie pasuje. Wpisz kod, który aplikacja pokazuje teraz.",
   "3f29dd9faae9e257": "Ta konfiguracja została rozpoczęta ponownie w innym oknie. Zeskanuj nowy kod QR.",
-  "7f9bd55122a6a320": [
-    "Wyłączyć „Wymagaj kodu weryfikacyjnego” na ",
-    ["host"],
-    "?\nTo usuwa ochronę. Każde sparowane urządzenie będzie mogło korzystać z ",
-    ["host"],
-    " bez kodu."
-  ],
+  "7f9bd55122a6a320": ["Wyłączyć „Wymagaj kodu weryfikacyjnego” na ", ["host"], "?\nTo usuwa ochronę. Każde sparowane urządzenie będzie mogło korzystać z ", ["host"], " bez kodu."],
   "a8908060d10ad138": "Nie udało się wyłączyć kodów weryfikacyjnych",
   "aaa9976a35fdc312": "Urządzenia potrzebują 6-cyfrowego kodu z aplikacji uwierzytelniającej, zanim będą mogły korzystać z tego komputera.",
   "b95831e4cabc8d5d": "Aplikacja uwierzytelniająca",
   "ffa732bb78edaab4": "Nowy telefon albo zgubiony stary? Skonfiguruj nową aplikację, a jej kody zastąpią stare.",
   "62b1e2758baa9d21": "Czas na ponowne połączenie",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " minuta"],
-        "few": [["count"], " minuty"],
-        "many": [["count"], " minut"],
-        "other": [["count"], " minuty"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " minuta"], "few": [["count"], " minuty"], "many": [["count"], " minut"], "other": [["count"], " minuty"] }]],
   "4584a998fc2b1b03": "Nie udało się zmienić czasu na ponowne połączenie",
   "5079f7f15a4039bc": "Jeśli odblokowane urządzenie straci połączenie, nie potrzebuje nowego kodu, o ile wróci w tym czasie. Dłuższy czas obowiązuje od następnego odblokowania.",
-  "88e8fea35407ca81": [
-    "Pozwolić ",
-    ["device"],
-    " na korzystanie z ",
-    ["host"],
-    " bez kodu?\nTo usuwa ochronę z tego urządzenia. Każdy, kto z niego korzysta, będzie mógł używać ",
-    ["host"],
-    ", dopóki tego nie cofniesz."
-  ],
+  "88e8fea35407ca81": ["Pozwolić ", ["device"], " na korzystanie z ", ["host"], " bez kodu?\nTo usuwa ochronę z tego urządzenia. Każdy, kto z niego korzysta, będzie mógł używać ", ["host"], ", dopóki tego nie cofniesz."],
   "23249ba34a355698": ["Nie udało się zmienić ", ["device"]],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " błędny kod w ciągu ostatnich 30 dni"],
-        "few": [["count"], " błędne kody w ciągu ostatnich 30 dni"],
-        "many": [["count"], " błędnych kodów w ciągu ostatnich 30 dni"],
-        "other": [["count"], " błędnego kodu w ciągu ostatnich 30 dni"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " błędny kod w ciągu ostatnich 30 dni"], "few": [["count"], " błędne kody w ciągu ostatnich 30 dni"], "many": [["count"], " błędnych kodów w ciągu ostatnich 30 dni"], "other": [["count"], " błędnego kodu w ciągu ostatnich 30 dni"] }]],
   "4c67f49beec37db8": "Twoje stare ustawienia trybu biurowego już nie działają. Włącz tutaj „Wymagaj kodu weryfikacyjnego”.",
   "167d43531af0252b": "Skonfiguruj ponownie",
   "916fbf24019aa697": "Odblokowywanie zostało wyłączone dla tego urządzenia po zbyt wielu błędnych kodach.",
@@ -14164,14 +14053,7 @@
   "78fbef1292d8b1aa": "Przerwij zadania i przełącz teraz",
   "423bf0fb5c489b8d": "Potwierdź",
   "15ab0a01df708423": "T3 Code nie udało się usunąć rozmów zapisanych wcześniej na tym komputerze. Spróbuje ponownie przy każdym zablokowaniu lub uśpieniu tego komputera oraz przy uruchomieniu T3 Code.",
-  "5878cfc18fa63e8f": [
-    "Zanim odblokujesz ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", T3 Code musi przestać zapisywać rozmowy na tym komputerze. Spowoduje to usunięcie zapisanych tu danych, w tym niewysłanych wiadomości. Od tego momentu wersje robocze będą również tracone po zablokowaniu lub uśpieniu tego komputera."
-  ],
+  "5878cfc18fa63e8f": ["Zanim odblokujesz ", { "i": 1, "v": "v" }, ", T3 Code musi przestać zapisywać rozmowy na tym komputerze. Spowoduje to usunięcie zapisanych tu danych, w tym niewysłanych wiadomości. Od tego momentu wersje robocze będą również tracone po zablokowaniu lub uśpieniu tego komputera."],
   "cdc757856a15c23e": "Ten komputer został sparowany przez starszą wersję T3 Code, więc potem trzeba będzie sparować go ponownie.",
   "469321342de674aa": "Usuń i kontynuuj",
   "cbaff09c5c3640a8": "Wątek wymaga Twojej uwagi",
@@ -14196,17 +14078,9 @@
   "c01d3c2ed3fed064": "Stała kolejność",
   "c51ead7844aa7d94": "Wykorzystaj następny dostępny kredyt resetu. Nie można tego cofnąć.",
   "2815279da06e0c0f": "To urządzenie wymaga kodu weryfikacyjnego.",
-  "2b52ffebea9acf79": [
-    "To urządzenie wymaga kodu. Otwórz T3 Code na ",
-    ["host"],
-    " i ustaw dla niego „Kod niepotrzebny”."
-  ],
+  "2b52ffebea9acf79": ["To urządzenie wymaga kodu. Otwórz T3 Code na ", ["host"], " i ustaw dla niego „Kod niepotrzebny”."],
   "bcee12d37421ef2a": "To urządzenie wymaga kodu",
-  "854751e09ddc7ae9": [
-    "Na ",
-    ["host"],
-    " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."
-  ],
+  "854751e09ddc7ae9": ["Na ", ["host"], " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."],
   "cea6fc6d205c3d80": "Następnie ponów tutaj. Nie musisz parować ponownie.",
   "ccc9ab7606756a70": "Odnawia się dzisiaj",
   "ceee3b7152cbf459": "Sesja Codex wygasła. Zaloguj się ponownie przed kolejną próbą.",

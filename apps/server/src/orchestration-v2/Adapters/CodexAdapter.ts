@@ -2960,9 +2960,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           model: input.modelSelection.model,
           now,
         });
-        const rateLimitSnapshot = yield* Ref.make<
-          { snapshot?: CodexRateLimitSnapshot; observed: number }
-        >({ observed: -Infinity });
+        const rateLimitSnapshot = yield* Ref.make<{
+          snapshot?: CodexRateLimitSnapshot;
+          observed: number;
+        }>({ observed: -Infinity });
         const recentLimits = Effect.gen(function* () {
           if (!isUsageLoginCurrent()) return undefined;
           const cached = yield* Ref.get(rateLimitSnapshot);

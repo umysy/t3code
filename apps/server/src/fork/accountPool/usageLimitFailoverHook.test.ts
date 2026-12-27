@@ -188,24 +188,33 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       }),
     );
   });
-  it.effect(
-    "ignores stale CMA evidence and honors only an armed official reset",
-    () =>
-      withPool(
-        {
-          providers: [provider(codex, primary, undefined)],
-          sources: cmaSources().map((source) => ({
-            ...source,
-            accounts: source.accounts.map((account) => ({
-              ...account,
-              usageLimits: { ...account.usageLimits, checkedAt: iso(-172800000) },
-            })),
+  it.effect("ignores stale CMA evidence and honors only an armed official reset", () =>
+    withPool(
+      {
+        providers: [provider(codex, primary, undefined)],
+        sources: cmaSources().map((source) => ({
+          ...source,
+          accounts: source.accounts.map((account) => ({
+            ...account,
+            usageLimits: { ...account.usageLimits, checkedAt: iso(-172800000) },
           })),
-        },
-        Effect.gen(function* () {
-          expect((yield* resolve({ ...candidate, usageLimitResetAt: null })).command).toBeNull();
-          expect(
-            (yield* resolve({
+        })),
+      },
+      Effect.gen(function* () {
+        expect((yield* resolve({ ...candidate, usageLimitResetAt: null })).command).toBeNull();
+        expect(
+          (yield* resolve({
+            ...candidate,
+            usageLimitResetAt: iso(-500),
+            limitRecovery: {
+              runId: RunId.make("run:limited"),
+              autoResume: true,
+              resetAt: iso(-500),
+            },
+          })).command,
+        ).toEqual(
+          limitRecoveryCommand(
+            {
               ...candidate,
               usageLimitResetAt: iso(-500),
               limitRecovery: {
@@ -213,14 +222,13 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
                 autoResume: true,
                 resetAt: iso(-500),
               },
-            })).command,
-          ).toEqual(limitRecoveryCommand({
-            ...candidate,
-            usageLimitResetAt: iso(-500),
-            limitRecovery: {runId: RunId.make("run:limited"), autoResume: true, resetAt: iso(-500)},
-          }, true, now));
-        }),
-      ),
+            },
+            true,
+            now,
+          ),
+        );
+      }),
+    ),
   );
 
   it.effect(

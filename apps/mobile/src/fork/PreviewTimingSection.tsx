@@ -32,34 +32,34 @@ export function PreviewTimingSection() {
   const [copiedTiming, setCopiedTiming] = useState(false);
   if (!timing || (!timing.threads.length && !timing.connections.length)) return null;
   return (
-          <SettingsSection title={gt`Diagnostics`}>
-            <View className="gap-2 p-4">
-              {(
-                [
-                  [gt`First message visible`, "visible"],
-                  [gt`Thread synchronized`, "synced"],
-                  [gt`Done`, "replyCommit"],
-                  [gt`Resume`, "answered"],
-                  [gt`Reconnect`, "connected"],
-                ] as const
-              ).map(([label, stage]) => {
-                const metric = timing.summary[stage];
-                return metric.total ? (
-                  <Text key={stage} className="text-sm text-foreground">
-                    {label} · {formatTiming(metric)}
-                  </Text>
-                ) : null;
-              })}
-            </View>
-            <SettingsActionRow
-              icon={copiedTiming ? "checkmark" : "doc.on.doc"}
-              label={copiedTiming ? gt`Copied` : gt`Copy`}
-              onPress={() => {
-                void tryCopyTextWithHaptic(JSON.stringify(previewTimings?.report()), {
-                  target: "timings",
-                }).then(setCopiedTiming);
-              }}
-            />
-          </SettingsSection>
+    <SettingsSection title={gt`Diagnostics`}>
+      <View className="gap-2 p-4">
+        {(
+          [
+            [gt`First message visible`, "visible"],
+            [gt`Thread synchronized`, "synced"],
+            [gt`Done`, "replyCommit"],
+            [gt`Resume`, "answered"],
+            [gt`Reconnect`, "connected"],
+          ] as const
+        ).map(([label, stage]) => {
+          const metric = timing.summary[stage];
+          return metric.total ? (
+            <Text key={stage} className="text-sm text-foreground">
+              {label} · {formatTiming(metric)}
+            </Text>
+          ) : null;
+        })}
+      </View>
+      <SettingsActionRow
+        icon={copiedTiming ? "checkmark" : "doc.on.doc"}
+        label={copiedTiming ? gt`Copied` : gt`Copy`}
+        onPress={() => {
+          void tryCopyTextWithHaptic(JSON.stringify(previewTimings?.report()), {
+            target: "timings",
+          }).then(setCopiedTiming);
+        }}
+      />
+    </SettingsSection>
   );
 }

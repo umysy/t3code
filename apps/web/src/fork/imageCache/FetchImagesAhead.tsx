@@ -38,7 +38,8 @@ export function FetchImagesAhead({
     reportDefect: false,
   });
   const locked = useLockedHost(environmentId);
-  const enabled = locked === null && savedImages !== null && httpBaseUrl !== null && !isLocalUrl(httpBaseUrl);
+  const enabled =
+    locked === null && savedImages !== null && httpBaseUrl !== null && !isLocalUrl(httpBaseUrl);
 
   const source = async (resource: AssetResource) => {
     const result = await mint({ environmentId, input: { resource } });

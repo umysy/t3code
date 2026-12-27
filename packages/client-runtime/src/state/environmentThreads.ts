@@ -296,7 +296,10 @@ function onlyOpenStatsChanged(
   );
 }
 
-function cachedThreadState(value: EnvironmentThreadState, keepLive: boolean): EnvironmentThreadState {
+function cachedThreadState(
+  value: EnvironmentThreadState,
+  keepLive: boolean,
+): EnvironmentThreadState {
   return {
     ...value,
     data: Option.map(value.data, restoreCachedProjectionVisibility),
@@ -2139,10 +2142,7 @@ const make = Effect.gen(function* () {
       const state = yield* SubscriptionRef.make(
         resume.snapshot === undefined
           ? EMPTY_ENVIRONMENT_THREAD_STATE
-          : cachedThreadState(
-              resume.snapshot.state,
-              isFresh(resume.snapshot.confirmedAtMs, nowMs),
-            ),
+          : cachedThreadState(resume.snapshot.state, isFresh(resume.snapshot.confirmedAtMs, nowMs)),
       );
       yield* followStreamInEnvironment(
         environmentId,

@@ -4,8 +4,7 @@ import * as Path from "node:path";
 const spawnEmulator = ChildProcess.default.spawn;
 const launches = new Map();
 ChildProcess.default.spawn = function (command, ...args) {
-  const executable =
-    typeof command === "string" ? Path.basename(command).toLowerCase() : undefined;
+  const executable = typeof command === "string" ? Path.basename(command).toLowerCase() : undefined;
   if (
     executable === "emulator" ||
     executable === "emulator.exe" ||
@@ -13,7 +12,8 @@ ChildProcess.default.spawn = function (command, ...args) {
     executable === "emulator.bat"
   ) {
     const index = Array.isArray(args[0]) ? 1 : 0;
-    if (executable !== "emulator.exe") args[index] = { ...args[index], detached: false, windowsHide: true };
+    if (executable !== "emulator.exe")
+      args[index] = { ...args[index], detached: false, windowsHide: true };
     const flags = index === 1 ? args[0] : [];
     const avdIndex = flags.indexOf("-avd");
     const avd = avdIndex === -1 ? undefined : flags[avdIndex + 1];

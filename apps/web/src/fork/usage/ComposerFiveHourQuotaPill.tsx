@@ -1,4 +1,4 @@
-import {accountLink} from "./accountLink";
+import { accountLink } from "./accountLink";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -71,7 +71,9 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
             size="xs"
             className={severityClass(quota.severity)}
             aria-label={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
-            onClick={() => void navigate({ to: "/usage", search: { account: accountLink(quota.accountKey) } })}
+            onClick={() =>
+              void navigate({ to: "/usage", search: { account: accountLink(quota.accountKey) } })
+            }
           />
         }
       >

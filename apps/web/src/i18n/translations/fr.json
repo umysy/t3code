@@ -13200,31 +13200,13 @@
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
   "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
   "0325345a208bc875": "Actif",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Expire dans ", ["count"], " jour"],
-        "other": ["Expire dans ", ["count"], " jours"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Expire dans ", ["count"], " jour"], "other": ["Expire dans ", ["count"], " jours"] }]],
   "07ec97fc0be859ab": "Prochaine réinit.",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7j",
   "155f7678d0995d73": "Exclu",
   "15793904d8e21d74": "Plus disponible",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renouvellement dans ", ["count"], " jour"],
-        "other": ["Renouvellement dans ", ["count"], " jours"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renouvellement dans ", ["count"], " jour"], "other": ["Renouvellement dans ", ["count"], " jours"] }]],
   "1df7ca0ed9c22c55": "Les données de quota sont indisponibles.",
   "235e0a9d94658a3f": ["rythme régulier : ", ["timeLeft"], "% restant à ce stade"],
   "2ce72cb2777b0dcf": ["Se termine le ", ["date"]],
@@ -13233,11 +13215,7 @@
   "372a76e209454d33": "Plus disponible :",
   "3c0436f5cc02fd31": "Aucune fenêtre de quota",
   "3f540ba4dcf8ee6f": "Impossible de charger les paramètres de rotation des comptes.",
-  "3e8cec578528682a": [
-    "La requête vers l’environnement principal a échoué pendant ",
-    ["operation"],
-    "."
-  ],
+  "3e8cec578528682a": ["La requête vers l’environnement principal a échoué pendant ", ["operation"], "."],
   "5c38d867a92d1716": "Inactif",
   "6497e74d636bbfa6": "CMA peut lire les données du compte au maximum une fois par minute",
   "51a6e2be622ca8dd": ["Code de vérification pour ", ["device"]],
@@ -13251,14 +13229,7 @@
   "fb93f06c1ed734e0": "Cet appareil a-t-il besoin d’un code de vérification ?",
   "955217ccfc4e0953": "Pour votre téléphone ou un ordinateur que vous utilisez seul.",
   "ae7b113ada110594": "Pour un ordinateur auquel d’autres personnes peuvent accéder.",
-  "6996a4ebc5176fcb": [
-    "L’ancien appairage entre cet ordinateur et ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ne fonctionne plus. Appairez-les à nouveau, puis saisissez un code."
-  ],
+  "6996a4ebc5176fcb": ["L’ancien appairage entre cet ordinateur et ", { "i": 1, "v": "v" }, " ne fonctionne plus. Appairez-les à nouveau, puis saisissez un code."],
   "ecf6034d7dbbc739": "Appairer à nouveau",
   "ec3d88b86e64f02f": "Code QR pour votre app d’authentification",
   "f28d601e48dec763": "Activer",
@@ -13271,117 +13242,32 @@
   "cb890062da4f7a3f": "Scannez avec votre app d’authentification",
   "fb73a9b9ac101585": "Gardez l’app d’authentification sur votre téléphone, pas sur un ordinateur que vous voulez verrouiller.",
   "ad5db9b331be7ab8": "Impossible de scanner ? Saisissez cette clé à la place",
-  "5c7c52930ba4b91b": [
-    "Code à 6 chiffres pour ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["Code à 6 chiffres pour ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Déverrouiller",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " est verrouillée"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " est verrouillée"],
   "d3b7f5277be36a9f": "Quelle machine voulez-vous déverrouiller ?",
-  "e261944af6777f56": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " code erroné a été saisi depuis votre dernier déverrouillage."],
-        "other": [["count"], " codes erronés ont été saisis depuis votre dernier déverrouillage."]
-      }
-    ]
-  ],
+  "e261944af6777f56": [["count", "plural", { "one": [["count"], " code erroné a été saisi depuis votre dernier déverrouillage."], "other": [["count"], " codes erronés ont été saisis depuis votre dernier déverrouillage."] }]],
   "496552d402838171": "Ce code a déjà été utilisé. Attendez le suivant.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Code erroné. ", ["count"], " essai restant."],
-        "other": ["Code erroné. ", ["count"], " essais restants."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Code erroné. ", ["count"], " essai restant."], "other": ["Code erroné. ", ["count"], " essais restants."] }]],
   "0f4176cca761d2d8": "Code à 6 chiffres",
-  "c096cac2c62d1931": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Trop de codes erronés. Réessayez dans ", ["count"], " minute."],
-        "other": ["Trop de codes erronés. Réessayez dans ", ["count"], " minutes."]
-      }
-    ]
-  ],
-  "954a079b7e805dd6": [
-    "Le déverrouillage est désactivé pour cet appareil après trop de codes erronés. Ouvrez T3 Code sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour le réactiver."
-  ],
-  "0b7d774357526e6e": [
-    "Saisissez le code à 6 chiffres pour ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " depuis votre app d’authentification."
-  ],
+  "c096cac2c62d1931": [["count", "plural", { "one": ["Trop de codes erronés. Réessayez dans ", ["count"], " minute."], "other": ["Trop de codes erronés. Réessayez dans ", ["count"], " minutes."] }]],
+  "954a079b7e805dd6": ["Le déverrouillage est désactivé pour cet appareil après trop de codes erronés. Ouvrez T3 Code sur ", { "i": 1, "v": "v" }, " pour le réactiver."],
+  "0b7d774357526e6e": ["Saisissez le code à 6 chiffres pour ", { "i": 1, "v": "v" }, " depuis votre app d’authentification."],
   "dd403001f3dbf785": ["Pour modifier cela, ouvrez T3 Code sur ", ["host"], "."],
   "b8aa6b7a12c0b17c": "Ce code ne correspond pas. Saisissez celui affiché par l’app maintenant.",
   "3f29dd9faae9e257": "Cette configuration a été relancée dans une autre fenêtre. Scannez le nouveau code QR.",
-  "7f9bd55122a6a320": [
-    "Désactiver « Exiger un code de vérification » sur ",
-    ["host"],
-    " ?\nCela supprime la protection. Chaque appareil appairé pourra alors utiliser ",
-    ["host"],
-    " sans code."
-  ],
+  "7f9bd55122a6a320": ["Désactiver « Exiger un code de vérification » sur ", ["host"], " ?\nCela supprime la protection. Chaque appareil appairé pourra alors utiliser ", ["host"], " sans code."],
   "a8908060d10ad138": "Impossible de désactiver les codes de vérification",
   "aaa9976a35fdc312": "Les appareils ont besoin d’un code à 6 chiffres de votre app d’authentification avant de pouvoir utiliser cette machine.",
   "b95831e4cabc8d5d": "App d’authentification",
   "ffa732bb78edaab4": "Nouveau téléphone ou ancien perdu ? Configurez une nouvelle app : ses codes remplaceront les anciens.",
   "62b1e2758baa9d21": "Délai de reconnexion",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " minute"],
-        "other": [["count"], " minutes"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " minute"], "other": [["count"], " minutes"] }]],
   "4584a998fc2b1b03": "Impossible de modifier le délai de reconnexion",
   "5079f7f15a4039bc": "Si un appareil déverrouillé perd sa connexion, il n’a pas besoin d’un nouveau code s’il revient dans ce délai. Un délai plus long s’applique après son prochain déverrouillage.",
-  "88e8fea35407ca81": [
-    "Laisser ",
-    ["device"],
-    " utiliser ",
-    ["host"],
-    " sans code ?\nCela supprime la protection de cet appareil. Quiconque l’utilise pourra accéder à ",
-    ["host"],
-    " jusqu’à ce que vous le changiez."
-  ],
+  "88e8fea35407ca81": ["Laisser ", ["device"], " utiliser ", ["host"], " sans code ?\nCela supprime la protection de cet appareil. Quiconque l’utilise pourra accéder à ", ["host"], " jusqu’à ce que vous le changiez."],
   "23249ba34a355698": ["Impossible de modifier ", ["device"]],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " code erroné ces 30 derniers jours"],
-        "other": [["count"], " codes erronés ces 30 derniers jours"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " code erroné ces 30 derniers jours"], "other": [["count"], " codes erronés ces 30 derniers jours"] }]],
   "4c67f49beec37db8": "Vos anciens paramètres du mode bureau ne fonctionnent plus. Activez « Exiger un code de vérification » ici.",
   "167d43531af0252b": "Configurer à nouveau",
   "916fbf24019aa697": "Le déverrouillage est désactivé pour cet appareil après trop de codes erronés.",
@@ -13397,10 +13283,7 @@
   "15ab0a01df708423": "T3 Code n’a pas pu effacer les conversations enregistrées auparavant sur cet ordinateur. Il réessaie chaque fois que cet ordinateur se verrouille ou se met en veille, et au démarrage de T3 Code.",
   "5878cfc18fa63e8f": [
     "Avant de déverrouiller ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ", T3 Code doit arrêter d’enregistrer les conversations sur cet ordinateur. Cela efface ce qui y est enregistré, y compris les messages non envoyés. À partir de là, les brouillons sont aussi perdus quand cet ordinateur se verrouille ou se met en veille."
   ],
   "cdc757856a15c23e": "Cet ordinateur a été appairé par une ancienne version de T3 Code ; vous devrez donc l’appairer à nouveau ensuite.",
@@ -13427,17 +13310,9 @@
   "c01d3c2ed3fed064": "Ordre fixe",
   "c51ead7844aa7d94": "Utiliser le prochain crédit de réinitialisation disponible. Cette action est irréversible.",
   "2815279da06e0c0f": "Cet appareil a besoin d’un code de vérification.",
-  "2b52ffebea9acf79": [
-    "Cet appareil a besoin d’un code. Ouvrez T3 Code sur ",
-    ["host"],
-    " et réglez-le sur « Aucun code requis »."
-  ],
+  "2b52ffebea9acf79": ["Cet appareil a besoin d’un code. Ouvrez T3 Code sur ", ["host"], " et réglez-le sur « Aucun code requis »."],
   "bcee12d37421ef2a": "Cet appareil a besoin d’un code",
-  "854751e09ddc7ae9": [
-    "Sur ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."
-  ],
+  "854751e09ddc7ae9": ["Sur ", ["host"], ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."],
   "cea6fc6d205c3d80": "Puis réessayez ici. Pas besoin d’appairer à nouveau.",
   "ccc9ab7606756a70": "Renouvellement aujourd'hui",
   "ceee3b7152cbf459": "La session Codex a expiré. Reconnectez-vous avant de réessayer.",

@@ -8,7 +8,16 @@ export function verificationGuard(
   deviceLocks: DeviceLocks["Service"],
   cookieName: string,
   authenticatePairedRequest: Auth.EnvironmentAuth["Service"]["authenticatePairedClient"],
-  { ServerAuthVerificationCodeError, ServerAuthInvalidCredentialError, isServerAuthCredentialError }: Pick<typeof Auth, "ServerAuthVerificationCodeError" | "ServerAuthInvalidCredentialError" | "isServerAuthCredentialError">,
+  {
+    ServerAuthVerificationCodeError,
+    ServerAuthInvalidCredentialError,
+    isServerAuthCredentialError,
+  }: Pick<
+    typeof Auth,
+    | "ServerAuthVerificationCodeError"
+    | "ServerAuthInvalidCredentialError"
+    | "isServerAuthCredentialError"
+  >,
 ) {
   type LockableSession = Pick<
     Auth.AuthenticatedSession,

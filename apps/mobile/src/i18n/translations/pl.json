@@ -8909,34 +8909,12 @@
   "00170ec99e166656": "Zainstaluj",
   "0325345a208bc875": "Aktywne",
   "057e198c452a57e8": ["Dostępna jest wersja T3 Code Fork ", ["version"]],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " konto"],
-        "few": [["count"], " konta"],
-        "many": [["count"], " kont"],
-        "other": [["count"], " kont"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " konto"], "few": [["count"], " konta"], "many": [["count"], " kont"], "other": [["count"], " kont"] }]],
   "1057f5f3ef32dcb3": "7d",
   "107ff5d9c23c6c12": "Przypnij",
   "155f7678d0995d73": "Wykluczone",
   "15793904d8e21d74": "Najbardziej dostępne",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Odnawia się za ", ["count"], " dzień"],
-        "few": ["Odnawia się za ", ["count"], " dni"],
-        "many": ["Odnawia się za ", ["count"], " dni"],
-        "other": ["Odnawia się za ", ["count"], " dni"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Odnawia się za ", ["count"], " dzień"], "few": ["Odnawia się za ", ["count"], " dni"], "many": ["Odnawia się za ", ["count"], " dni"], "other": ["Odnawia się za ", ["count"], " dni"] }]],
   "1c31a8fd5470b313": "APK zweryfikowany. Dotknij Zainstaluj, jeśli instalator systemowy się nie otworzył.",
   "1df7ca0ed9c22c55": "Dane o limitach są niedostępne.",
   "259a7be5d0298290": ["Najbardziej dostępne: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8990,17 +8968,9 @@
   "c01d3c2ed3fed064": "Stała kolejność",
   "c51ead7844aa7d94": "Użyj następnego dostępnego kredytu resetu. Nie można tego cofnąć.",
   "2815279da06e0c0f": "To urządzenie wymaga kodu weryfikacyjnego.",
-  "2b52ffebea9acf79": [
-    "To urządzenie wymaga kodu. Otwórz T3 Code na ",
-    ["host"],
-    " i ustaw dla niego „Kod niepotrzebny”."
-  ],
+  "2b52ffebea9acf79": ["To urządzenie wymaga kodu. Otwórz T3 Code na ", ["host"], " i ustaw dla niego „Kod niepotrzebny”."],
   "bcee12d37421ef2a": "To urządzenie wymaga kodu",
-  "854751e09ddc7ae9": [
-    "Na ",
-    ["host"],
-    " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."
-  ],
+  "854751e09ddc7ae9": ["Na ", ["host"], " otwórz Ustawienia > Udostępnianie i dostęp i ustaw to urządzenie na „Kod niepotrzebny”."],
   "cea6fc6d205c3d80": "Następnie ponów tutaj. Nie musisz parować ponownie.",
   "ccc9ab7606756a70": "Odnawia się dzisiaj",
   "ceee3b7152cbf459": "Sesja Codex wygasła. Zaloguj się ponownie przed kolejną próbą.",

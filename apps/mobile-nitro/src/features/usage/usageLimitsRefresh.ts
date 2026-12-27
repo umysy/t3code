@@ -12,15 +12,16 @@ function splitEnvironmentIds(key: string): EnvironmentId[] {
   return key === "" ? [] : key.split(",").map((id) => EnvironmentId.make(id));
 }
 
-
-export const {refreshEnvironmentLimits, limitsAutoRefreshSetAtom, limitsRefreshFailuresAtom} = createLimitsRefresh(
-  "nitro", splitEnvironmentIds,
-  {active: () => currentAppState() === "active",
-    subscribe: onAppStateChange,},
-  (registry, environmentId, fresh, signal) => runAtomCommand(
-    registry,
-    serverEnvironment.refreshProviders,
-    { environmentId, input: { limitsOnly: true, fresh } },
-    { reportFailure: false, signal },
-  ),
-);
+export const { refreshEnvironmentLimits, limitsAutoRefreshSetAtom, limitsRefreshFailuresAtom } =
+  createLimitsRefresh(
+    "nitro",
+    splitEnvironmentIds,
+    { active: () => currentAppState() === "active", subscribe: onAppStateChange },
+    (registry, environmentId, fresh, signal) =>
+      runAtomCommand(
+        registry,
+        serverEnvironment.refreshProviders,
+        { environmentId, input: { limitsOnly: true, fresh } },
+        { reportFailure: false, signal },
+      ),
+  );

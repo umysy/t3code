@@ -7788,30 +7788,12 @@
   "00170ec99e166656": "Install",
   "0325345a208bc875": "Active",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " is available"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " account"],
-        "other": [["count"], " accounts"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " account"], "other": [["count"], " accounts"] }]],
   "1057f5f3ef32dcb3": "7d",
   "107ff5d9c23c6c12": "Pin",
   "155f7678d0995d73": "Excluded",
   "15793904d8e21d74": "Most available",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renews in ", ["count"], " day"],
-        "other": ["Renews in ", ["count"], " days"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renews in ", ["count"], " day"], "other": ["Renews in ", ["count"], " days"] }]],
   "1c31a8fd5470b313": "APK verified. Tap Install if the system installer did not open.",
   "1df7ca0ed9c22c55": "Quota data is unavailable.",
   "259a7be5d0298290": ["Most available: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -7865,17 +7847,9 @@
   "c01d3c2ed3fed064": "Fixed order",
   "c51ead7844aa7d94": "Use the next available reset credit. This cannot be undone.",
   "2815279da06e0c0f": "This device needs a verification code.",
-  "2b52ffebea9acf79": [
-    "This device needs a code. Open T3 Code on ",
-    ["host"],
-    " and set it to “No code needed”."
-  ],
+  "2b52ffebea9acf79": ["This device needs a code. Open T3 Code on ", ["host"], " and set it to “No code needed”."],
   "bcee12d37421ef2a": "This device needs a code",
-  "854751e09ddc7ae9": [
-    "On ",
-    ["host"],
-    ", open Settings > Sharing & access and set this device to “No code needed”."
-  ],
+  "854751e09ddc7ae9": ["On ", ["host"], ", open Settings > Sharing & access and set this device to “No code needed”."],
   "cea6fc6d205c3d80": "Then retry here. You don’t need to pair again.",
   "ccc9ab7606756a70": "Renews today",
   "ceee3b7152cbf459": "Codex sign-in expired. Sign in again before retrying.",

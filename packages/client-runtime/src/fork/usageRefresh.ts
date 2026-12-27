@@ -78,8 +78,6 @@ export async function refreshUsageLimits<A>(
   }
 }
 
-
-
 interface Activity {
   readonly active: () => boolean;
   readonly subscribe: (onChange: () => void) => () => void;
@@ -104,57 +102,64 @@ export function createLimitsRefresh(
   name: string,
   splitEnvironmentIds: (key: string) => EnvironmentId[],
   activity: Activity,
-  request: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId, fresh: boolean, signal?: AbortSignal) => Promise<{ readonly _tag: string }>,
+  request: (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    fresh: boolean,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly _tag: string }>,
 ) {
-/**
- * Whether the most recent limits refresh request failed at the RPC boundary. Provider and
- * usage-source failures are published through the config stream instead. Not kept alive: the
- * limits view mounts it, and leaving the view forgets old request failures.
- */
-const limitsRefreshFailedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(false).pipe(Atom.withLabel(`${name}:limits-refresh-failed:${environmentId}`)),
-);
-
-async function refreshEnvironmentLimits(
-  registry: AtomRegistry.AtomRegistry,
-  environmentId: EnvironmentId,
-  options: { readonly automatic?: boolean } = {},
-): Promise<void> {
-  const result = await refreshUsageLimits(
-    environmentId,
-    (signal) => request(registry, environmentId, options.automatic !== true, signal),
-    options.automatic,
+  /**
+   * Whether the most recent limits refresh request failed at the RPC boundary. Provider and
+   * usage-source failures are published through the config stream instead. Not kept alive: the
+   * limits view mounts it, and leaving the view forgets old request failures.
+   */
+  const limitsRefreshFailedAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(false).pipe(Atom.withLabel(`${name}:limits-refresh-failed:${environmentId}`)),
   );
-  if (result === undefined) return;
-  registry.set(limitsRefreshFailedAtom(environmentId), result._tag === "Failure");
-}
 
-// Only poll while the limits tab is mounted and the app is active.
-const limitsAutoRefreshAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) => {
-    const registry = get.registry;
-    get.addFinalizer(watchUsageLimits(activity, () => {
-      void refreshEnvironmentLimits(registry, environmentId, { automatic: true });
-    }));
-  }).pipe(Atom.withLabel(`${name}:limits-auto-refresh:${environmentId}`)),
-);
+  async function refreshEnvironmentLimits(
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    options: { readonly automatic?: boolean } = {},
+  ): Promise<void> {
+    const result = await refreshUsageLimits(
+      environmentId,
+      (signal) => request(registry, environmentId, options.automatic !== true, signal),
+      options.automatic,
+    );
+    if (result === undefined) return;
+    registry.set(limitsRefreshFailedAtom(environmentId), result._tag === "Failure");
+  }
 
-/** Keyed by a sorted, encoded id list so equal selections share one atom. */
-const limitsAutoRefreshSetAtom = Atom.family((environmentIds: string) =>
-  Atom.make((get) => {
-    for (const environmentId of splitEnvironmentIds(environmentIds)) {
-      get(limitsAutoRefreshAtom(environmentId));
-    }
-  }),
-);
+  // Only poll while the limits tab is mounted and the app is active.
+  const limitsAutoRefreshAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const registry = get.registry;
+      get.addFinalizer(
+        watchUsageLimits(activity, () => {
+          void refreshEnvironmentLimits(registry, environmentId, { automatic: true });
+        }),
+      );
+    }).pipe(Atom.withLabel(`${name}:limits-auto-refresh:${environmentId}`)),
+  );
 
-const limitsRefreshFailuresAtom = Atom.family((environmentIds: string) =>
-  Atom.make((get) =>
-    splitEnvironmentIds(environmentIds).filter((environmentId) =>
-      get(limitsRefreshFailedAtom(environmentId)),
+  /** Keyed by a sorted, encoded id list so equal selections share one atom. */
+  const limitsAutoRefreshSetAtom = Atom.family((environmentIds: string) =>
+    Atom.make((get) => {
+      for (const environmentId of splitEnvironmentIds(environmentIds)) {
+        get(limitsAutoRefreshAtom(environmentId));
+      }
+    }),
+  );
+
+  const limitsRefreshFailuresAtom = Atom.family((environmentIds: string) =>
+    Atom.make((get) =>
+      splitEnvironmentIds(environmentIds).filter((environmentId) =>
+        get(limitsRefreshFailedAtom(environmentId)),
+      ),
     ),
-  ),
-);
+  );
 
-return {refreshEnvironmentLimits, limitsAutoRefreshSetAtom, limitsRefreshFailuresAtom};
+  return { refreshEnvironmentLimits, limitsAutoRefreshSetAtom, limitsRefreshFailuresAtom };
 }

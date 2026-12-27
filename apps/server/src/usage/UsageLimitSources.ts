@@ -1,4 +1,4 @@
-import {keepCmaReading,makeRefreshQueue} from "../fork/cma/usageRefresh.ts";
+import { keepCmaReading, makeRefreshQueue } from "../fork/cma/usageRefresh.ts";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
   HttpQuotaResponse,
@@ -153,7 +153,7 @@ export function keepLastGoodReadings(
         );
         if (!last) return account;
         if (source.kind === "cma") {
-          return keepCmaReading(account,last);
+          return keepCmaReading(account, last);
         }
         if (last.usageLimits.unavailable) return account;
         // Only the reading is lent; an unread model list stays unknown.

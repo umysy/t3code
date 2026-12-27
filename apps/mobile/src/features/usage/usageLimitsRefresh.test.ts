@@ -20,12 +20,24 @@ const state = {
   change: undefined as ((phase: string) => void) | undefined,
   fresh: [] as Array<boolean | undefined>,
 };
-const {refreshEnvironmentLimits, limitsRefreshFailuresAtom, limitsAutoRefreshSetAtom} = createLimitsRefresh(
-  "mobile", splitEnvironmentIds,
-  {active: () => state.phase === "active",
-    subscribe: (change) => { state.change = change; return () => { state.change = undefined; }; },},
-  (_registry, environmentId, fresh) => {state.fresh.push(fresh); return state.refresh(environmentId);},
-);
+const { refreshEnvironmentLimits, limitsRefreshFailuresAtom, limitsAutoRefreshSetAtom } =
+  createLimitsRefresh(
+    "mobile",
+    splitEnvironmentIds,
+    {
+      active: () => state.phase === "active",
+      subscribe: (change) => {
+        state.change = change;
+        return () => {
+          state.change = undefined;
+        };
+      },
+    },
+    (_registry, environmentId, fresh) => {
+      state.fresh.push(fresh);
+      return state.refresh(environmentId);
+    },
+  );
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 

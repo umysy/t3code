@@ -104,7 +104,8 @@ const hasSessionQuota = (account: AccountPoolEntry, now: number) => {
 
 const isSessionUsedUp = (account: AccountPoolEntry, now: number) =>
   activeWindowsOf(account, now).some(
-    ({ kind, usedPercent,overageAllowed }) => !overageAllowed && kind === "session" && usedPercent >= 100,
+    ({ kind, usedPercent, overageAllowed }) =>
+      !overageAllowed && kind === "session" && usedPercent >= 100,
   );
 
 export const selectAccount = (input: PoolSelectionInput) => {

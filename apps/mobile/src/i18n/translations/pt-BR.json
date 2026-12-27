@@ -8244,30 +8244,12 @@
   "00170ec99e166656": "Instalar",
   "0325345a208bc875": "Ativa",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " está disponível"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " conta"],
-        "other": [["count"], " contas"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " conta"], "other": [["count"], " contas"] }]],
   "1057f5f3ef32dcb3": "7d",
   "107ff5d9c23c6c12": "Fixar",
   "155f7678d0995d73": "Excluída",
   "15793904d8e21d74": "Mais disponível",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renova em ", ["count"], " dia"],
-        "other": ["Renova em ", ["count"], " dias"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renova em ", ["count"], " dia"], "other": ["Renova em ", ["count"], " dias"] }]],
   "1c31a8fd5470b313": "APK verificado. Toque em Instalar se o instalador do sistema não abrir.",
   "1df7ca0ed9c22c55": "Os dados de cota estão indisponíveis.",
   "259a7be5d0298290": ["Mais disponível: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8321,17 +8303,9 @@
   "c01d3c2ed3fed064": "Ordem fixa",
   "c51ead7844aa7d94": "Use o próximo crédito de redefinição disponível. Não pode ser desfeito.",
   "2815279da06e0c0f": "Este dispositivo precisa de um código de verificação.",
-  "2b52ffebea9acf79": [
-    "Este dispositivo precisa de um código. Abra o T3 Code em ",
-    ["host"],
-    " e defina como “Sem código”."
-  ],
+  "2b52ffebea9acf79": ["Este dispositivo precisa de um código. Abra o T3 Code em ", ["host"], " e defina como “Sem código”."],
   "bcee12d37421ef2a": "Este dispositivo precisa de um código",
-  "854751e09ddc7ae9": [
-    "Em ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."
-  ],
+  "854751e09ddc7ae9": ["Em ", ["host"], ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."],
   "cea6fc6d205c3d80": "Depois, tente novamente aqui. Não precisa parear de novo.",
   "ccc9ab7606756a70": "Renova hoje",
   "ceee3b7152cbf459": "A sessão do Codex expirou. Entre novamente antes de tentar de novo.",

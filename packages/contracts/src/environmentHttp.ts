@@ -56,7 +56,7 @@ import {
   AuthWebSocketTicketResult,
   ServerAuthSessionMethod,
 } from "./auth.ts";
-import {verificationHttp} from "./fork/verificationHttp.ts";
+import { verificationHttp } from "./fork/verificationHttp.ts";
 import {
   EnvironmentConnectHealthEndpoint,
   EnvironmentConnectMintCredentialEndpoint,
@@ -1192,7 +1192,12 @@ class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").add(
   }),
 ) {}
 
-const EnvironmentVerificationCodeHttpApi=verificationHttp(OptionalBearerHeaders,EnvironmentAuthenticatedAuth,EnvironmentInternalError,EnvironmentAuthInvalidError);
+const EnvironmentVerificationCodeHttpApi = verificationHttp(
+  OptionalBearerHeaders,
+  EnvironmentAuthenticatedAuth,
+  EnvironmentInternalError,
+  EnvironmentAuthInvalidError,
+);
 
 // Path tokens and optional body signatures authenticate webhooks; read raw bytes to verify signatures.
 const WebhookParams = Schema.Struct({

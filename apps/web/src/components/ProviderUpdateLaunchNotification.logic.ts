@@ -280,9 +280,15 @@ export function getProviderUpdateSidebarPillView(
   // A verification warning and an unchanged version share a tone but have different finish times.
   const finishedAt = (pill: ProviderUpdateSidebarPillView) =>
     latestFinishedAtForProviders(
-      recentTerminalProviders.filter((provider) => pill.dismissKeys?.includes(terminalUpdateKey(provider))),
+      recentTerminalProviders.filter((provider) =>
+        pill.dismissKeys?.includes(terminalUpdateKey(provider)),
+      ),
     ) ?? "";
-  return terminalCandidates.toSorted((left, right) => finishedAt(right).localeCompare(finishedAt(left))).at(0) ?? null;
+  return (
+    terminalCandidates
+      .toSorted((left, right) => finishedAt(right).localeCompare(finishedAt(left)))
+      .at(0) ?? null
+  );
 }
 
 function getFailedProviderUpdateDescription(

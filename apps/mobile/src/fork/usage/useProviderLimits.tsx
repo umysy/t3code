@@ -1,5 +1,11 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import { collectHttpQuotaSources, collectLimitAccounts, collectLimitPools, type LimitAccount, type LimitPresentations } from "@t3tools/shared/usageLimits";
+import {
+  collectHttpQuotaSources,
+  collectLimitAccounts,
+  collectLimitPools,
+  type LimitAccount,
+  type LimitPresentations,
+} from "@t3tools/shared/usageLimits";
 import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -32,7 +38,9 @@ export function useProviderLimits(selected: LimitPresentations, now: number) {
   if (activeDriver) {
     for (const { serverConfig } of selected.values()) {
       if (!serverConfig) continue;
-      const driversById = new Map<string, LimitAccount["driver"]>(serverConfig.providers.map((provider) => [provider.instanceId, provider.driver]));
+      const driversById = new Map<string, LimitAccount["driver"]>(
+        serverConfig.providers.map((provider) => [provider.instanceId, provider.driver]),
+      );
       for (const source of serverConfig.usageLimitSources ?? []) {
         for (const account of source.quotaAccounts ?? []) {
           const driver = account.providerInstanceId && driversById.get(account.providerInstanceId);
@@ -43,7 +51,9 @@ export function useProviderLimits(selected: LimitPresentations, now: number) {
   }
   const visibleQuotaSources = activeDriver
     ? quotaSources.flatMap((source) => {
-        const quotaAccounts = source.quotaAccounts?.filter((account) => owner.get(account) === activeDriver);
+        const quotaAccounts = source.quotaAccounts?.filter(
+          (account) => owner.get(account) === activeDriver,
+        );
         return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
       })
     : quotaSources;
@@ -52,7 +62,8 @@ export function useProviderLimits(selected: LimitPresentations, now: number) {
     : externalLinks;
 
   return {
-    selector: drivers.length > 1 ? (
+    selector:
+      drivers.length > 1 ? (
         <ProviderList
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -86,7 +97,10 @@ export function useProviderLimits(selected: LimitPresentations, now: number) {
       ) : null,
     pools: activeDriver ? pools.filter((pool) => pool.driver === activeDriver) : pools,
     groups: activeDriver ? groups.filter((group) => group.driver === activeDriver) : groups,
-    matrixAccounts: activeDriver ? matrixAccounts.filter((account) => account.driver === activeDriver) : matrixAccounts,
-    visibleLinks, visibleQuotaSources,
+    matrixAccounts: activeDriver
+      ? matrixAccounts.filter((account) => account.driver === activeDriver)
+      : matrixAccounts,
+    visibleLinks,
+    visibleQuotaSources,
   };
 }

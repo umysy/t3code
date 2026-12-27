@@ -13395,31 +13395,13 @@
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
   "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
   "0325345a208bc875": "Aktiv",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Läuft in ", ["count"], " Tag ab"],
-        "other": ["Läuft in ", ["count"], " Tagen ab"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Läuft in ", ["count"], " Tag ab"], "other": ["Läuft in ", ["count"], " Tagen ab"] }]],
   "07ec97fc0be859ab": "Nächste Zurücksetzung",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7T",
   "155f7678d0995d73": "Ausgeschlossen",
   "15793904d8e21d74": "Am meisten frei",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Verlängert sich in ", ["count"], " Tag"],
-        "other": ["Verlängert sich in ", ["count"], " Tagen"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Verlängert sich in ", ["count"], " Tag"], "other": ["Verlängert sich in ", ["count"], " Tagen"] }]],
   "1df7ca0ed9c22c55": "Kontingentdaten sind nicht verfügbar.",
   "235e0a9d94658a3f": ["gleichmäßiges Tempo: jetzt ", ["timeLeft"], "% übrig"],
   "2ce72cb2777b0dcf": ["Endet am ", ["date"]],
@@ -13428,11 +13410,7 @@
   "372a76e209454d33": "Am meisten frei:",
   "3c0436f5cc02fd31": "Keine Kontingentfenster",
   "3f540ba4dcf8ee6f": "Die Einstellungen für die Kontorotation konnten nicht geladen werden.",
-  "3e8cec578528682a": [
-    "Anfrage an die primäre Umgebung während ",
-    ["operation"],
-    " fehlgeschlagen."
-  ],
+  "3e8cec578528682a": ["Anfrage an die primäre Umgebung während ", ["operation"], " fehlgeschlagen."],
   "5c38d867a92d1716": "Inaktiv",
   "6497e74d636bbfa6": "CMA kann Kontodaten höchstens einmal pro Minute lesen",
   "51a6e2be622ca8dd": ["Bestätigungscode für ", ["device"]],
@@ -13446,14 +13424,7 @@
   "fb93f06c1ed734e0": "Benötigt dieses Gerät einen Bestätigungscode?",
   "955217ccfc4e0953": "Für dein Smartphone oder einen Computer, den nur du nutzt.",
   "ae7b113ada110594": "Für einen Computer, auf den auch andere zugreifen können.",
-  "6996a4ebc5176fcb": [
-    "Die alte Kopplung zwischen diesem Computer und ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " funktioniert nicht mehr. Kopple sie erneut und gib dann einen Code ein."
-  ],
+  "6996a4ebc5176fcb": ["Die alte Kopplung zwischen diesem Computer und ", { "i": 1, "v": "v" }, " funktioniert nicht mehr. Kopple sie erneut und gib dann einen Code ein."],
   "ecf6034d7dbbc739": "Erneut koppeln",
   "ec3d88b86e64f02f": "QR-Code für deine Authenticator-App",
   "f28d601e48dec763": "Aktivieren",
@@ -13466,117 +13437,32 @@
   "cb890062da4f7a3f": "Mit deiner Authenticator-App scannen",
   "fb73a9b9ac101585": "Behalte die Authenticator-App auf deinem Smartphone, nicht auf einem Computer, den du sperren möchtest.",
   "ad5db9b331be7ab8": "Scannen nicht möglich? Stattdessen diesen Schlüssel eingeben",
-  "5c7c52930ba4b91b": [
-    "6-stelliger Code für ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["6-stelliger Code für ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Entsperren",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ist gesperrt"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " ist gesperrt"],
   "d3b7f5277be36a9f": "Welchen Rechner möchtest du entsperren?",
-  "e261944af6777f56": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Seit dem letzten Entsperren wurde ", ["count"], " falscher Code eingegeben."],
-        "other": ["Seit dem letzten Entsperren wurden ", ["count"], " falsche Codes eingegeben."]
-      }
-    ]
-  ],
+  "e261944af6777f56": [["count", "plural", { "one": ["Seit dem letzten Entsperren wurde ", ["count"], " falscher Code eingegeben."], "other": ["Seit dem letzten Entsperren wurden ", ["count"], " falsche Codes eingegeben."] }]],
   "496552d402838171": "Dieser Code wurde bereits verwendet. Warte auf einen neuen.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Falscher Code. Noch ", ["count"], " Versuch."],
-        "other": ["Falscher Code. Noch ", ["count"], " Versuche."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Falscher Code. Noch ", ["count"], " Versuch."], "other": ["Falscher Code. Noch ", ["count"], " Versuche."] }]],
   "0f4176cca761d2d8": "6-stelliger Code",
-  "c096cac2c62d1931": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minute erneut."],
-        "other": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minuten erneut."]
-      }
-    ]
-  ],
-  "954a079b7e805dd6": [
-    "Das Entsperren wurde für dieses Gerät nach zu vielen falschen Codes deaktiviert. Öffne T3 Code auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", um es wieder zu aktivieren."
-  ],
-  "0b7d774357526e6e": [
-    "Gib den 6-stelligen Code für ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " aus deiner Authenticator-App ein."
-  ],
+  "c096cac2c62d1931": [["count", "plural", { "one": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minute erneut."], "other": ["Zu viele falsche Codes. Versuche es in ", ["count"], " Minuten erneut."] }]],
+  "954a079b7e805dd6": ["Das Entsperren wurde für dieses Gerät nach zu vielen falschen Codes deaktiviert. Öffne T3 Code auf ", { "i": 1, "v": "v" }, ", um es wieder zu aktivieren."],
+  "0b7d774357526e6e": ["Gib den 6-stelligen Code für ", { "i": 1, "v": "v" }, " aus deiner Authenticator-App ein."],
   "dd403001f3dbf785": ["Um das zu ändern, öffne T3 Code auf ", ["host"], "."],
   "b8aa6b7a12c0b17c": "Dieser Code stimmt nicht. Gib den Code ein, den die App jetzt anzeigt.",
   "3f29dd9faae9e257": "Diese Einrichtung wurde in einem anderen Fenster neu gestartet. Scanne den neuen QR-Code.",
-  "7f9bd55122a6a320": [
-    "„Bestätigungscode verlangen“ auf ",
-    ["host"],
-    " deaktivieren?\nDadurch wird der Schutz entfernt. Jedes gekoppelte Gerät kann ",
-    ["host"],
-    " dann ohne Code nutzen."
-  ],
+  "7f9bd55122a6a320": ["„Bestätigungscode verlangen“ auf ", ["host"], " deaktivieren?\nDadurch wird der Schutz entfernt. Jedes gekoppelte Gerät kann ", ["host"], " dann ohne Code nutzen."],
   "a8908060d10ad138": "Bestätigungscodes konnten nicht deaktiviert werden",
   "aaa9976a35fdc312": "Geräte benötigen einen 6-stelligen Code aus deiner Authenticator-App, bevor sie diesen Rechner nutzen können.",
   "b95831e4cabc8d5d": "Authenticator-App",
   "ffa732bb78edaab4": "Neues Smartphone oder das alte verloren? Richte eine neue App ein – ihre Codes ersetzen die alten.",
   "62b1e2758baa9d21": "Zeit zum erneuten Verbinden",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Minute"],
-        "other": [["count"], " Minuten"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " Minute"], "other": [["count"], " Minuten"] }]],
   "4584a998fc2b1b03": "Zeit zum erneuten Verbinden konnte nicht geändert werden",
   "5079f7f15a4039bc": "Verliert ein entsperrtes Gerät die Verbindung, braucht es keinen neuen Code, wenn es innerhalb dieser Zeit zurück ist. Eine längere Zeit gilt ab dem nächsten Entsperren.",
-  "88e8fea35407ca81": [
-    "Darf ",
-    ["device"],
-    " ",
-    ["host"],
-    " ohne Code nutzen?\nDadurch wird der Schutz für dieses Gerät entfernt. Wer es nutzt, kann ",
-    ["host"],
-    " verwenden, bis du es wieder änderst."
-  ],
+  "88e8fea35407ca81": ["Darf ", ["device"], " ", ["host"], " ohne Code nutzen?\nDadurch wird der Schutz für dieses Gerät entfernt. Wer es nutzt, kann ", ["host"], " verwenden, bis du es wieder änderst."],
   "23249ba34a355698": [["device"], " konnte nicht geändert werden"],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " falscher Code in den letzten 30 Tagen"],
-        "other": [["count"], " falsche Codes in den letzten 30 Tagen"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " falscher Code in den letzten 30 Tagen"], "other": [["count"], " falsche Codes in den letzten 30 Tagen"] }]],
   "4c67f49beec37db8": "Deine alten Einstellungen für den Büromodus funktionieren nicht mehr. Aktiviere hier „Bestätigungscode verlangen“.",
   "167d43531af0252b": "Erneut einrichten",
   "916fbf24019aa697": "Das Entsperren wurde für dieses Gerät nach zu vielen falschen Codes deaktiviert.",
@@ -13592,10 +13478,7 @@
   "15ab0a01df708423": "T3 Code konnte die Unterhaltungen, die es zuvor auf diesem Computer gespeichert hat, nicht löschen. Es versucht es jedes Mal erneut, wenn dieser Computer gesperrt wird oder in den Ruhezustand wechselt, und beim Start von T3 Code.",
   "5878cfc18fa63e8f": [
     "Bevor du ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     " entsperrst, muss T3 Code aufhören, Unterhaltungen auf diesem Computer zu speichern. Dabei wird alles hier Gespeicherte gelöscht, einschließlich noch nicht gesendeter Nachrichten. Ab dann gehen Entwürfe auch verloren, wenn dieser Computer gesperrt wird oder in den Ruhezustand geht."
   ],
   "cdc757856a15c23e": "Dieser Computer wurde mit einer älteren Version von T3 Code gekoppelt, daher musst du ihn danach erneut koppeln.",
@@ -13622,17 +13505,9 @@
   "c01d3c2ed3fed064": "Feste Reihenfolge",
   "c51ead7844aa7d94": "Das nächste verfügbare Reset-Guthaben verwenden. Dies kann nicht rückgängig gemacht werden.",
   "2815279da06e0c0f": "Dieses Gerät benötigt einen Bestätigungscode.",
-  "2b52ffebea9acf79": [
-    "Dieses Gerät benötigt einen Code. Öffne T3 Code auf ",
-    ["host"],
-    " und stelle es auf „Kein Code nötig“."
-  ],
+  "2b52ffebea9acf79": ["Dieses Gerät benötigt einen Code. Öffne T3 Code auf ", ["host"], " und stelle es auf „Kein Code nötig“."],
   "bcee12d37421ef2a": "Dieses Gerät benötigt einen Code",
-  "854751e09ddc7ae9": [
-    "Öffne auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."
-  ],
+  "854751e09ddc7ae9": ["Öffne auf ", ["host"], " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."],
   "cea6fc6d205c3d80": "Versuche es dann hier erneut. Du musst nicht noch einmal koppeln.",
   "ccc9ab7606756a70": "Verlängert sich heute",
   "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",

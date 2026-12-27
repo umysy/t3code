@@ -13101,31 +13101,13 @@
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
   "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
   "0325345a208bc875": "Ativa",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Expira em ", ["count"], " dia"],
-        "other": ["Expira em ", ["count"], " dias"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Expira em ", ["count"], " dia"], "other": ["Expira em ", ["count"], " dias"] }]],
   "07ec97fc0be859ab": "Próximo reinício",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7d",
   "155f7678d0995d73": "Excluída",
   "15793904d8e21d74": "Mais disponível",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renova em ", ["count"], " dia"],
-        "other": ["Renova em ", ["count"], " dias"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renova em ", ["count"], " dia"], "other": ["Renova em ", ["count"], " dias"] }]],
   "1df7ca0ed9c22c55": "Os dados de cota estão indisponíveis.",
   "235e0a9d94658a3f": ["ritmo uniforme: ", ["timeLeft"], "% restante agora"],
   "2ce72cb2777b0dcf": ["Termina em ", ["date"]],
@@ -13148,14 +13130,7 @@
   "fb93f06c1ed734e0": "Este dispositivo precisa de um código de verificação?",
   "955217ccfc4e0953": "Para o seu celular ou um computador que só você usa.",
   "ae7b113ada110594": "Para um computador que outras pessoas podem acessar.",
-  "6996a4ebc5176fcb": [
-    "O pareamento antigo entre este computador e ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " não funciona mais. Pareie-os novamente e depois digite um código."
-  ],
+  "6996a4ebc5176fcb": ["O pareamento antigo entre este computador e ", { "i": 1, "v": "v" }, " não funciona mais. Pareie-os novamente e depois digite um código."],
   "ecf6034d7dbbc739": "Parear novamente",
   "ec3d88b86e64f02f": "Código QR para seu app autenticador",
   "f28d601e48dec763": "Ativar",
@@ -13168,117 +13143,32 @@
   "cb890062da4f7a3f": "Escaneie com seu app autenticador",
   "fb73a9b9ac101585": "Mantenha o app autenticador no seu celular, não em um computador que você quer bloquear.",
   "ad5db9b331be7ab8": "Não consegue escanear? Digite esta chave",
-  "5c7c52930ba4b91b": [
-    "Código de 6 dígitos para ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["Código de 6 dígitos para ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Desbloquear",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " está bloqueada"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " está bloqueada"],
   "d3b7f5277be36a9f": "Qual máquina você quer desbloquear?",
-  "e261944af6777f56": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " código incorreto foi digitado desde o último desbloqueio."],
-        "other": [["count"], " códigos incorretos foram digitados desde o último desbloqueio."]
-      }
-    ]
-  ],
+  "e261944af6777f56": [["count", "plural", { "one": [["count"], " código incorreto foi digitado desde o último desbloqueio."], "other": [["count"], " códigos incorretos foram digitados desde o último desbloqueio."] }]],
   "496552d402838171": "Este código já foi usado. Aguarde um novo.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Código incorreto. Resta ", ["count"], " tentativa."],
-        "other": ["Código incorreto. Restam ", ["count"], " tentativas."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Código incorreto. Resta ", ["count"], " tentativa."], "other": ["Código incorreto. Restam ", ["count"], " tentativas."] }]],
   "0f4176cca761d2d8": "Código de 6 dígitos",
-  "c096cac2c62d1931": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minuto."],
-        "other": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minutos."]
-      }
-    ]
-  ],
-  "954a079b7e805dd6": [
-    "O desbloqueio foi desativado para este dispositivo após muitos códigos incorretos. Abra o T3 Code em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " para ativá-lo novamente."
-  ],
-  "0b7d774357526e6e": [
-    "Digite o código de 6 dígitos para ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " do seu app autenticador."
-  ],
+  "c096cac2c62d1931": [["count", "plural", { "one": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minuto."], "other": ["Muitos códigos incorretos. Tente novamente em ", ["count"], " minutos."] }]],
+  "954a079b7e805dd6": ["O desbloqueio foi desativado para este dispositivo após muitos códigos incorretos. Abra o T3 Code em ", { "i": 1, "v": "v" }, " para ativá-lo novamente."],
+  "0b7d774357526e6e": ["Digite o código de 6 dígitos para ", { "i": 1, "v": "v" }, " do seu app autenticador."],
   "dd403001f3dbf785": ["Para mudar isso, abra o T3 Code em ", ["host"], "."],
   "b8aa6b7a12c0b17c": "Esse código não confere. Digite o que o app mostra agora.",
   "3f29dd9faae9e257": "Esta configuração foi reiniciada em outra janela. Escaneie o novo código QR.",
-  "7f9bd55122a6a320": [
-    "Desativar “Exigir código de verificação” em ",
-    ["host"],
-    "?\nIsso remove a proteção. Todos os dispositivos pareados poderão usar ",
-    ["host"],
-    " sem código."
-  ],
+  "7f9bd55122a6a320": ["Desativar “Exigir código de verificação” em ", ["host"], "?\nIsso remove a proteção. Todos os dispositivos pareados poderão usar ", ["host"], " sem código."],
   "a8908060d10ad138": "Não foi possível desativar os códigos de verificação",
   "aaa9976a35fdc312": "Os dispositivos precisam de um código de 6 dígitos do seu app autenticador antes de poderem usar esta máquina.",
   "b95831e4cabc8d5d": "App autenticador",
   "ffa732bb78edaab4": "Celular novo ou perdeu o antigo? Configure um novo app e os códigos dele substituem os antigos.",
   "62b1e2758baa9d21": "Tempo para reconectar",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " minuto"],
-        "other": [["count"], " minutos"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " minuto"], "other": [["count"], " minutos"] }]],
   "4584a998fc2b1b03": "Não foi possível alterar o tempo para reconectar",
   "5079f7f15a4039bc": "Se um dispositivo desbloqueado perder a conexão, ele não precisa de um novo código se voltar dentro desse tempo. Um tempo maior vale a partir do próximo desbloqueio.",
-  "88e8fea35407ca81": [
-    "Permitir que ",
-    ["device"],
-    " use ",
-    ["host"],
-    " sem código?\nIsso remove a proteção desse dispositivo. Quem o usar poderá acessar ",
-    ["host"],
-    " até você mudar de volta."
-  ],
+  "88e8fea35407ca81": ["Permitir que ", ["device"], " use ", ["host"], " sem código?\nIsso remove a proteção desse dispositivo. Quem o usar poderá acessar ", ["host"], " até você mudar de volta."],
   "23249ba34a355698": ["Não foi possível alterar ", ["device"]],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " código incorreto nos últimos 30 dias"],
-        "other": [["count"], " códigos incorretos nos últimos 30 dias"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " código incorreto nos últimos 30 dias"], "other": [["count"], " códigos incorretos nos últimos 30 dias"] }]],
   "4c67f49beec37db8": "Suas configurações antigas do modo escritório não funcionam mais. Ative “Exigir código de verificação” aqui.",
   "167d43531af0252b": "Configurar novamente",
   "916fbf24019aa697": "O desbloqueio foi desativado para este dispositivo após muitos códigos incorretos.",
@@ -13292,14 +13182,7 @@
   "78fbef1292d8b1aa": "Interromper tarefas e trocar agora",
   "423bf0fb5c489b8d": "Confirmar",
   "15ab0a01df708423": "O T3 Code não conseguiu apagar as conversas que tinha salvado neste computador. Ele tenta de novo sempre que este computador é bloqueado ou suspenso, e quando o T3 Code é iniciado.",
-  "5878cfc18fa63e8f": [
-    "Antes de desbloquear ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", o T3 Code precisa parar de salvar conversas neste computador. Isso apaga o que foi salvo aqui, incluindo mensagens não enviadas. A partir daí, os rascunhos também se perdem quando este computador bloqueia ou entra em suspensão."
-  ],
+  "5878cfc18fa63e8f": ["Antes de desbloquear ", { "i": 1, "v": "v" }, ", o T3 Code precisa parar de salvar conversas neste computador. Isso apaga o que foi salvo aqui, incluindo mensagens não enviadas. A partir daí, os rascunhos também se perdem quando este computador bloqueia ou entra em suspensão."],
   "cdc757856a15c23e": "Este computador foi pareado por uma versão mais antiga do T3 Code, então você precisará pareá-lo novamente depois.",
   "469321342de674aa": "Apagar e continuar",
   "cbaff09c5c3640a8": "Uma thread precisa da sua atenção",
@@ -13324,17 +13207,9 @@
   "c01d3c2ed3fed064": "Ordem fixa",
   "c51ead7844aa7d94": "Use o próximo crédito de redefinição disponível. Não pode ser desfeito.",
   "2815279da06e0c0f": "Este dispositivo precisa de um código de verificação.",
-  "2b52ffebea9acf79": [
-    "Este dispositivo precisa de um código. Abra o T3 Code em ",
-    ["host"],
-    " e defina como “Sem código”."
-  ],
+  "2b52ffebea9acf79": ["Este dispositivo precisa de um código. Abra o T3 Code em ", ["host"], " e defina como “Sem código”."],
   "bcee12d37421ef2a": "Este dispositivo precisa de um código",
-  "854751e09ddc7ae9": [
-    "Em ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."
-  ],
+  "854751e09ddc7ae9": ["Em ", ["host"], ", abra Configurações > Compartilhamento e acesso e defina este dispositivo como “Sem código”."],
   "cea6fc6d205c3d80": "Depois, tente novamente aqui. Não precisa parear de novo.",
   "ccc9ab7606756a70": "Renova hoje",
   "ceee3b7152cbf459": "A sessão do Codex expirou. Entre novamente antes de tentar de novo.",

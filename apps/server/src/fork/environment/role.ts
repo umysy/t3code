@@ -71,16 +71,15 @@ export const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSa
         liveStateDir,
       });
     }
-    const persistRole=Effect.gen(function*(){
-  if (persistedRole !== environmentRole) {
-    const tempPath = yield* fileSystem.makeTempFileScoped({
-      directory: serverConfig.stateDir,
-      prefix: ".environment-role-",
-    });
-    yield* fileSystem.writeFileString(tempPath, `${environmentRole}\n`);
-    yield* fileSystem.rename(tempPath, environmentRolePath);
-  }
-
+    const persistRole = Effect.gen(function* () {
+      if (persistedRole !== environmentRole) {
+        const tempPath = yield* fileSystem.makeTempFileScoped({
+          directory: serverConfig.stateDir,
+          prefix: ".environment-role-",
+        });
+        yield* fileSystem.writeFileString(tempPath, `${environmentRole}\n`);
+        yield* fileSystem.rename(tempPath, environmentRolePath);
+      }
     });
     return { environmentRole, persistRole };
   },

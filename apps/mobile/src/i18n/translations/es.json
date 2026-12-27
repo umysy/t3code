@@ -8280,30 +8280,12 @@
   "00170ec99e166656": "Instalar",
   "0325345a208bc875": "Activa",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " está disponible"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " cuenta"],
-        "other": [["count"], " cuentas"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " cuenta"], "other": [["count"], " cuentas"] }]],
   "1057f5f3ef32dcb3": "7d",
   "107ff5d9c23c6c12": "Fijar",
   "155f7678d0995d73": "Excluida",
   "15793904d8e21d74": "Más disponible",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Se renueva en ", ["count"], " día"],
-        "other": ["Se renueva en ", ["count"], " días"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Se renueva en ", ["count"], " día"], "other": ["Se renueva en ", ["count"], " días"] }]],
   "1c31a8fd5470b313": "APK verificado. Toca Instalar si no se abrió el instalador del sistema.",
   "1df7ca0ed9c22c55": "Los datos de cuota no están disponibles.",
   "259a7be5d0298290": ["Más disponible: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8357,17 +8339,9 @@
   "c01d3c2ed3fed064": "Orden fijo",
   "c51ead7844aa7d94": "Usa el siguiente crédito de restablecimiento disponible. No se puede deshacer.",
   "2815279da06e0c0f": "Este dispositivo necesita un código de verificación.",
-  "2b52ffebea9acf79": [
-    "Este dispositivo necesita un código. Abre T3 Code en ",
-    ["host"],
-    " y cámbialo a «No hace falta código»."
-  ],
+  "2b52ffebea9acf79": ["Este dispositivo necesita un código. Abre T3 Code en ", ["host"], " y cámbialo a «No hace falta código»."],
   "bcee12d37421ef2a": "Este dispositivo necesita un código",
-  "854751e09ddc7ae9": [
-    "En ",
-    ["host"],
-    ", abre Ajustes > Compartir y acceso y cambia este dispositivo a «No hace falta código»."
-  ],
+  "854751e09ddc7ae9": ["En ", ["host"], ", abre Ajustes > Compartir y acceso y cambia este dispositivo a «No hace falta código»."],
   "cea6fc6d205c3d80": "Luego reinténtalo aquí. No hace falta volver a emparejar.",
   "ccc9ab7606756a70": "Se renueva hoy",
   "ceee3b7152cbf459": "La sesión de Codex caducó. Vuelve a iniciar sesión antes de reintentar.",

@@ -76,7 +76,10 @@ export function useSavedImageUrls(
   return useSavedImages(
     environmentId,
     resources.map((resource, index) => ({
-      key: canReadFiles || resource._tag === "attachment" ? savedImageKey(environmentId, resource) : null,
+      key:
+        canReadFiles || resource._tag === "attachment"
+          ? savedImageKey(environmentId, resource)
+          : null,
       url: urls[index] ?? null,
       revision: savedImageRevision(resource, undefined),
     })),

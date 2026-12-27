@@ -8440,30 +8440,12 @@
   "00170ec99e166656": "Installieren",
   "0325345a208bc875": "Aktiv",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " ist verfügbar"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Konto"],
-        "other": [["count"], " Konten"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " Konto"], "other": [["count"], " Konten"] }]],
   "1057f5f3ef32dcb3": "7T",
   "107ff5d9c23c6c12": "Anheften",
   "155f7678d0995d73": "Ausgeschlossen",
   "15793904d8e21d74": "Am meisten frei",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Verlängert sich in ", ["count"], " Tag"],
-        "other": ["Verlängert sich in ", ["count"], " Tagen"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Verlängert sich in ", ["count"], " Tag"], "other": ["Verlängert sich in ", ["count"], " Tagen"] }]],
   "1c31a8fd5470b313": "APK verifiziert. Tippe auf Installieren, falls der System-Installer nicht geöffnet wurde.",
   "1df7ca0ed9c22c55": "Kontingentdaten sind nicht verfügbar.",
   "259a7be5d0298290": ["Am meisten frei: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8517,17 +8499,9 @@
   "c01d3c2ed3fed064": "Feste Reihenfolge",
   "c51ead7844aa7d94": "Das nächste verfügbare Reset-Guthaben verwenden. Dies kann nicht rückgängig gemacht werden.",
   "2815279da06e0c0f": "Dieses Gerät benötigt einen Bestätigungscode.",
-  "2b52ffebea9acf79": [
-    "Dieses Gerät benötigt einen Code. Öffne T3 Code auf ",
-    ["host"],
-    " und stelle es auf „Kein Code nötig“."
-  ],
+  "2b52ffebea9acf79": ["Dieses Gerät benötigt einen Code. Öffne T3 Code auf ", ["host"], " und stelle es auf „Kein Code nötig“."],
   "bcee12d37421ef2a": "Dieses Gerät benötigt einen Code",
-  "854751e09ddc7ae9": [
-    "Öffne auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."
-  ],
+  "854751e09ddc7ae9": ["Öffne auf ", ["host"], " Einstellungen > Freigabe & Zugriff und stelle dieses Gerät auf „Kein Code nötig“."],
   "cea6fc6d205c3d80": "Versuche es dann hier erneut. Du musst nicht noch einmal koppeln.",
   "ccc9ab7606756a70": "Verlängert sich heute",
   "ceee3b7152cbf459": "Die Codex-Anmeldung ist abgelaufen. Melde dich vor dem nächsten Versuch erneut an.",

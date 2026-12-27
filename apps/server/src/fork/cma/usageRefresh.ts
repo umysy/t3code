@@ -3,21 +3,20 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-export function keepCmaReading(account:UsageLimitSourceAccount,last:UsageLimitSourceAccount){
-          const prior = last.usageLimits;
-          const current = account.usageLimits;
-          if (
-            !prior.windows.length ||
-            (current.windows.length && Date.parse(current.checkedAt) >= Date.parse(prior.checkedAt))
-          )
-            return account;
-          return {
-            ...account,
-            usageLimits: { ...current, checkedAt: prior.checkedAt, windows: prior.windows },
-          };
-
+export function keepCmaReading(account: UsageLimitSourceAccount, last: UsageLimitSourceAccount) {
+  const prior = last.usageLimits;
+  const current = account.usageLimits;
+  if (
+    !prior.windows.length ||
+    (current.windows.length && Date.parse(current.checkedAt) >= Date.parse(prior.checkedAt))
+  )
+    return account;
+  return {
+    ...account,
+    usageLimits: { ...current, checkedAt: prior.checkedAt, windows: prior.windows },
+  };
 }
-export const makeRefreshQueue = Effect.gen(function*(){
+export const makeRefreshQueue = Effect.gen(function* () {
   type RefreshRequest = {
     readonly fresh: boolean;
     readonly live: boolean;
@@ -103,6 +102,5 @@ export const makeRefreshQueue = Effect.gen(function*(){
       ),
   );
 
-
- return requestRefresh;
+  return requestRefresh;
 });

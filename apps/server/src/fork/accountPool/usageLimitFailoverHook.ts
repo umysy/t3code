@@ -81,7 +81,7 @@ const quotaWindows = (
             : windowLimitsModel(window, model))),
     )
     .map(({ kind, usedPercent, resetsAt, overageAllowed }) => ({
-      ...(overageAllowed ? {overageAllowed:true}:{}),
+      ...(overageAllowed ? { overageAllowed: true } : {}),
       kind,
       usedPercent,
       ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) }),
@@ -216,7 +216,9 @@ const make = Effect.gen(function* () {
                 before.rateLimited === true ||
                 before.windows.some(
                   (window, index) =>
-                    !window.overageAllowed && window.usedPercent >= 100 && (entry.windows[index]?.usedPercent ?? 100) < 100,
+                    !window.overageAllowed &&
+                    window.usedPercent >= 100 &&
+                    (entry.windows[index]?.usedPercent ?? 100) < 100,
                 ));
             const addedModel =
               entry.kind === "instance" &&

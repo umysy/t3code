@@ -12881,31 +12881,13 @@
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
   "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
   "0325345a208bc875": "Aktivt",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Går ut om ", ["count"], " dag"],
-        "other": ["Går ut om ", ["count"], " dagar"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Går ut om ", ["count"], " dag"], "other": ["Går ut om ", ["count"], " dagar"] }]],
   "07ec97fc0be859ab": "Nästa återställning",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7d",
   "155f7678d0995d73": "Undantaget",
   "15793904d8e21d74": "Mest ledigt",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Förnyas om ", ["count"], " dag"],
-        "other": ["Förnyas om ", ["count"], " dagar"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Förnyas om ", ["count"], " dag"], "other": ["Förnyas om ", ["count"], " dagar"] }]],
   "1df7ca0ed9c22c55": "Kvotdata är inte tillgänglig.",
   "235e0a9d94658a3f": ["jämn takt: ", ["timeLeft"], "% kvar nu"],
   "2ce72cb2777b0dcf": ["Slutar ", ["date"]],
@@ -12928,14 +12910,7 @@
   "fb93f06c1ed734e0": "Behöver den här enheten en verifieringskod?",
   "955217ccfc4e0953": "För din telefon eller en dator som bara du använder.",
   "ae7b113ada110594": "För en dator som andra kan komma åt.",
-  "6996a4ebc5176fcb": [
-    "Den gamla parkopplingen mellan den här datorn och ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " fungerar inte längre. Parkoppla dem igen och ange sedan en kod."
-  ],
+  "6996a4ebc5176fcb": ["Den gamla parkopplingen mellan den här datorn och ", { "i": 1, "v": "v" }, " fungerar inte längre. Parkoppla dem igen och ange sedan en kod."],
   "ecf6034d7dbbc739": "Parkoppla igen",
   "ec3d88b86e64f02f": "QR-kod för din autentiseringsapp",
   "f28d601e48dec763": "Slå på",
@@ -12948,117 +12923,32 @@
   "cb890062da4f7a3f": "Skanna med din autentiseringsapp",
   "fb73a9b9ac101585": "Ha autentiseringsappen på din telefon, inte på en dator du vill låsa.",
   "ad5db9b331be7ab8": "Kan du inte skanna? Ange den här nyckeln i stället",
-  "5c7c52930ba4b91b": [
-    "6-siffrig kod för ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["6-siffrig kod för ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Lås upp",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är låst"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " är låst"],
   "d3b7f5277be36a9f": "Vilken dator vill du låsa upp?",
-  "e261944af6777f56": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " felaktig kod har angetts sedan du senast låste upp."],
-        "other": [["count"], " felaktiga koder har angetts sedan du senast låste upp."]
-      }
-    ]
-  ],
+  "e261944af6777f56": [["count", "plural", { "one": [["count"], " felaktig kod har angetts sedan du senast låste upp."], "other": [["count"], " felaktiga koder har angetts sedan du senast låste upp."] }]],
   "496552d402838171": "Den här koden har redan använts. Vänta på en ny.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Fel kod. ", ["count"], " försök kvar."],
-        "other": ["Fel kod. ", ["count"], " försök kvar."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Fel kod. ", ["count"], " försök kvar."], "other": ["Fel kod. ", ["count"], " försök kvar."] }]],
   "0f4176cca761d2d8": "6-siffrig kod",
-  "c096cac2c62d1931": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["För många felaktiga koder. Försök igen om ", ["count"], " minut."],
-        "other": ["För många felaktiga koder. Försök igen om ", ["count"], " minuter."]
-      }
-    ]
-  ],
-  "954a079b7e805dd6": [
-    "Upplåsning har stängts av för den här enheten efter för många felaktiga koder. Öppna T3 Code på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för att slå på det igen."
-  ],
-  "0b7d774357526e6e": [
-    "Ange den 6-siffriga koden för ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " från din autentiseringsapp."
-  ],
+  "c096cac2c62d1931": [["count", "plural", { "one": ["För många felaktiga koder. Försök igen om ", ["count"], " minut."], "other": ["För många felaktiga koder. Försök igen om ", ["count"], " minuter."] }]],
+  "954a079b7e805dd6": ["Upplåsning har stängts av för den här enheten efter för många felaktiga koder. Öppna T3 Code på ", { "i": 1, "v": "v" }, " för att slå på det igen."],
+  "0b7d774357526e6e": ["Ange den 6-siffriga koden för ", { "i": 1, "v": "v" }, " från din autentiseringsapp."],
   "dd403001f3dbf785": ["För att ändra detta, öppna T3 Code på ", ["host"], "."],
   "b8aa6b7a12c0b17c": "Koden stämmer inte. Ange den kod som appen visar nu.",
   "3f29dd9faae9e257": "Den här konfigurationen startades om i ett annat fönster. Skanna den nya QR-koden.",
-  "7f9bd55122a6a320": [
-    "Stänga av ”Kräv verifieringskod” på ",
-    ["host"],
-    "?\nDetta tar bort skyddet. Varje parkopplad enhet kan sedan använda ",
-    ["host"],
-    " utan kod."
-  ],
+  "7f9bd55122a6a320": ["Stänga av ”Kräv verifieringskod” på ", ["host"], "?\nDetta tar bort skyddet. Varje parkopplad enhet kan sedan använda ", ["host"], " utan kod."],
   "a8908060d10ad138": "Kunde inte stänga av verifieringskoder",
   "aaa9976a35fdc312": "Enheter behöver en 6-siffrig kod från din autentiseringsapp innan de kan använda den här datorn.",
   "b95831e4cabc8d5d": "Autentiseringsapp",
   "ffa732bb78edaab4": "Ny telefon, eller tappat bort den gamla? Ställ in en ny app så ersätter dess koder de gamla.",
   "62b1e2758baa9d21": "Tid för återanslutning",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " minut"],
-        "other": [["count"], " minuter"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " minut"], "other": [["count"], " minuter"] }]],
   "4584a998fc2b1b03": "Det gick inte att ändra tiden för återanslutning",
   "5079f7f15a4039bc": "Om en upplåst enhet tappar anslutningen behövs ingen ny kod när den är tillbaka inom den här tiden. En längre tid gäller efter nästa upplåsning.",
-  "88e8fea35407ca81": [
-    "Låta ",
-    ["device"],
-    " använda ",
-    ["host"],
-    " utan kod?\nDetta tar bort skyddet från den enheten. Den som använder den kan då använda ",
-    ["host"],
-    " tills du ändrar tillbaka."
-  ],
+  "88e8fea35407ca81": ["Låta ", ["device"], " använda ", ["host"], " utan kod?\nDetta tar bort skyddet från den enheten. Den som använder den kan då använda ", ["host"], " tills du ändrar tillbaka."],
   "23249ba34a355698": ["Kunde inte ändra ", ["device"]],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " felaktig kod de senaste 30 dagarna"],
-        "other": [["count"], " felaktiga koder de senaste 30 dagarna"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " felaktig kod de senaste 30 dagarna"], "other": [["count"], " felaktiga koder de senaste 30 dagarna"] }]],
   "4c67f49beec37db8": "Dina gamla inställningar för kontorsläge fungerar inte längre. Slå på ”Kräv verifieringskod” här.",
   "167d43531af0252b": "Ställ in igen",
   "916fbf24019aa697": "Upplåsning har stängts av för den här enheten efter för många felaktiga koder.",
@@ -13072,14 +12962,7 @@
   "78fbef1292d8b1aa": "Avbryt uppgifter och byt nu",
   "423bf0fb5c489b8d": "Bekräfta",
   "15ab0a01df708423": "T3 Code kunde inte radera konversationerna som tidigare sparats på den här datorn. Det försöker igen varje gång datorn låses eller försätts i viloläge, och när T3 Code startar.",
-  "5878cfc18fa63e8f": [
-    "Innan du låser upp ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " måste T3 Code sluta spara konversationer på den här datorn. Det raderar det som sparats här, inklusive meddelanden du inte har skickat. Därefter försvinner även utkast när datorn låses eller går i vila."
-  ],
+  "5878cfc18fa63e8f": ["Innan du låser upp ", { "i": 1, "v": "v" }, " måste T3 Code sluta spara konversationer på den här datorn. Det raderar det som sparats här, inklusive meddelanden du inte har skickat. Därefter försvinner även utkast när datorn låses eller går i vila."],
   "cdc757856a15c23e": "Den här datorn parkopplades med en äldre version av T3 Code, så du måste parkoppla den igen efteråt.",
   "469321342de674aa": "Radera och fortsätt",
   "cbaff09c5c3640a8": "En tråd behöver din uppmärksamhet",
@@ -13104,17 +12987,9 @@
   "c01d3c2ed3fed064": "Fast ordning",
   "c51ead7844aa7d94": "Använd nästa tillgängliga återställningskredit. Det går inte att ångra.",
   "2815279da06e0c0f": "Den här enheten behöver en verifieringskod.",
-  "2b52ffebea9acf79": [
-    "Den här enheten behöver en kod. Öppna T3 Code på ",
-    ["host"],
-    " och ställ in den på ”Ingen kod behövs”."
-  ],
+  "2b52ffebea9acf79": ["Den här enheten behöver en kod. Öppna T3 Code på ", ["host"], " och ställ in den på ”Ingen kod behövs”."],
   "bcee12d37421ef2a": "Den här enheten behöver en kod",
-  "854751e09ddc7ae9": [
-    "Öppna Inställningar > Delning och åtkomst på ",
-    ["host"],
-    " och ställ in den här enheten på ”Ingen kod behövs”."
-  ],
+  "854751e09ddc7ae9": ["Öppna Inställningar > Delning och åtkomst på ", ["host"], " och ställ in den här enheten på ”Ingen kod behövs”."],
   "cea6fc6d205c3d80": "Försök sedan igen här. Du behöver inte parkoppla igen.",
   "ccc9ab7606756a70": "Förnyas idag",
   "ceee3b7152cbf459": "Codex-sessionen har gått ut. Logga in igen innan du försöker på nytt.",

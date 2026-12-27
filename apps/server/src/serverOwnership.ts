@@ -301,7 +301,9 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
 const alreadyRunning = (stateDir: string, recorded: Option.Option<PersistedServerRuntimeState>) =>
   new ServerAlreadyRunningError({
     stateDir,
-    ...(Option.isSome(recorded) && ownerElsewhere(NodePath.dirname(stateDir)) === undefined && isProcessAlive(recorded.value.pid)
+    ...(Option.isSome(recorded) &&
+    ownerElsewhere(NodePath.dirname(stateDir)) === undefined &&
+    isProcessAlive(recorded.value.pid)
       ? { owner: { pid: recorded.value.pid, port: recorded.value.port } }
       : {}),
   });

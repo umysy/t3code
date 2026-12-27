@@ -8040,30 +8040,12 @@
   "00170ec99e166656": "Installera",
   "0325345a208bc875": "Aktivt",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " är tillgänglig"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " konto"],
-        "other": [["count"], " konton"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " konto"], "other": [["count"], " konton"] }]],
   "1057f5f3ef32dcb3": "7d",
   "107ff5d9c23c6c12": "Fäst",
   "155f7678d0995d73": "Undantaget",
   "15793904d8e21d74": "Mest ledigt",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Förnyas om ", ["count"], " dag"],
-        "other": ["Förnyas om ", ["count"], " dagar"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Förnyas om ", ["count"], " dag"], "other": ["Förnyas om ", ["count"], " dagar"] }]],
   "1c31a8fd5470b313": "APK verifierad. Tryck på Installera om systeminstalleraren inte öppnades.",
   "1df7ca0ed9c22c55": "Kvotdata är inte tillgänglig.",
   "259a7be5d0298290": ["Mest ledigt: ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8117,17 +8099,9 @@
   "c01d3c2ed3fed064": "Fast ordning",
   "c51ead7844aa7d94": "Använd nästa tillgängliga återställningskredit. Det går inte att ångra.",
   "2815279da06e0c0f": "Den här enheten behöver en verifieringskod.",
-  "2b52ffebea9acf79": [
-    "Den här enheten behöver en kod. Öppna T3 Code på ",
-    ["host"],
-    " och ställ in den på ”Ingen kod behövs”."
-  ],
+  "2b52ffebea9acf79": ["Den här enheten behöver en kod. Öppna T3 Code på ", ["host"], " och ställ in den på ”Ingen kod behövs”."],
   "bcee12d37421ef2a": "Den här enheten behöver en kod",
-  "854751e09ddc7ae9": [
-    "Öppna Inställningar > Delning och åtkomst på ",
-    ["host"],
-    " och ställ in den här enheten på ”Ingen kod behövs”."
-  ],
+  "854751e09ddc7ae9": ["Öppna Inställningar > Delning och åtkomst på ", ["host"], " och ställ in den här enheten på ”Ingen kod behövs”."],
   "cea6fc6d205c3d80": "Försök sedan igen här. Du behöver inte parkoppla igen.",
   "ccc9ab7606756a70": "Förnyas idag",
   "ceee3b7152cbf459": "Codex-sessionen har gått ut. Logga in igen innan du försöker på nytt.",

@@ -159,7 +159,17 @@ export const defaultWorktreeDiskAdmissionGate = makeWorktreeDiskAdmissionGate();
 
 export function makeWorktreeAdmission() {
   const checkoutBytesByRepository = new Map<string, number>();
-  return ({ cwd, repository, refName, sparse, targetPath, dbPath, skip, partialClone, readSizes }: {
+  return ({
+    cwd,
+    repository,
+    refName,
+    sparse,
+    targetPath,
+    dbPath,
+    skip,
+    partialClone,
+    readSizes,
+  }: {
     cwd: string;
     repository: string;
     refName: string;
@@ -170,18 +180,13 @@ export function makeWorktreeAdmission() {
     partialClone: Effect.Effect<string | null, GitCommandError>;
     readSizes: (args: readonly string[]) => Effect.Effect<string, GitCommandError>;
   }) => {
-
     // A commit changes a repository's size little, so the first worktree measures for the rest.
     const measureCheckout = Effect.fnUntraced(
       function* (blockBytes: number) {
         const measured = checkoutBytesByRepository.get(repository);
         if (measured !== undefined) return measured;
         // Sparse patterns decide what is written, and a partial clone would download every file here.
-        if (
-          sparse ||
-          (yield* partialClone) !== null
-        )
-          return 0;
+        if (sparse || (yield* partialClone) !== null) return 0;
         const sizes = yield* readSizes(checkoutSizeArgs(refName));
         const bytes = checkoutBytes(sizes, blockBytes);
         checkoutBytesByRepository.set(repository, bytes);

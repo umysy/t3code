@@ -914,7 +914,6 @@ export const make = Effect.gen(function* () {
   // fork hook: require verification code
   const deviceLocks = yield* DeviceLocks.DeviceLocks;
 
-
   const authenticateToken = (
     token: string,
   ): Effect.Effect<
@@ -1018,10 +1017,12 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const { lockOf, requireUnlocked, authenticateUnlockedCookie, authenticateRequest } = verificationGuard(
-    deviceLocks, sessions.cookieName, authenticatePairedRequest,
-    { ServerAuthVerificationCodeError, ServerAuthInvalidCredentialError, isServerAuthCredentialError },
-  );
+  const { lockOf, requireUnlocked, authenticateUnlockedCookie, authenticateRequest } =
+    verificationGuard(deviceLocks, sessions.cookieName, authenticatePairedRequest, {
+      ServerAuthVerificationCodeError,
+      ServerAuthInvalidCredentialError,
+      isServerAuthCredentialError,
+    });
 
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = Effect.fn(
     "EnvironmentAuth.getSessionState",

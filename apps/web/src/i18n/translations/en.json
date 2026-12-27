@@ -12607,31 +12607,13 @@
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
   "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
   "0325345a208bc875": "Active",
-  "03620c7b7897054d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Expires in ", ["count"], " day"],
-        "other": ["Expires in ", ["count"], " days"]
-      }
-    ]
-  ],
+  "03620c7b7897054d": [["count", "plural", { "one": ["Expires in ", ["count"], " day"], "other": ["Expires in ", ["count"], " days"] }]],
   "07ec97fc0be859ab": "Next reset",
   "1020805db7637322": ["(5h ", ["remaining"], "%)"],
   "1057f5f3ef32dcb3": "7d",
   "155f7678d0995d73": "Excluded",
   "15793904d8e21d74": "Most available",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renews in ", ["count"], " day"],
-        "other": ["Renews in ", ["count"], " days"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renews in ", ["count"], " day"], "other": ["Renews in ", ["count"], " days"] }]],
   "1df7ca0ed9c22c55": "Quota data is unavailable.",
   "235e0a9d94658a3f": ["even pace ", ["timeLeft"], "% left by now"],
   "2ce72cb2777b0dcf": ["Ends ", ["date"]],
@@ -12654,14 +12636,7 @@
   "fb93f06c1ed734e0": "Does this device need a verification code?",
   "955217ccfc4e0953": "For your phone, or a computer only you use.",
   "ae7b113ada110594": "For a computer other people can get to.",
-  "6996a4ebc5176fcb": [
-    "The old pairing between this computer and ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " no longer works. Pair them again, then enter a code."
-  ],
+  "6996a4ebc5176fcb": ["The old pairing between this computer and ", { "i": 1, "v": "v" }, " no longer works. Pair them again, then enter a code."],
   "ecf6034d7dbbc739": "Pair again",
   "ec3d88b86e64f02f": "QR code for your authenticator app",
   "f28d601e48dec763": "Turn on",
@@ -12674,118 +12649,32 @@
   "cb890062da4f7a3f": "Scan with your authenticator app",
   "fb73a9b9ac101585": "Keep the authenticator app on your phone, not on a computer you want to lock.",
   "ad5db9b331be7ab8": "Can’t scan? Enter this key instead",
-  "5c7c52930ba4b91b": [
-    "6-digit code for ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "5c7c52930ba4b91b": ["6-digit code for ", { "i": 1, "v": "v" }],
   "cf7746c2bb4871f3": "Unlock",
-  "5b95b0ca231e5355": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is locked"
-  ],
+  "5b95b0ca231e5355": [{ "i": 1, "v": "v" }, " is locked"],
   "d3b7f5277be36a9f": "Which machine do you want to unlock?",
-  "e261944af6777f56": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " wrong code was entered since you last unlocked."],
-        "other": [["count"], " wrong codes were entered since you last unlocked."]
-      }
-    ]
-  ],
+  "e261944af6777f56": [["count", "plural", { "one": [["count"], " wrong code was entered since you last unlocked."], "other": [["count"], " wrong codes were entered since you last unlocked."] }]],
   "496552d402838171": "This code was already used. Wait for a new one.",
-  "f544cf0becc4f9e5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Wrong code. ", ["count"], " try left."],
-        "other": ["Wrong code. ", ["count"], " tries left."]
-      }
-    ]
-  ],
+  "f544cf0becc4f9e5": [["count", "plural", { "one": ["Wrong code. ", ["count"], " try left."], "other": ["Wrong code. ", ["count"], " tries left."] }]],
   "0f4176cca761d2d8": "6-digit code",
-  "c096cac2c62d1931": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Too many wrong codes. Try again in ", ["count"], " minute."],
-        "other": ["Too many wrong codes. Try again in ", ["count"], " minutes."]
-      }
-    ]
-  ],
-  "954a079b7e805dd6": [
-    "Unlocking is turned off for this device after too many wrong codes. Open T3 Code on",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to turn it back on."
-  ],
-  "0b7d774357526e6e": [
-    "Enter the 6-digit code for ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " from your authenticator app."
-  ],
+  "c096cac2c62d1931": [["count", "plural", { "one": ["Too many wrong codes. Try again in ", ["count"], " minute."], "other": ["Too many wrong codes. Try again in ", ["count"], " minutes."] }]],
+  "954a079b7e805dd6": ["Unlocking is turned off for this device after too many wrong codes. Open T3 Code on", " ", { "i": 1, "v": "v" }, " to turn it back on."],
+  "0b7d774357526e6e": ["Enter the 6-digit code for ", { "i": 1, "v": "v" }, " from your authenticator app."],
   "dd403001f3dbf785": ["To change this, open T3 Code on ", ["host"], "."],
   "b8aa6b7a12c0b17c": "That code doesn’t match. Enter the one the app shows now.",
   "3f29dd9faae9e257": "This setup was started again in another window. Scan the new QR code.",
-  "7f9bd55122a6a320": [
-    "Turn off “Require verification code” on ",
-    ["host"],
-    "?\nThis removes the protection. Every paired device can then use ",
-    ["host"],
-    " without a code."
-  ],
+  "7f9bd55122a6a320": ["Turn off “Require verification code” on ", ["host"], "?\nThis removes the protection. Every paired device can then use ", ["host"], " without a code."],
   "a8908060d10ad138": "Could not turn off verification codes",
   "aaa9976a35fdc312": "Devices need a 6-digit code from your authenticator app before they can use this machine.",
   "b95831e4cabc8d5d": "Authenticator app",
   "ffa732bb78edaab4": "New phone, or lost the old one? Set up a new app and its codes replace the old ones.",
   "62b1e2758baa9d21": "Time to reconnect",
-  "cf569fa5c17be3bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " minute"],
-        "other": [["count"], " minutes"]
-      }
-    ]
-  ],
+  "cf569fa5c17be3bc": [["count", "plural", { "one": [["count"], " minute"], "other": [["count"], " minutes"] }]],
   "4584a998fc2b1b03": "Could not change the time to reconnect",
   "5079f7f15a4039bc": "If an unlocked device loses its connection, it needs no new code when it is back within this time. A longer time applies after its next unlock.",
-  "88e8fea35407ca81": [
-    "Let ",
-    ["device"],
-    " use ",
-    ["host"],
-    " without a code?\nThis removes the protection from that device. Whoever uses it can then use ",
-    ["host"],
-    ", until you change it back."
-  ],
+  "88e8fea35407ca81": ["Let ", ["device"], " use ", ["host"], " without a code?\nThis removes the protection from that device. Whoever uses it can then use ", ["host"], ", until you change it back."],
   "23249ba34a355698": ["Could not change ", ["device"]],
-  "533d537273ce368a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " wrong code in the last 30 days"],
-        "other": [["count"], " wrong codes in the last 30 days"]
-      }
-    ]
-  ],
+  "533d537273ce368a": [["count", "plural", { "one": [["count"], " wrong code in the last 30 days"], "other": [["count"], " wrong codes in the last 30 days"] }]],
   "4c67f49beec37db8": "Your old office mode settings no longer work. Turn on “Require verification code” here.",
   "167d43531af0252b": "Set up again",
   "916fbf24019aa697": "Unlocking is turned off for this device after too many wrong codes.",
@@ -12799,14 +12688,7 @@
   "78fbef1292d8b1aa": "Interrupt tasks and switch now",
   "423bf0fb5c489b8d": "Confirm",
   "15ab0a01df708423": "T3 Code couldn’t erase the conversations it saved on this computer before. It tries again each time this computer locks or sleeps, and when T3 Code starts.",
-  "5878cfc18fa63e8f": [
-    "Before you unlock ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", T3 Code has to stop saving conversations on this computer. This erases what it saved here, including messages you haven’t sent. From then on, drafts are also lost when this computer locks or sleeps."
-  ],
+  "5878cfc18fa63e8f": ["Before you unlock ", { "i": 1, "v": "v" }, ", T3 Code has to stop saving conversations on this computer. This erases what it saved here, including messages you haven’t sent. From then on, drafts are also lost when this computer locks or sleeps."],
   "cdc757856a15c23e": "This computer was paired by an older version of T3 Code, so you need to pair it again afterwards.",
   "469321342de674aa": "Erase and continue",
   "cbaff09c5c3640a8": "A thread needs your attention",
@@ -12831,17 +12713,9 @@
   "c01d3c2ed3fed064": "Fixed order",
   "c51ead7844aa7d94": "Use the next available reset credit. This cannot be undone.",
   "2815279da06e0c0f": "This device needs a verification code.",
-  "2b52ffebea9acf79": [
-    "This device needs a code. Open T3 Code on ",
-    ["host"],
-    " and set it to “No code needed”."
-  ],
+  "2b52ffebea9acf79": ["This device needs a code. Open T3 Code on ", ["host"], " and set it to “No code needed”."],
   "bcee12d37421ef2a": "This device needs a code",
-  "854751e09ddc7ae9": [
-    "On ",
-    ["host"],
-    ", open Settings > Sharing & access and set this device to “No code needed”."
-  ],
+  "854751e09ddc7ae9": ["On ", ["host"], ", open Settings > Sharing & access and set this device to “No code needed”."],
   "cea6fc6d205c3d80": "Then retry here. You don’t need to pair again.",
   "ccc9ab7606756a70": "Renews today",
   "ceee3b7152cbf459": "Codex sign-in expired. Sign in again before retrying.",

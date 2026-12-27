@@ -186,7 +186,8 @@ class WorkerChild
     this.killed = true;
     if (this.killsTree) {
       // A kill before the spawn acknowledgement is fulfilled once the PID is available.
-      if (this.pid !== undefined && !this.tree?.stop()) this.worker.pool.killTree(this.pid, () => {});
+      if (this.pid !== undefined && !this.tree?.stop())
+        this.worker.pool.killTree(this.pid, () => {});
     } else this.worker.post({ type: "kill", id: this.id, signal });
     return true;
   }
@@ -457,7 +458,8 @@ class SpawnWorkerPool {
     const pids: number[] = [];
     for (const worker of this.workers) {
       for (const child of worker.children.values()) {
-        if (!child.exited && child.pid !== undefined && (child.tree?.needsFallback ?? true)) pids.push(child.pid);
+        if (!child.exited && child.pid !== undefined && (child.tree?.needsFallback ?? true))
+          pids.push(child.pid);
       }
     }
     return pids;
@@ -466,7 +468,12 @@ class SpawnWorkerPool {
   close(): void {
     for (const worker of this.workers) {
       for (const child of worker.children.values()) {
-        if (!child.exited && child.pid !== undefined && this.platform === "win32" && !child.tree?.stop()) {
+        if (
+          !child.exited &&
+          child.pid !== undefined &&
+          this.platform === "win32" &&
+          !child.tree?.stop()
+        ) {
           killWindowsProcessTreeSync(child.pid);
         }
         if (!child.exited) {

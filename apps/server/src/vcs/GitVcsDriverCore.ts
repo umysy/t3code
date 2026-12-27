@@ -1,4 +1,4 @@
-import {makeWorktreeAdmission} from "../fork/vcs/worktreeDiskAdmission.ts";
+import { makeWorktreeAdmission } from "../fork/vcs/worktreeDiskAdmission.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- index swaps hold Git's lock, review copies need ctime, and checkout defaults read host CPU parallelism
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as NodeBuffer from "node:buffer";
@@ -11004,9 +11004,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       dbPath,
       skip: options?.skipDiskAdmission === true,
       partialClone: readConfigValue(input.cwd, "extensions.partialClone"),
-      readSizes: (args) => executeGit("GitVcsDriver.createWorktree.measure", input.cwd, args, {
-        maxOutputBytes: REF_SNAPSHOT_MAX_OUTPUT_BYTES,
-      }).pipe(Effect.map(({ stdout }) => stdout)),
+      readSizes: (args) =>
+        executeGit("GitVcsDriver.createWorktree.measure", input.cwd, args, {
+          maxOutputBytes: REF_SNAPSHOT_MAX_OUTPUT_BYTES,
+        }).pipe(Effect.map(({ stdout }) => stdout)),
     });
     const { worktreePath, cloned } = yield* withWorktreeCreationLock(
       `${commonDir}\0${targetBranch}`,

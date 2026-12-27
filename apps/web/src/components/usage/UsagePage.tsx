@@ -1,5 +1,5 @@
 import { watchUsageLimits } from "@t3tools/client-runtime/fork/usageRefresh";
-import {resolveAccountLink} from "../../fork/usage/accountLink";
+import { resolveAccountLink } from "../../fork/usage/accountLink";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -194,7 +194,7 @@ function UsageModelDialogHost({
 
 export function UsagePage() {
   const accountRef = useSearch({ from: "/_chat/usage", select: (search) => search.account });
-  const deepLinkedAccount=resolveAccountLink(accountRef);
+  const deepLinkedAccount = resolveAccountLink(accountRef);
   const [preferences, setPreferences] = useState(() => {
     const stored = readUsagePagePreferences();
     return deepLinkedAccount ? { ...stored, metric: "limits" as const } : stored;
@@ -386,13 +386,16 @@ export function UsagePage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider limits from the server when the connected environment set changes
   useEffect(() => {
     if (!showingLimits || !connectedLimitsEnvironments) return;
-    return watchUsageLimits({
-      active: () => !document.hidden,
-      subscribe: (update) => {
-        document.addEventListener("visibilitychange", update);
-        return () => document.removeEventListener("visibilitychange", update);
+    return watchUsageLimits(
+      {
+        active: () => !document.hidden,
+        subscribe: (update) => {
+          document.addEventListener("visibilitychange", update);
+          return () => document.removeEventListener("visibilitychange", update);
+        },
       },
-    }, () => autoRefreshLimits());
+      () => autoRefreshLimits(),
+    );
   }, [showingLimits, connectedLimitsEnvironments]);
 
   const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);

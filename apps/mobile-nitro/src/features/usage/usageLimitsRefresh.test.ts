@@ -21,9 +21,10 @@ const state = {
     throw new Error("refresh not set up");
   },
 };
-const {refreshEnvironmentLimits, limitsRefreshFailuresAtom, } = createLimitsRefresh(
-  "nitro", splitEnvironmentIds,
-  {active: () => true, subscribe: () => () => {},},
+const { refreshEnvironmentLimits, limitsRefreshFailuresAtom } = createLimitsRefresh(
+  "nitro",
+  splitEnvironmentIds,
+  { active: () => true, subscribe: () => () => {} },
   (_registry, environmentId) => state.refresh(environmentId),
 );
 const success: RefreshResult = AsyncResult.success(undefined);

@@ -689,8 +689,22 @@ describe("usageLimitNoticeResetAt", () => {
   const otherRun = { ...recovery, runId: RunId.make("earlier-run") };
   it.each([
     ["the provider's later reset", later, recovery, null, stoppedAt, later],
-    ["the earlier server-armed pool reset", later, { ...recovery, requestId: CommandId.make("limit-arm") }, null, stoppedAt, retryAt],
-    ["the provider reset after cancelling the pool retry", later, { ...cancelled, requestId: CommandId.make("limit-arm") }, null, stoppedAt, later],
+    [
+      "the earlier server-armed pool reset",
+      later,
+      { ...recovery, requestId: CommandId.make("limit-arm") },
+      null,
+      stoppedAt,
+      retryAt,
+    ],
+    [
+      "the provider reset after cancelling the pool retry",
+      later,
+      { ...cancelled, requestId: CommandId.make("limit-arm") },
+      null,
+      stoppedAt,
+      later,
+    ],
     [
       "a retry armed for the run when the provider gave no reset",
       null,

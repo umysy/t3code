@@ -1,4 +1,4 @@
-import {useClientSettings} from "../../hooks/useSettings";
+import { useClientSettings } from "../../hooks/useSettings";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderResetCredits,

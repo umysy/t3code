@@ -1,4 +1,4 @@
-import {resolveSafeEnvironmentRole} from "../fork/environment/role.ts";
+import { resolveSafeEnvironmentRole } from "../fork/environment/role.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -189,7 +189,6 @@ const makeIdentity = Effect.gen(function* () {
   });
 });
 
-
 /** @public */
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -200,8 +199,7 @@ export const make = Effect.gen(function* () {
   const hostArchitecture = yield* HostProcess.Architecture;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
-  const { environmentRole, persistRole } =
-    yield* resolveSafeEnvironmentRole(serverConfig);
+  const { environmentRole, persistRole } = yield* resolveSafeEnvironmentRole(serverConfig);
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
   // Host label and machine probes spawn OS commands; run them concurrently with startup and join on descriptor reads.
   const hostMetadataFiber = yield* Effect.all(

@@ -8300,30 +8300,12 @@
   "00170ec99e166656": "Installer",
   "0325345a208bc875": "Actif",
   "057e198c452a57e8": ["T3 Code Fork ", ["version"], " est disponible"],
-  "07937f191225f79b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " compte"],
-        "other": [["count"], " comptes"]
-      }
-    ]
-  ],
+  "07937f191225f79b": [["count", "plural", { "one": [["count"], " compte"], "other": [["count"], " comptes"] }]],
   "1057f5f3ef32dcb3": "7j",
   "107ff5d9c23c6c12": "Épingler",
   "155f7678d0995d73": "Exclu",
   "15793904d8e21d74": "Plus disponible",
-  "15c1adc9778f078f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Renouvellement dans ", ["count"], " jour"],
-        "other": ["Renouvellement dans ", ["count"], " jours"]
-      }
-    ]
-  ],
+  "15c1adc9778f078f": [["count", "plural", { "one": ["Renouvellement dans ", ["count"], " jour"], "other": ["Renouvellement dans ", ["count"], " jours"] }]],
   "1c31a8fd5470b313": "APK vérifié. Appuyez sur Installer si le programme d’installation ne s’est pas ouvert.",
   "1df7ca0ed9c22c55": "Les données de quota sont indisponibles.",
   "259a7be5d0298290": ["Plus disponible : ", ["account"], " (5h ", ["remaining"], "%)"],
@@ -8377,17 +8359,9 @@
   "c01d3c2ed3fed064": "Ordre fixe",
   "c51ead7844aa7d94": "Utiliser le prochain crédit de réinitialisation disponible. Cette action est irréversible.",
   "2815279da06e0c0f": "Cet appareil a besoin d’un code de vérification.",
-  "2b52ffebea9acf79": [
-    "Cet appareil a besoin d’un code. Ouvrez T3 Code sur ",
-    ["host"],
-    " et réglez-le sur « Aucun code requis »."
-  ],
+  "2b52ffebea9acf79": ["Cet appareil a besoin d’un code. Ouvrez T3 Code sur ", ["host"], " et réglez-le sur « Aucun code requis »."],
   "bcee12d37421ef2a": "Cet appareil a besoin d’un code",
-  "854751e09ddc7ae9": [
-    "Sur ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."
-  ],
+  "854751e09ddc7ae9": ["Sur ", ["host"], ", ouvrez Paramètres > Partage et accès et réglez cet appareil sur « Aucun code requis »."],
   "cea6fc6d205c3d80": "Puis réessayez ici. Pas besoin d’appairer à nouveau.",
   "ccc9ab7606756a70": "Renouvellement aujourd'hui",
   "ceee3b7152cbf459": "La session Codex a expiré. Reconnectez-vous avant de réessayer.",
