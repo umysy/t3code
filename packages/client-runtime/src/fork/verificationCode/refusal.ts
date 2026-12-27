@@ -38,12 +38,21 @@ export const isVerificationCodeRequired = (
 export const isLocked = (state: Pick<SupervisorConnectionState, "lastFailure">): boolean =>
   state.lastFailure !== null && isVerificationCodeRequired(state.lastFailure);
 
+export const keepVerificationRefusal = (
+  current: SupervisorConnectionState,
+  next: SupervisorConnectionState,
+) =>
+  next.phase !== "connected" && isLocked(current) && !isLocked(next)
+    ? { ...next, lastFailure: current.lastFailure }
+    : next;
+
 /** How a locked environment shows, or undefined. `error` is for apps that cannot enter a code. */
 export const presentLock = (
   state: Pick<SupervisorConnectionState, "phase" | "lastFailure">,
   host: string | undefined,
 ): EnvironmentConnectionPresentation | undefined => {
-  if (!isLocked(state) || state.phase === "offline") return undefined;
+  if (!isLocked(state) || state.phase === "offline" || state.phase === "available")
+    return undefined;
   const text: MarkedText =
     host === undefined
       ? [msg("This device needs a verification code.")]

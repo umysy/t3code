@@ -1,3 +1,6 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { UsageSummary } from "@t3tools/contracts/usage";
+import { AuthDiagnosticsReadScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
@@ -50,6 +53,7 @@ import * as Story from "../testkit/story/Story.ts";
 
 const { Auth, Client, Connection } = Story;
 
+const encodeUsageSummary = Schema.encodeSync(UsageSummary);
 const RIGHT_CODE = "123456";
 const PASS = "pass-from-unlocking";
 const TICKET_PATH = "/api/auth/websocket-ticket/rpc";
@@ -314,6 +318,8 @@ describe("Spec: Hosts that require a verification code", () => {
       httpBaseUrl: "http://100.101.102.91:3773",
     });
     let readConfig: (host: HostRef) => boolean;
+    let readAccess: () => boolean;
+    let readUsage: () => boolean;
     const watchConfig = (alreadyLocked = false) =>
       Story.do("open Usage and Settings", (state) =>
         Effect.gen(function* () {
@@ -324,6 +330,39 @@ describe("Spec: Hosts that require a verification code", () => {
           const session = createEnvironmentSessionAtoms(runtime);
           const server = createServerEnvironmentAtoms(runtime, session);
           const registry = yield* atomRegistry();
+          const { environmentId } = locked;
+          const grant = session.sessionStateValueAtom(environmentId);
+          const input = Story.Server.usageInput();
+          const usage = server.usageSummary({ environmentId, input });
+          if (!alreadyLocked) {
+            state
+              .host(locked)
+              .setRpcHandler(WS_METHODS.serverGetUsageSummary, ({ socket, request }) =>
+                Effect.sync(() =>
+                  socket.sendExitSuccess(
+                    request.id,
+                    encodeUsageSummary(Story.Server.usageSummary(input, 1)),
+                  ),
+                ),
+              );
+          }
+          yield* Effect.acquireRelease(
+            Effect.sync(() => [registry.mount(grant), registry.mount(usage)]),
+            (releases) =>
+              Effect.sync(() => {
+                for (const release of releases) release();
+              }),
+          );
+          readAccess = () => {
+            const current = registry.get(grant);
+            return current !== null && sessionGrantsScope(current, AuthDiagnosticsReadScope);
+          };
+          readUsage = () => AsyncResult.isSuccess(registry.get(usage));
+          if (!alreadyLocked) {
+            yield* awaitAtom(registry, grant, (value) => value !== null);
+            yield* awaitAtomSuccess(registry, usage);
+            expect(readAccess()).toBe(true);
+          }
           for (const { environmentId } of [locked, open]) {
             const config = server.configValueAtom(environmentId);
             yield* Effect.acquireRelease(
@@ -338,9 +377,10 @@ describe("Spec: Hosts that require a verification code", () => {
         }),
       );
     const expectConfig = (visible: boolean) =>
-      Story.do("check both provider and settings configurations", ({ storage }) => {
+      Story.do("check both configurations and access to usage", ({ storage }) => {
         if (!visible) expect(storage.serverConfigCache.has(locked.environmentId)).toBe(false);
         expect([readConfig(locked), readConfig(open)]).toEqual([visible, true]);
+        if (!visible) expect([readAccess(), readUsage()]).toEqual([false, false]);
       });
     const lockedThreads = watchThreads(locked);
     const openThreads = watchThreads(open);
@@ -355,17 +395,40 @@ describe("Spec: Hosts that require a verification code", () => {
       openThreads.expectVisible,
       enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
       lockedThreads.expectVisible,
+      Story.Host.configure(locked, "grant diagnostics", (host) =>
+        host.setHttpHandler("/api/auth/session", undefined),
+      ),
       watchConfig(),
       Story.advance("5 minutes"),
       lockedThreads.expectCached(true),
       lockedThreads.openAndLeaveOther,
       lockedThreads.expectOther("remembered"),
 
-      ...outlastUnlock(locked, undefined, expectConfig(true)),
+      ...outlastUnlock(
+        locked,
+        undefined,
+        Story.do("retains offline access", () => {
+          expect([readAccess(), readUsage(), readConfig(locked)]).toEqual([true, true, true]);
+        }),
+      ),
       lockedThreads.expectHidden,
       expectConfig(false),
       lockedThreads.expectCached(false),
       lockedThreads.expectOther("forgotten"),
+      Story.Host.configure(locked, "unavailable", (host) =>
+        host.setHttpHandler(TICKET_PATH, () => Effect.succeed(new Response(null, { status: 503 }))),
+      ),
+      Client.retryNow(locked),
+      Client.awaitPhase(locked, "backoff"),
+      expectConfig(false),
+      Client.setEnabled(locked, false),
+      Client.awaitPhase(locked, "available"),
+      Client.setEnabled(locked, true),
+      Client.awaitPhase(locked, "backoff"),
+      expectConfig(false),
+      requireCode(locked),
+      Client.retryNow(locked),
+      Client.awaitPhase(locked, "blocked"),
       openThreads.expectVisible,
       watchConfig(true),
       Story.advance("5 minutes"),

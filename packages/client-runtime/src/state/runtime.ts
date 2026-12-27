@@ -111,6 +111,8 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
     emit: (value: A) => Effect.Effect<void>,
     previous: Option.Option<A>,
   ) => Effect.Effect<A, E, R>;
+  // fork hook
+  readonly resetWhileLocked?: (get: Atom.AtomContext, environmentId: EnvironmentIdType) => boolean;
   readonly persistence?: QueryPersistence<A>;
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
@@ -831,6 +833,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         | EnvironmentRegistry.EnvironmentNotRegisteredError
         | EnvironmentRpcUnavailableError
       >((get) => {
+        if (options.resetWhileLocked?.(get, target.environmentId)) return Effect.never;
         const connection = get(connectionAtom(target.environmentId));
         // A refetch that returns equal content keeps the previous value's
         // references, so readers of the data skip re-rendering on idle polls.

@@ -1,3 +1,4 @@
+import { resetWhileLocked } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import {
   errorI18nMessage,
   type MarkedText,
@@ -1800,6 +1801,7 @@ export function createServerEnvironmentAtoms<R, E>(
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
     usageSummary: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-summary",
+      resetWhileLocked: resetWhileLocked(runtime),
       persistence: usageSummaryPersistence,
       staleTimeMs: USAGE_STALE_TIME_MS,
       idleTtlMs: USAGE_IDLE_TTL_MS,

@@ -37,6 +37,7 @@ import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { keepVerificationRefusal } from "../fork/verificationCode/refusal.ts"; // fork hook
 import { holdsUnlock, keepsBackoff } from "../fork/verificationCode/lockedConnection.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
@@ -813,7 +814,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const setState = (next: SupervisorConnectionState) =>
     setIfChanged(
       state,
-      confirmedResumes === 0 ? next : { ...next, confirmedResumes },
+      keepVerificationRefusal(
+        SubscriptionRef.getUnsafe(state),
+        confirmedResumes === 0 ? next : { ...next, confirmedResumes },
+      ),
       sameConnectionState,
     );
   const confirmResume = Effect.suspend(() => {

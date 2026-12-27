@@ -25,8 +25,7 @@ import {
   RemoteEnvironmentAuthFetchError,
   RemoteEnvironmentAuthUndeclaredStatusError,
 } from "../rpc/http.ts";
-import { lockChanges } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
-import { followStreamInEnvironment } from "./environmentStreams.ts";
+import { resetWhileLocked } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import type { RpcSession } from "../rpc/session.ts";
 import {
   EnvironmentSessions,
@@ -153,14 +152,13 @@ function makeEnvironmentSessionAtoms<R, E>(
     ),
   );
 
+  const resetLockedSession = resetWhileLocked(runtime);
   const sessionStateAtom = Atom.family((environmentId: EnvironmentId) => {
-    const locked = runtime.atom(
-      followStreamInEnvironment(environmentId, lockChanges, { onRemoved: Stream.make(false) }),
-    );
     let consecutiveFailures = 0;
     let backoffConnection: RpcSession | null = null;
     return runtime
       .atom((get) => {
+        if (resetLockedSession(get, environmentId)) return Effect.never;
         const prepared = Option.getOrNull(get(preparedConnectionValueAtom(environmentId)));
         // Each established connection fetches anew, and a failure retries while it stays up,
         // so a fetch that failed mid-reconnect cannot outlive the socket that recovered.
@@ -193,10 +191,6 @@ function makeEnvironmentSessionAtoms<R, E>(
       .pipe(
         Atom.swr({ staleTime: 30_000, revalidateOnMount: true }),
         Atom.setIdleTTL(5 * 60_000),
-        // fork hook: a disconnected session keeps its grants offline until verification is required.
-        Atom.transform((get, source) =>
-          AsyncResult.getOrElse(get(locked), () => true) ? AsyncResult.initial() : get(source),
-        ),
         Atom.withLabel(`environment-session-state:${environmentId}`),
       );
   });
