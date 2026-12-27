@@ -113,7 +113,7 @@ import {
 import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { useTelemetryLockedOffMessage } from "../settings/TelemetrySettings";
+import { useTelemetryOffMessage } from "../../fork/useTelemetryOffMessage";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
@@ -447,17 +447,16 @@ function WelcomeHeadline({
 }
 
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
   const messages = useMessages();
-  const lockedOff = useTelemetryLockedOffMessage();
+  const localOff = useTelemetryOffMessage();
   const telemetryOff =
-    managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ?? lockedOff;
+    managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ?? localOff;
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      <>
-        {telemetryOff ?? gt`Product usage data is off by default. You can turn it on in Settings.`}{" "}
+      {telemetryOff === undefined ? (
         <T>
-          See the{" "}
+          T3 Code collects pseudonymous product usage data to improve the app. To change the level
+          or turn it off, open Settings. For details, see the{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
             href={PRIVACY_POLICY_URL}
@@ -468,7 +467,23 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
           </a>
           .
         </T>
-      </>
+      ) : (
+        <>
+          {telemetryOff}{" "}
+          <T>
+            See the{" "}
+            <a
+              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+              href={PRIVACY_POLICY_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              privacy policy
+            </a>
+            .
+          </T>
+        </>
+      )}
     </p>
   );
 }

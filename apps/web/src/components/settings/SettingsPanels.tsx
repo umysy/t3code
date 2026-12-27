@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { useTelemetryOffMessage } from "../../fork/useTelemetryOffMessage";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -2796,7 +2797,8 @@ export function AboutSettingsPanel() {
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+  const localOff = useTelemetryOffMessage();
+  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages) ?? localOff;
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
@@ -2854,7 +2856,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`Product usage data is off by default. You can turn it on in Settings.`
+              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={

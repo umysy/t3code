@@ -34,7 +34,7 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 /** This browser's level, or null until its settings load. */
-function useLocalTelemetryTier(): TelemetryTier | null {
+export function useLocalTelemetryTier(): TelemetryTier | null {
   return useSyncExternalStore(
     telemetryFleet.subscribeLocalTier,
     telemetryFleet.localTier,
