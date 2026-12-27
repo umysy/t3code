@@ -15,6 +15,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { noteIdlePage } from "../fork/doneThreads"; // fork hook
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -164,11 +165,14 @@ export const installIdleThreadPages = () =>
   startIdleThreadPageSaver({
     registry: appAtomRegistry,
     threadsAtom: environmentThreadShells.liveNavigationThreadShellsAtom,
-    save: ({ environmentId, threadId }) =>
+    save: (ref) => {
+      noteIdlePage(appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref))); // fork hook
+      const { environmentId, threadId } = ref;
       void runAtomCommand(
         appAtomRegistry,
         threadEnvironment.saveLatestPage,
         { environmentId, input: { threadId } },
         { reportFailure: false },
-      ),
+      );
+    },
   });

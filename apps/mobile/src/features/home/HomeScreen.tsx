@@ -13,6 +13,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useWarmDoneThreads } from "../../fork/useWarmDoneThreads"; // fork hook
 import { RecentSearchList } from "./RecentSearchList";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -597,6 +598,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
+  const listVisible = props.visible && tabActive && !props.searchActive && !hasSearchQuery; // fork hook
+  useWarmDoneThreads(listVisible, visibleThreads, selectedThreadKey); // fork hook
   const hasVisibleThreads = visibleThreads.length > 0;
   const { onHasSelectableThreadsChange } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu

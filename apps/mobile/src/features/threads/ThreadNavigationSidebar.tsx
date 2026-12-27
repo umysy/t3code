@@ -45,6 +45,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
+import { useWarmDoneThreads } from "../../fork/useWarmDoneThreads"; // fork hook
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
@@ -425,6 +426,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
+  useWarmDoneThreads(listActive && !searchActive && !searching, visibleThreads, selectedThreadKey); // fork hook
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
     useThreadListSelection({
       selection: effectiveSelection,
