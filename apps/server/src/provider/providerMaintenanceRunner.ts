@@ -1,3 +1,4 @@
+import { failedVerification } from "../fork/provider/updateVerification.ts";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
@@ -864,14 +865,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     installedVersion?.replace(/^v/, "") !== targetVersion)
                 );
               });
-            const verificationFailed =
-              couldNotVerify &&
-              (verifiedProviders.length === 0 ||
-                verifiedProviders.some(
-                  (p) =>
-                    p.status === "error" ||
-                    !(p.installedVersion === undefined ? p.version : p.installedVersion),
-                ));
+            const verificationFailed = couldNotVerify && failedVerification(verifiedProviders);
             const startupFailure = verifiedProviders.find(
               (verifiedProvider) =>
                 verifiedProvider.status === "error" && verifiedProvider.message?.trim(),

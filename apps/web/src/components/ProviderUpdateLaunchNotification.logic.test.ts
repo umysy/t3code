@@ -115,6 +115,16 @@ describe("provider update launch notification logic", () => {
     const view = getProviderUpdateSidebarPillView(
       [
         provider({
+          driver: driver("claudeAgent"),
+          updateState: {
+            status: "succeeded",
+            startedAt: checkedAt,
+            finishedAt: checkedAt,
+            message: null,
+            output: null,
+          },
+        }),
+        provider({
           driver: driver("codex"),
           updateState: {
             verificationFailed: true,

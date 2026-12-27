@@ -185,7 +185,7 @@ export function getProviderUpdateSidebarPillView(
     terminalCandidates.push({
       ...terminalPillIdentity([provider]),
       tone: "warning",
-      title: resolve(msg("Check provider versions")),
+      title: resolve(msg`Check provider versions`),
       description: getFailedProviderUpdateDescription([provider], resolve),
       dismissible: true,
     });
@@ -277,27 +277,12 @@ export function getProviderUpdateSidebarPillView(
     });
   }
 
-  return (
-    terminalCandidates
-      .toSorted((left, right) => {
-        const leftProviders =
-          left.tone === "error"
-            ? failedProviders
-            : left.tone === "warning"
-              ? unchangedProviders
-              : succeededProviders;
-        const rightProviders =
-          right.tone === "error"
-            ? failedProviders
-            : right.tone === "warning"
-              ? unchangedProviders
-              : succeededProviders;
-        const leftFinishedAt = latestFinishedAtForProviders(leftProviders) ?? "";
-        const rightFinishedAt = latestFinishedAtForProviders(rightProviders) ?? "";
-        return rightFinishedAt.localeCompare(leftFinishedAt);
-      })
-      .at(0) ?? null
-  );
+  // A verification warning and an unchanged version share a tone but have different finish times.
+  const finishedAt = (pill: ProviderUpdateSidebarPillView) =>
+    latestFinishedAtForProviders(
+      recentTerminalProviders.filter((provider) => pill.dismissKeys?.includes(terminalUpdateKey(provider))),
+    ) ?? "";
+  return terminalCandidates.toSorted((left, right) => finishedAt(right).localeCompare(finishedAt(left))).at(0) ?? null;
 }
 
 function getFailedProviderUpdateDescription(
