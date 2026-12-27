@@ -247,7 +247,50 @@ describe("windowsUpdaterResilience", () => {
   );
 
   it.runIf(HostProcess.Platform.defaultValue() === "win32")(
-    "stops an external process referencing server.asar and preserves the installer ancestors",
+    "selects installed processes and owned server helpers without following editor arguments",
+    () => {
+      const source = NodeFS.readFileSync(
+        NodePath.resolve(import.meta.dirname, "../../resources/t3-update-swap.ps1"),
+        "utf8",
+      );
+      const harness = [
+        "$ErrorActionPreference = 'Stop'",
+        "$inst = 'C:\\Apps\\Test App'",
+        "$entry = $inst + '\\resources\\server.asar\\apps\\server\\dist\\bin.mjs'",
+        "function New-Row($id, $parent, $path, $line) {",
+        "  [pscustomobject]@{ ProcessId=$id; ParentProcessId=$parent; ExecutablePath=$path; CommandLine=$line; CreationDate=$id }",
+        "}",
+        "function Get-CimInstance {",
+        "  New-Row $PID 1 'powershell.exe' ''",
+        "  New-Row 11 1 ($inst + '\\app.exe') ''",
+        "  New-Row 13 11 ($inst + '\\app.exe') $entry",
+        "  New-Row 15 13 ($inst + '\\resources\\monitor.exe') ''",
+        "  New-Row 17 13 'C:\\bin\\node.exe' ('node \"' + $entry + '\" --bootstrap-fd 3')",
+        "  New-Row 19 1 'editor.exe' ('editor \"' + $entry + '\"')",
+        "  New-Row 21 19 'worker.exe' ''",
+        "  New-Row 23 13 'C:\\bin\\node.exe' ('node -e code \"' + $entry + '\"')",
+        "  New-Row 25 11 'editor.exe' $entry",
+        "  New-Row 27 1 ($inst + '-other\\app.exe') ''",
+        "}",
+        source.slice(source.indexOf("$prefix ="), source.indexOf("$rollback =")),
+        "@(Find-InstallProcesses | ForEach-Object { $_.ProcessId }) | ConvertTo-Json -Compress",
+      ].join("\n");
+      const raw = NodeChildProcess.execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-EncodedCommand",
+          Buffer.from(harness, "utf16le").toString("base64"),
+        ],
+        { encoding: "utf8", windowsHide: true },
+      );
+      expect(JSON.parse(raw)).toEqual([11, 13, 15, 17]);
+    },
+  );
+
+  it.runIf(HostProcess.Platform.defaultValue() === "win32")(
+    "preserves a process merely referencing server.asar and the installer ancestors",
     () => {
       const scriptPath = NodePath.resolve(
         import.meta.dirname,
@@ -301,9 +344,9 @@ describe("windowsUpdaterResilience", () => {
         expect(rollbackDir).toBe(`${instDir}.t3-rollback-installer`);
         expect(NodeFS.existsSync(instDir)).toBe(false);
         expect(NodeFS.existsSync(NodePath.join(rollbackDir, "T3 Code Fork.exe"))).toBe(true);
-        expect(NodeFS.readFileSync(NodePath.join(logDir, "nsis-install.log"), "utf8")).toContain(
-          `stop pid=${helper.pid} exe=`,
-        );
+        expect(
+          NodeFS.readFileSync(NodePath.join(logDir, "nsis-install.log"), "utf8"),
+        ).not.toContain(`stop pid=${helper.pid} exe=`);
 
         // Also validate that the embedded rollback guard script parses cleanly in PowerShell 5.1.
         const swapSource = NodeFS.readFileSync(scriptPath, "utf8");

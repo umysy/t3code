@@ -34,18 +34,22 @@ function Find-InstallProcesses {
     $current = $parent
   }
 
-  $roots = @{}
+  # An installed parent can launch a user's editor. Only accept an external runtime
+  # when its script operand is the packaged server entry, never a later argument.
+  $entry = [regex]::Escape($prefix + 'resources\server.asar\apps\server\dist\bin.mjs')
+  $scriptArg = if ($prefix -match '\s') { '"' + $entry + '"' } else { '"?' + $entry + '"?' }
+  $server = '^(?:"[^"]+"|\S+)\s+' + $scriptArg + '(?:\s|$)'
   foreach ($p in $snapshot) {
     if (-not $IncludeProtected -and $skip.Contains([int]$p.ProcessId)) { continue }
-    if (($p.ExecutablePath -and $p.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
-        ($p.CommandLine -and $p.CommandLine.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
-      $roots[[int]$p.ProcessId] = $p
+    if (-not $p.ExecutablePath) { continue }
+    if ($p.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+      $p
+      continue
     }
-  }
-  foreach ($p in $snapshot) {
-    if (-not $IncludeProtected -and $skip.Contains([int]$p.ProcessId)) { continue }
-    $parent = $roots[[int]$p.ParentProcessId]
-    if ($roots.ContainsKey([int]$p.ProcessId) -or ($parent -and $parent.CreationDate -le $p.CreationDate)) { $p }
+    $parent = $byId[[int]$p.ParentProcessId]
+    if ($parent -and $parent.ExecutablePath -and $parent.CreationDate -le $p.CreationDate -and
+        $parent.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+        [IO.Path]::GetFileName($p.ExecutablePath) -eq 'node.exe' -and $p.CommandLine -match $server) { $p }
   }
 }
 $rollback = if ($env:T3CODE_ROLLBACK_DIR) { $env:T3CODE_ROLLBACK_DIR } else { $inst + '.t3-rollback-' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
