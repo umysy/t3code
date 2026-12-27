@@ -32,7 +32,7 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
-import { useSavedImageUrl } from "../../fork/imageCache/savedImages"; // fork hook
+import { useSavedImageUrl } from "../../fork/imageCache/useSavedImages"; // fork hook
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@t3tools/shared/markdownClipboard";

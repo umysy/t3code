@@ -59,7 +59,7 @@ import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
-import { useSavedImageUrls } from "../../fork/imageCache/savedImages"; // fork hook
+import { useSavedImageUrls } from "../../fork/imageCache/useSavedImages"; // fork hook
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
