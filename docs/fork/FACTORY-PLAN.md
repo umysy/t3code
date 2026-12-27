@@ -1,6 +1,6 @@
 # Factory in T3: work plan
 
-Status: proposal, to be reviewed before any of it is built. Delete this file when the work is merged; what stays true moves to `MAINTENANCE.md`.
+Status: second version, on `v0.1.18-fork.1` (3830cd82b7), after a first review. Delete this file when the work is merged; what stays true moves to `MAINTENANCE.md`.
 
 ## What the user wants
 
@@ -8,54 +8,70 @@ Many agents work at once on many projects. The user wants to see them all in T3 
 
 1. A page of T3, not another app: each project is an office, each thread a pixel worker, with progress. A click on a worker opens its thread.
 2. CPU, memory and disk per project on this computer.
-3. Programs that agents left running are found, reminded about, and closed. Agents and the user use the same operations.
+3. Programs that agents left running are found and dealt with. Agents and the user use the same operations.
 4. A log T3 writes: who started, kept or closed what, when, why, and what came of it.
 5. "Let AI look into it": a new thread that investigates one program and reports cause and fix.
 
-Decided by the user: T3 may close a program by itself once it is surely unused. Only programs that agents in T3 started are ever closed. Phone later. Replying and assigning from the page later (a click opens the thread).
+Decided by the user: T3 may close a program by itself once it is surely unused, and only programs that agents in T3 started are ever closed. Phone later. Replying and assigning from the page later (a click opens the thread).
 
-## What exists
+## Principles
 
-- Contract: `packages/contracts/src/programs.ts`. Rules with tests: `apps/server/src/fork/programs/rules.ts`.
-- `AgentScope.windowsJobs()` gives agent, thread, root pid and pids of each running session. `agentCommands` in `fork/memoryPressure/pressure.ts` groups them into commands. `makePressureDetector` and `WindowsMemory` give the pressure level.
-- `ProcessDiagnostics.signal` closes by pid and start time. `ResourceTelemetry` has CPU and memory. `windowsTcpListeners.ts` lists listening ports.
-- `homeWidgets.ts` with its toolkit, RPCs and client atoms is the pattern for a service that both the page and agents use.
-- The pixel painter and the room layout are plain TypeScript without a framework: `F:/T3CodeProjects/DevDesk/devdesk/web/src/sprites.ts` and `floor.ts` (read only). `Factory.tsx` there is SolidJS and shows how they are used.
-- Branch `devdesk/hook` has a sidebar summary atom and lazy slot (`apps/web/src/devdesk/`). The launcher for the separate program in it is no longer wanted.
+- **Agreed, not guessed.** T3 closes by itself only a command whose agreed time is over (`keep.afterwards = "close"`). Quiet CPU, missing connections, age and memory pressure never make a program closable. Everything else that is left open is shown, and the user closes it with one click.
+- **Owned, not assumed.** Only a command that one thread's agent certainly started can be closed. Agent roots, MCP servers, shared sessions and anything unresolved are shown as protected. `ProviderSessionManager` alone ends sessions.
+- **One gate.** Every close, whoever asks, goes through `decideClose` in `rules.ts`, and again right before the program is ended. Work on one program is serialized.
+- **Unknown is an answer.** Unreadable is never zero, idle, ended or empty.
 
-## Step 0: seams, one author, before the rest
+A cause of the user's problem is in the code already: `ProviderSessionManager.ts` keeps an idle session for as long as its agent has a listening server, without a limit (`processBound`). A forgotten dev server therefore holds the whole session's memory. Showing it, and ending it when its agreed time is over, also lets the session go.
 
-Everything that touches official or shared files, so that the three parts do not meet in one file:
+## Contract and rules
 
-- RPCs `programs.subscribe`, `programs.log`, `programs.keep`, `programs.close`, `programs.investigate` in `rpc.ts`, permissions, authorization, instrumentation, `ws.ts`, and client-runtime atoms and commands.
-- `ProgramService` (interface and layer), with the internal seams below, answering from an empty implementation.
-- `ProgramSource`: `list` with the facts `rules.ts` needs, and `close(id)`. Part B fills it.
-- `ProgramLog`: `append` and `read`. Part C fills it.
-- Route `/factory`, its sidebar entry beside Usage, and its command palette entry, lazy loaded, with a placeholder. Hidden by the same setting as the other entries.
-- Registration of an empty agent toolkit.
+`packages/contracts/src/programs.ts`, `apps/server/src/fork/programs/rules.ts` and its tests. They are frozen at the end of step 0.
+
+## How the open points are settled
+
+1. **Busy** is `busy | idle | unknown` from server-side run records (queued and held ones included), active subagents, pending requests, pending background tasks and delegated work. A read that fails is `unknown`. A schedule in the future does not count.
+2. **Quiet is no reason to close.** `listening` is shown, so that the user can judge.
+3. **Reminder.** The page shows a program left open at once. The agent is told in the next turn that its thread has anyway, once per episode, in one line for all its programs. No turn is started for it. The line offers `t3_program_close` and `t3_program_keep`.
+4. **Agent roots** are never closed from here.
+5. **Escapes.** Coverage is partial by nature. What is outside a job is not listed. Folder guesses are left out of this version.
+6. **Storage** is one SQLite file, `<state dir>/fork/programs.sqlite`, with keeps, requests, investigations and the bounded log.
+7. **Other systems** answer `coverage: "unsupported"`. Offices and thread navigation work everywhere.
+
+A keep also holds its session: `ProviderSessionManager` treats a valid keep as pending work, up to its `until`.
+
+## Ownership evidence
+
+- A session that serves one thread: that thread. A session launched with `shared`: only by the thread id its shells carry (Codex stamps `CODEX_THREAD_ID`; `windowsShellThreads` in `CodexAdapter.ts` reads it and drops the pid, which has to stay), mapped through the adapter to a T3 thread. Missing or contradictory: `unresolved`.
+- A command rather than something the agent itself needs: only by positive evidence that a shell tool started it. Codex and Claude mark the environment of their shells (`CODEX_THREAD_ID`; `CLAUDECODE` and what it sets beside it). Part B proves for each provider which mark MCP servers do not carry. A provider without such a mark has no closable commands yet. Start times decide nothing.
+
+## Step 0: one author, reviewed and committed before the parts start
+
+1. `AgentScope`: keep `shared` in `windowsJobs()`, tell a failed job read from an empty one, and know every root that `hold` added. A test with two roots in one job.
+2. `ProgramService` complete with policy, serialization, episodes, the supervisor and actor binding, over two interfaces with in-memory fixtures:
+   - `ProgramSource`: `sample` (commands with evidence, use, listening; or failed) and `end(id, revalidate)`; `projectUse`.
+   - `ProgramStore`: keeps, requests, investigations, log.
+3. RPCs `programs.subscribe`, `.log`, `.keep`, `.close`, `.decide`, `.investigate`; permissions, authorization, instrumentation, `ws.ts`; client-runtime atoms and commands, each bound to its environment.
+4. The lifecycle hooks: thread state, the line in the next turn, the keep in `ProviderSessionManager`.
+5. `/_chat/factory` as a full utility page (`mainAppLocation.ts`), sidebar entry, `navigationEntries.ts`, `SidebarNavigationSettings.tsx`, command palette, route tree, translations of all page texts, lazy page with a placeholder.
+6. The registration of an agent toolkit with its tool definitions. Mutations refuse linked and unscoped callers.
+7. Typed fixtures of a snapshot and a log that A, B and C all use.
 
 ## Parts, at the same time
 
-| | A: page | B: programs and use | C: log, tools, investigation |
+| | A: page | B: Windows source | C: store, tools, investigation |
 | --- | --- | --- | --- |
-| Owns | `apps/web/src/fork/factory/` | `apps/server/src/fork/programs/source/` | `apps/server/src/fork/programs/log/`, `apps/server/src/fork/programs/tools/`, `investigate.ts` |
-| Builds | Offices, workers, progress from the thread state the sidebar already holds; the table (largest first, projects without programs folded away, unknown is not zero); program details with timeline and the buttons keep, close, let AI look | Programs with owner, state, CPU and memory; whether the thread is busy; last activity (CPU or connections); the supervisor that calls `nextStep` and acts; closing a command with its children and checking that it ended; folder sizes in the background, saved across restarts | An own SQLite file in `<state dir>/fork/`, so that official migration numbers stay free, bounded in size; tools `t3_program_list`, `_log`, `_keep`, `_close`, `_explain`; the thread that investigates, with facts but no command lines |
-| Proves | Browser tests with fixed data; opening within a second with 30 projects; no animation while hidden | Tests with real child processes on Windows: a forgotten child, one that ends by itself, a reused pid, one kept, one busy | A restart keeps the log; an agent cannot name another actor; closing another thread's program becomes a question to the user |
+| Owns | `apps/web/src/fork/factory/` | `apps/server/src/fork/programs/source/` | `apps/server/src/fork/programs/store/`, `/tools/`, `/investigate/` |
+| Builds | Offices, workers and known progress from the thread shells the sidebar already holds; the table (largest first, idle projects folded, unknown says so); program details with timeline and the buttons keep, close, decide, let AI look | Ownership evidence, grouping, CPU as share of the computer, resident memory, listening ports; ending a command through one held handle per process, after checking its creation time, member by member, never the job; folder sizes in turns, cached with their time, without following junctions | The SQLite store with one writer, intent and outcome of a close, retention, repair after a restart; tool handlers; the investigating thread with facts but no command lines; only that thread can explain, also after the program ended |
+| Proves | Browser tests on the fixtures; first picture within 1 s with 30 projects and 100 threads in a warm app; no animation while hidden or with reduced motion | Real child processes: forgotten, ended by itself, reused pid, member that cannot be opened, shared session with two threads, MCP server; nothing outside is touched | A restart keeps everything; an agent cannot pose as another; a request that ran out, was declined or whose program ended; duplicate closes |
 
-All three build against the seams of step 0 and leave shared files alone. A needed change there goes to the coordinator.
+The painter comes from `F:/T3CodeProjects/DevDesk/devdesk/web/src/sprites.ts` and `floor.ts` (plain TypeScript, read only; `Factory.tsx` shows its use). It draws rooms and workers only; text, buttons and scrolling are T3's own components.
 
-Shared checkout `F:/DevDeskWork/worktrees/t3-42`, branch `devdesk/factory`. Authors do not commit; the coordinator reviews, runs the checks and commits each part.
+Shared checkout `F:/DevDeskWork/worktrees/t3-42`, branch `devdesk/factory`. A, B and C write in their own folders only and neither commit nor run generators. Changes to contracts, shared or official files go to the coordinator, who reviews, runs the checks and commits each part.
 
 ## Together
 
-One test on a throwaway T3 home: a thread leaves a server running, the page shows it, T3 reminds, it is closed after the quiet time (shortened for the test), the log tells all of it, and nothing else on the computer was touched.
+On a throwaway T3 home with a test agent:
 
-## Open points for the review
-
-1. How does T3 know that a thread is busy: running turn, subagents, queued messages, `t3_background_wait`, scheduled work, a preview the user has open?
-2. Is quiet CPU and no connection enough to call a program unused? What do dev servers, databases, emulators, `adb` and MCP servers look like?
-3. How is the agent reminded? A message starts a turn and costs money. Only when its thread next runs, once per turn, or at all?
-4. May the agent process itself of an idle session be closed, and does the session resume afterwards? Does T3 already end idle sessions?
-5. Which programs escape the job object?
-6. Is an own SQLite file right, or is one append-only file enough?
-7. Is the contract minimal, and is anything missing for non-Windows servers, which list no jobs?
+1. A thread leaves a server running. The page shows it, the next turn mentions it, it survives any quiet time and pressure, and one click closes it.
+2. A second one was registered with `close`: it is closed after its time and the grace (shortened for the test), and its session is let go.
+3. The log tells all of it, and the other programs of the computer are the same as before.
