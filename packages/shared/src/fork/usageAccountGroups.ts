@@ -197,7 +197,8 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
 export function deduplicateUsageAccounts(
   accounts: readonly LimitAccount[],
 ): readonly LimitAccount[] {
-  if (accounts.length <= 1) return accounts;
+  if (accounts.length <= 1 || !accounts.some((account) => account.sourceKind === "cma"))
+    return accounts;
 
   // Count distinct workspace clusters per (driver, email) so a workspace-less report only merges
   // when that email maps to a single workspace.
@@ -229,6 +230,12 @@ export function deduplicateUsageAccounts(
 
     const matched = groups.find((group) => {
       if (group.driver !== account.driver) return false;
+      // The collector already separated official identities, including workspaces with no readable quota.
+      if (
+        account.sourceKind !== "cma" &&
+        group.members.some((member) => member.sourceKind !== "cma")
+      )
+        return false;
       if (email && group.email) {
         if (email !== group.email) return false;
         if (workspace && group.workspace) {

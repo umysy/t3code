@@ -611,7 +611,7 @@ describe("pools", () => {
       id: "claude.json",
       driver: claude,
       email: "same@example.com",
-      usageLimits: { checkedAt, windows: [window] },
+      usageLimits: { checkedAt, windows: [{ ...window, usedPercent: 80 }] },
     };
     const withOther = (other: ServerProvider) =>
       new Map([
@@ -636,7 +636,12 @@ describe("pools", () => {
       auth: { ...native.auth, workspaceId: "org-b" },
       usageLimits: { checkedAt, windows: [], unavailable: { reason: "probeFailed" } },
     });
-    expect(collectLimitAccounts(withOther(unreadable)).map((account) => account.key)).toEqual([
+    const accounts = collectLimitAccounts(withOther(unreadable));
+    // Fork hook: the missing workspace still makes the hub ambiguous in the overview.
+    const [pool] = collectLimitPools(accounts, now);
+    expect(pool?.windows[0]?.members).toHaveLength(2);
+    expect(pool?.windows[0]?.usedPercent).toBe(60);
+    expect(accounts.map((account) => account.key)).toEqual([
       "env-a:codex",
       "env-a:hub:claude.json",
     ]);
