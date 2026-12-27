@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { DesktopMemoryWindow } from "@t3tools/contracts";
+import type { DesktopMemoryWindow } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 

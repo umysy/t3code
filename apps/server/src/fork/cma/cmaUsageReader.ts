@@ -3,7 +3,7 @@ import {
   type ProviderConsumeResetCreditOutcome,
   type ProviderConsumeResetCreditResult,
   type ServerProviderResetCreditOption,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

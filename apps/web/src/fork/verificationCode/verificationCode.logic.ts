@@ -1,4 +1,4 @@
-import type { VerificationCodeDevice } from "@t3tools/contracts";
+import type { VerificationCodeDevice } from "@t3tools/contracts/fork/verificationCode";
 
 const ISSUER = "T3 Code";
 

@@ -1,6 +1,2 @@
-/**
- * In this fork, product analytics, relay tracing, and mobile diagnostics default to off.
- * Accepts an optional official default so upstream CI hooks keep their references without
- * turning telemetry on by default.
- */
-export const isTelemetryEnabledByDefault = (_officialDefault?: boolean): boolean => false;
+import { DEFAULT_TELEMETRY_TIER } from "@t3tools/contracts/settings";
+export const isTelemetryEnabledByDefault = () => DEFAULT_TELEMETRY_TIER !== "off";

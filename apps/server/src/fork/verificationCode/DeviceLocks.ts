@@ -1,12 +1,11 @@
+import { AuthSessionId, PositiveInt } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
-  PositiveInt,
   VerificationCodeDeviceId,
-  type VerificationCodeLock,
   VerificationCodeRefusedError,
-  type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
+import { type VerificationCodeLock } from "@t3tools/contracts/fork/verificationCodeLock";
+import { type ServerAuthSessionMethod } from "@t3tools/contracts/auth";
 import { isWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Context from "effect/Context";

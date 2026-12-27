@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts/orchestrationV2";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
@@ -98,20 +98,22 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
 }) {
   const gt = useGT();
   if (!error) return null;
-  const notice =
-    errorCode === "codex_model_capacity"
-      ? gt`OpenAI is at capacity for this model right now. Try again shortly or pick another model.`
-      : errorCode === "codex_runtime_rotation_pool_exhausted"
-        ? gt`No Codex account is available. Check account status and sign-in.`
-        : errorCode === "codex_auth_required"
-          ? gt`Codex sign-in expired. Sign in again before retrying.`
-          : errorCode === "rateLimitExceeded"
-            ? gt`Too many requests. Wait briefly before retrying.`
-            : errorClass === "transport_error"
-              ? gt`Connection interrupted. Check the last response before retrying.`
-              : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
+  const notice =
+    chatGptLimit || errorClass === "usage_limit"
+      ? null
+      : errorCode === "codex_model_capacity"
+        ? gt`OpenAI is at capacity for this model right now. Try again shortly or pick another model.`
+        : errorCode === "codex_runtime_rotation_pool_exhausted"
+          ? gt`No Codex account is available. Check account status and sign-in.`
+          : errorCode === "codex_auth_required"
+            ? gt`Codex sign-in expired. Sign in again before retrying.`
+            : errorCode === "rateLimitExceeded"
+              ? gt`Too many requests. Wait briefly before retrying.`
+              : errorClass === "transport_error"
+                ? gt`Connection interrupted. Check the last response before retrying.`
+                : null;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
   return (
     <div className="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">

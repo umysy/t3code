@@ -1,7 +1,10 @@
-import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { type RefObject, useEffect, useSyncExternalStore } from "react";
 
+import { useFilesystemReadAccess } from "~/state/filesystem";
+import { useLockedHost } from "../verificationCode/state";
 import { heldImageUrls } from "./heldImageUrls";
 import { createImageCache, type ImageCache } from "./imageCache";
 import { createImageStore } from "./imageStore";
@@ -97,10 +100,14 @@ function useSavedImages(
   images: ReadonlyArray<ShownImage>,
   frame?: RefObject<HTMLElement | null>,
 ): ReadonlyArray<string | null> {
+  const { canReadFiles } = useFilesystemReadAccess(environmentId);
+  const locked = useLockedHost(environmentId);
+  const allowed = canReadFiles && locked === null;
   const imagesKey = JSON.stringify(images.map(({ key, url, revision }) => [key, url, revision]));
   const keysKey = JSON.stringify(images.map(({ key }) => key));
   const srcs = useSyncExternalStore(
     (listener) => {
+      if (!allowed) return () => {};
       const releases = (JSON.parse(keysKey) as ReadonlyArray<string | null>).map((key) =>
         key === null
           ? undefined
@@ -116,17 +123,18 @@ function useSavedImages(
       };
     },
     // A string, so an unchanged result does not render again.
-    () => JSON.stringify(images.map(shownSrc)),
+    () => JSON.stringify(allowed ? images.map(shownSrc) : images.map(() => null)),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the image cache, which lives outside React, where to download from
   useEffect(() => {
+    if (!allowed) return;
     for (const [key, url, revision] of JSON.parse(imagesKey) as ReadonlyArray<
       readonly [string | null, string | null, string | null]
     >) {
       if (key === null || url === null || revision === null || isLocalUrl(url)) continue;
       savedImages?.offerUrl(key, { url, revision });
     }
-  }, [imagesKey]);
+  }, [allowed, imagesKey]);
   return JSON.parse(srcs) as ReadonlyArray<string | null>;
 }
 

@@ -1,4 +1,4 @@
-import type { AttachmentCreateUploadUrlInput } from "@t3tools/contracts";
+import type { AttachmentCreateUploadUrlInput } from "@t3tools/contracts/assets";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

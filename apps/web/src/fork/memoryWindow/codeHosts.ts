@@ -1,4 +1,6 @@
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { environmentPresentations } from "~/state/presentation";

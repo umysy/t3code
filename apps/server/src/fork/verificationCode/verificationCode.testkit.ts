@@ -2,11 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as TestCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type {
-  AuthClientMetadata,
-  AuthWebSocketTicketUse,
-  VerificationCodeDeviceId,
-} from "@t3tools/contracts";
+import type { AuthClientMetadata, AuthWebSocketTicketUse } from "@t3tools/contracts/auth";
+import type { VerificationCodeDeviceId } from "@t3tools/contracts/fork/verificationCode";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";

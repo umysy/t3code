@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import {
   PoolRecoveryDispatch,
   UsageLimitFailoverHook,
@@ -33,23 +33,22 @@ const makeSweep = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const failoverHook = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitFailoverHook));
+  const scope = yield* Effect.scope;
   const due = DueHint.make();
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-      affectsLimitRecovery(event) ? due.invalidate : Effect.void,
+    Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) =>
+      Effect.gen(function* () {
+        if (affectsLimitRecovery(event)) yield* due.invalidate;
+        if (failoverHook && event.type === "run.updated" && event.payload.status === "completed") {
+          yield* failoverHook
+            .refreshAfterRun(event.payload.providerInstanceId)
+            .pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
+        }
+      }),
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
   if (failoverHook) {
-    yield* forkParked(
-      Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
-          ? failoverHook
-              .refreshAfterRun(event.payload.providerInstanceId)
-              .pipe(Effect.ignoreCause({ log: true }))
-          : Effect.void,
-      ),
-    );
     yield* forkParked(Stream.runForEach(failoverHook.streamInvalidations, () => due.invalidate));
   }
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
@@ -69,12 +68,14 @@ const makeSweep = Effect.gen(function* () {
     for (const thread of candidates) {
       const recoveryAnchor = Math.max(
         Date.parse(thread.usageLimitResetAt ?? "") || -Infinity,
-        DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt),
+        DateTime.toEpochMillis(
+          thread.latestRunCompletedAt ?? thread.latestRunRequestedAt ?? thread.updatedAt,
+        ),
       );
       const canFailOver =
         thread.limitRecovery?.autoResume === true || nowMs - recoveryAnchor <= MAX_OVERDUE_ARM_MS;
       const { command, earliestWakeAt, poolDispatch } =
-        failoverHook && canFailOver
+        failoverHook && canFailOver && !thread.refusedContinuationOfRunId
           ? yield* failoverHook.resolveCommand(thread, preferences, nowMs, limitRecoveryCommand)
           : {
               command: limitRecoveryCommand(

@@ -1,8 +1,5 @@
-import type {
-  ClientConnectionMethod,
-  EnvironmentId,
-  ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+import type { ClientConnectionMethod, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

@@ -1,14 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  UsageLimitSourceId,
-  type ServerProvider,
-  type UsageLimitSourceSnapshot,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { type UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -193,7 +189,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
     );
   });
   it.effect(
-    "does not switch, snooze or resume on stale CMA evidence even when a timer elapsed",
+    "ignores stale CMA evidence and honors only an armed official reset",
     () =>
       withPool(
         {
@@ -218,7 +214,11 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
                 resetAt: iso(-500),
               },
             })).command,
-          ).toBeNull();
+          ).toEqual(limitRecoveryCommand({
+            ...candidate,
+            usageLimitResetAt: iso(-500),
+            limitRecovery: {runId: RunId.make("run:limited"), autoResume: true, resetAt: iso(-500)},
+          }, true, now));
         }),
       ),
   );
@@ -518,7 +518,9 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           ],
         },
         Effect.gen(function* () {
-          const result = yield* resolve({ ...candidate, usageLimitResetAt: iso(8_000) });
+          const sooner = { ...candidate, usageLimitResetAt: iso(8_000) };
+          expect((yield* resolve(sooner)).command).toEqual(limitRecoveryCommand(sooner, true, now));
+          const result = yield* resolve(candidate);
           expect(result.earliestWakeAt).toBe(12_000);
           expect(result.command).toMatchObject({
             type: "thread.metadata.update",
@@ -526,7 +528,6 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           });
           const waiting = yield* resolve({
             ...candidate,
-            usageLimitResetAt: iso(8_000),
             limitRecovery: {
               resetAt: iso(12_000),
               runId: RunId.make("run:limited"),

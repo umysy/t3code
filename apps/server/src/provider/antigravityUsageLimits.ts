@@ -1,9 +1,9 @@
-import {
-  ProviderDriverKind,
-  type AntigravitySettings,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type {
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts/providerUsageLimits";
+import type { AntigravitySettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -57,6 +57,7 @@ const UsageOutput = Schema.Struct({
       groups: Schema.Array(
         Schema.Struct({
           name: Schema.optional(Schema.String),
+          description: Schema.optional(Schema.Unknown),
           buckets: Schema.optional(Schema.Array(UsageBucket)),
         }),
       ),
@@ -67,21 +68,6 @@ const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(Usage
 const decodeTokenEmail = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
 );
-
-/** Deterministic per-Google-account fingerprint so identical sign-ins deduplicate across environments. */
-export const antigravityCredentialFingerprint = Effect.fn(
-  "antigravityUsageLimits.antigravityCredentialFingerprint",
-)(function* (rawToken: string) {
-  const email = Option.getOrUndefined(decodeTokenEmail(rawToken))
-    ?.id_token_email?.trim()
-    .toLowerCase();
-  if (!email) return undefined;
-  const bytes = yield* Effect.tryPromise({
-    try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(`antigravity:${email}`)),
-    catch: () => undefined,
-  }).pipe(Effect.orElseSucceed(() => undefined));
-  return bytes ? Hex.encode(new Uint8Array(bytes)) : undefined;
-});
 
 const WINDOWS: Record<
   string,
@@ -95,7 +81,6 @@ const WINDOWS: Record<
 function antigravityUsageOutputToLimits(
   stdout: string,
   checkedAt: string,
-  credentialFingerprint?: string,
 ): ServerProviderUsageLimits {
   const decoded = decodeUsageOutput(stdout.trim());
   if (Option.isNone(decoded) || decoded.value.status !== "SUCCESS") {
@@ -105,8 +90,32 @@ function antigravityUsageOutputToLimits(
       message: FAILED_MESSAGE,
     });
   }
+  const { groups } = decoded.value.command.data;
+  // Managed accounts can return SUCCESS with instructions instead of quota readings.
+  // An unexplained empty result is still a failed probe, so it preserves the last good limits.
+  if (
+    groups.every((group) => group.buckets?.length === 0) &&
+    groups.some(
+      ({ description }) =>
+        typeof description === "string" &&
+        /contact your administrator for usage details/i.test(description),
+    )
+  ) {
+    return {
+      ...makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "unsupported",
+        message:
+          "Google does not report remaining quota for this account. Ask your administrator for usage details.",
+      }),
+      externalUsage: {
+        label: "Antigravity quota",
+        url: "https://docs.cloud.google.com/gemini-enterprise/client/team/admin/manage-antigravity",
+      },
+    };
+  }
   const windows: ServerProviderUsageWindow[] = [];
-  for (const group of decoded.value.command.data.groups) {
+  for (const group of groups) {
     const name = group.name?.trim().replace(/^(gemini|claude and gpt)\s+models$/i, "$1");
     for (const bucket of group.buckets ?? []) {
       const fraction = bucket.remaining_fraction;
@@ -139,11 +148,7 @@ function antigravityUsageOutputToLimits(
     }
   }
   return windows.length > 0
-    ? {
-        checkedAt,
-        windows: sortUsageWindows(ProviderDriverKind.make("antigravity"), windows),
-        ...(credentialFingerprint ? { credentialFingerprint } : {}),
-      }
+    ? { checkedAt, windows: sortUsageWindows(ProviderDriverKind.make("antigravity"), windows) }
     : makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",
@@ -263,6 +268,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
+
     // The CLI used a private copy. A session may have replaced the original while it ran,
     // even when neither credential carries an email.
     if (

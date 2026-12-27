@@ -1,10 +1,7 @@
-import {
-  type AccountPoolState,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  UsageLimitSourceId,
-} from "@t3tools/contracts";
+import { type AccountPoolState } from "@t3tools/contracts/fork/accountPool";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { LimitAccount } from "../usageLimits.ts";
@@ -261,7 +258,7 @@ describe("usageAccountMatrix", () => {
   });
 
   it.each([
-    [{ kind: "session" }, "5h"],
+    [{ kind: "session" }, "Quota"],
     [{ kind: "session", windowDurationMins: 300 }, "5h"],
     [{ kind: "session", windowDurationMins: 420 }, "7h"],
     [{ kind: "session", windowDurationMins: 1_440 }, "1d"],
@@ -369,7 +366,7 @@ describe("usageAccountMatrix", () => {
     expect(olderAg).toMatchObject({
       accountKey: "env-a:antigravity_hhsgm",
       windowKind: "other",
-      windowLabel: "Quota",
+      windowLabel: "Gemini · Reported quota",
       remainingPercent: 80,
     });
   });

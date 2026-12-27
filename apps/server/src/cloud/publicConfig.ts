@@ -74,7 +74,8 @@ export function resolveRelayClientTracingConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
   fallback = buildTimeRelayClientTracing,
 ) {
-  if (!isRelayTracingEnabled(env)) {
+  // Configure the exporter before settings load. Live consent still gates every span.
+  if (!isRelayTracingEnabled(env, { configuredTier: "minimal" })) {
     return null;
   }
 

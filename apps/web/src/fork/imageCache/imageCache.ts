@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 /** One image and the version of it: `revision` changes when a file on the host does. */
 export interface ImageVersion {

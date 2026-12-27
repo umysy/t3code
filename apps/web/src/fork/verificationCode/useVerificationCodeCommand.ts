@@ -4,7 +4,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { VerificationCodeEnrollmentError, VerificationCodeHostOnlyError } from "@t3tools/contracts";
+import {
+  VerificationCodeEnrollmentError,
+  VerificationCodeHostOnlyError,
+} from "@t3tools/contracts/fork/verificationCode";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 

@@ -1,9 +1,9 @@
 import {
   DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
-  type EnvironmentId,
-  type VerificationCodeLock,
   type VerificationCodeRefusedError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type VerificationCodeLock } from "@t3tools/contracts/fork/verificationCodeLock";
 import { msg } from "gt-i18n";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

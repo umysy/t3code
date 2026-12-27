@@ -1,6 +1,8 @@
-import type { ProviderInstanceId, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 
 interface QuotaWindow {
+  readonly overageAllowed?: boolean;
   readonly kind?: ServerProviderUsageWindow["kind"];
   readonly usedPercent: number;
   readonly resetsAt?: number;
@@ -60,8 +62,8 @@ const presentPin = (input: PoolSelectionInput) =>
 
 const firstUsableAt = (input: PoolSelectionInput, account: AccountPoolEntry) => {
   const blockedWindows = account.windows.filter(
-    ({ usedPercent, resetsAt }) =>
-      (account.rateLimited || usedPercent >= 100) &&
+    ({ usedPercent, resetsAt, overageAllowed }) =>
+      (account.rateLimited || (!overageAllowed && usedPercent >= 100)) &&
       (resetsAt === undefined || !Number.isFinite(resetsAt) || resetsAt > input.now),
   );
   if (blockedWindows.length > 0) {
@@ -102,7 +104,7 @@ const hasSessionQuota = (account: AccountPoolEntry, now: number) => {
 
 const isSessionUsedUp = (account: AccountPoolEntry, now: number) =>
   activeWindowsOf(account, now).some(
-    ({ kind, usedPercent }) => kind === "session" && usedPercent >= 100,
+    ({ kind, usedPercent,overageAllowed }) => !overageAllowed && kind === "session" && usedPercent >= 100,
   );
 
 export const selectAccount = (input: PoolSelectionInput) => {

@@ -37,7 +37,11 @@ export function killWindowsProcessTreeSync(pid: number): void {
 }
 
 /** Verifies that a live Windows PID still belongs to this T3 home's pinned `agent-device` daemon before force-killing. */
-export function isWindowsAgentDeviceDaemonPidSync(pid: number, daemonPackageRoot: string): boolean {
+export function isWindowsAgentDeviceDaemonPidSync(
+  pid: number,
+  daemonPackageRoot: string,
+  stateDir: string,
+): boolean {
   if (
     HostProcess.Platform.defaultValue() !== "win32" ||
     !isValidPid(pid) ||
@@ -65,6 +69,14 @@ export function isWindowsAgentDeviceDaemonPidSync(pid: number, daemonPackageRoot
     return (
       lower.includes("agent-device") &&
       lower.includes("daemon") &&
+      lower
+        .replaceAll("\\", "/")
+        .match(/"[^"]*"|[^\s]+/gu)
+        ?.some(
+          (arg) =>
+            arg.replaceAll('"', "").replace(/^--state-dir=/u, "") ===
+            stateDir.toLowerCase().replaceAll("\\", "/"),
+        ) === true &&
       (lower.includes(normalizedRoot) || lower.includes(normalizedRoot.replaceAll("\\", "/")))
     );
   } catch {
@@ -145,8 +157,9 @@ export function registerWindowsExitTreeCleanup(
   getLivePids: () => ReadonlyArray<number>,
 ): () => void {
   const onExit = () => {
+    const fallback = getLivePids();
     closeWindowsJobBroker();
-    for (const pid of getLivePids()) {
+    for (const pid of fallback) {
       killWindowsProcessTreeSync(pid);
     }
   };
@@ -207,4 +220,34 @@ export function closeWindowsJobBroker(): void {
     job.stop();
   }
   nativeWindowsJobs.clear();
+}
+
+let nextSpawnJob = 0;
+
+export class WindowsSpawnTree {
+  readonly #jobId = `spawn-${++nextSpawnJob}`;
+  readonly #startedAt = systemTime();
+  #assigned = false;
+  #finished = false;
+
+  attach(pid: number) {
+    this.#assigned = assignWindowsProcessToJob(this.#jobId, pid);
+  }
+
+  get needsFallback() {
+    return !this.#assigned && !this.#finished;
+  }
+
+  stop() {
+    if (this.#finished) return true;
+    this.#finished = true;
+    if (this.#assigned) terminateWindowsJob(this.#jobId);
+    return this.#assigned;
+  }
+
+  exited(pid: number, kill: (pid: number) => void) {
+    if (!this.stop()) {
+      reapWindowsDirectChildren({ pid, startedAt: this.#startedAt, endedAt: systemTime() }, kill);
+    }
+  }
 }

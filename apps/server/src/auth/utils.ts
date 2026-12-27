@@ -2,13 +2,13 @@ import type {
   AuthClientMetadata,
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
 import {
-  isLocalLoopbackHost,
+  isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isTailnetHost,
   normalizeHostname,
@@ -189,21 +189,23 @@ function resolveClientIpAddress(request: HttpServerRequest.HttpServerRequest): s
   return forwarded && NodeNet.isIP(forwarded) !== 0 ? forwarded : peer;
 }
 
-/**
- * Whether the client is on this machine or reaches it over Tailscale, with no tunnel between.
- * Cloudflare marks every request it carries; without that mark a tunnel looks like loopback.
- */
-export function isDirectRouteRequest(request: HttpServerRequest.HttpServerRequest): boolean {
-  if (request.headers["cf-ray"] !== undefined) return false;
-  const address = resolveClientIpAddress(request);
+function isForwarded(request: HttpServerRequest.HttpServerRequest): boolean {
   return (
-    address !== undefined &&
-    (isLocalLoopbackHost(address) || isTailnetHost(address) || isSharedAddressSpaceHost(address))
+    request.headers["x-forwarded-for"] !== undefined || request.headers["forwarded"] !== undefined
   );
 }
 
-const hasForwardedClient = (request: HttpServerRequest.HttpServerRequest) =>
-  request.headers["x-forwarded-for"] !== undefined || request.headers["forwarded"] !== undefined;
+export function isDirectRouteRequest(request: HttpServerRequest.HttpServerRequest): boolean {
+  // Cloudflare tunnels can look like loopback even with no forwarded address.
+  if (request.headers["cf-ray"] !== undefined) return false;
+  const address = resolveClientIpAddress(request);
+  if (address === undefined || NodeNet.isIP(address) === 0) return false;
+  // A proxy can carry public traffic even on loopback. Tailscale Serve forwards a tailnet IP.
+  if (isForwarded(request)) {
+    return isTailnetHost(address) || isSharedAddressSpaceHost(address);
+  }
+  return isPrivateNetworkHost(address);
+}
 
 /**
  * Whether the peer itself has a Tailscale address and nothing forwarded the request. The client
@@ -214,7 +216,7 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
   return (
     peer !== undefined &&
     (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
-    !hasForwardedClient(request)
+    !isForwarded(request)
   );
 }
 
@@ -227,7 +229,7 @@ export function isLoopbackPeerRequest(request: HttpServerRequest.HttpServerReque
   return (
     peer !== undefined &&
     isLoopbackIpAddress(peer) &&
-    !hasForwardedClient(request) &&
+    !isForwarded(request) &&
     request.headers["cf-ray"] === undefined
   );
 }

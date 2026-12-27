@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { DesktopMemoryWindow } from "@t3tools/contracts";
+import type { DesktopMemoryWindow } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { T, Var } from "gt-react";
 import { useState } from "react";
 

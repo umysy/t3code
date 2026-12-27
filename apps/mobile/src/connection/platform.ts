@@ -23,7 +23,7 @@ import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
 import { previewTimings } from "../fork/threadOpenTiming";
-import { createForegroundReturnTracker, mobileApplicationActiveWakeup } from "./app-state-wakeups";
+import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
 import * as ConnectionStorage from "./storage";
@@ -51,11 +51,7 @@ const layerWakeups = Wakeups.layer({
             const nowMs = yield* Clock.currentTimeMillis;
             let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
             let launchedAtMs = AppState.currentState === "active" ? null : processStartedAtMs;
-            const returnedFromBackground = createForegroundReturnTracker(
-              AppState.currentState ?? "active",
-            );
             return AppState.addEventListener("change", (state) => {
-              const returned = returnedFromBackground(state);
               if (state === "background") {
                 backgroundedAtMs = Date.now();
                 return;
@@ -63,13 +59,10 @@ const layerWakeups = Wakeups.layer({
               if (state === "active") {
                 const activeAtMs = Date.now();
                 const wakeup =
-                  returned &&
                   launchedAtMs !== null &&
                   activeAtMs - launchedAtMs < MOBILE_LAUNCH_ACTIVATION_WITHIN_MS
                     ? null
-                    : returned
-                      ? mobileApplicationActiveWakeup(backgroundedAtMs, activeAtMs)
-                      : null;
+                    : mobileApplicationActiveWakeup(backgroundedAtMs, activeAtMs);
                 if (wakeup !== null) Queue.offerUnsafe(queue, wakeup);
                 backgroundedAtMs = null;
                 launchedAtMs = null;

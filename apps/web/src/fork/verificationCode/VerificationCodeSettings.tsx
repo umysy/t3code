@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   VerificationCodeConfirmInput,
   VerificationCodeDevice,
   VerificationCodeDeviceId,
   VerificationCodeDeviceInput,
   VerificationCodeEnrollment,
   VerificationCodeSettings as Settings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
 import { TriangleAlertIcon } from "lucide-react";
 import { T, part, plural, useGT } from "gt-react";
 import { useState } from "react";

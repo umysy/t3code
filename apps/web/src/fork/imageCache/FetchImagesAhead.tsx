@@ -1,5 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import type { AssetResource } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
 import { type RefObject, useEffect, useEffectEvent } from "react";
 
 import { resolveAssetUrl } from "../../assets/assetUrls";

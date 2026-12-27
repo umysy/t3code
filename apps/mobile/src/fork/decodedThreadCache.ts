@@ -8,12 +8,17 @@ export function createDecodedThreadCache<A>(phoneMemory: number | null) {
   const budget = phoneMemory === null ? BUDGET_WITHOUT_MEMORY_SIZE : phoneMemory * SHARE_OF_MEMORY;
   const entries = new Map<string, { readonly raw: string; readonly value: A }>();
   let held = 0;
+  const reads = new Map<string, { count: number }>();
+
   const remove = (key: string) => {
+    reads.delete(key);
     held -= entries.get(key)?.raw.length ?? 0;
     entries.delete(key);
   };
   const put = (key: string, raw: string, value: A) => {
+    const read = reads.get(key);
     remove(key);
+    if (read) reads.set(key, read);
     if (raw.length > budget) return;
     entries.set(key, { raw, value });
     held += raw.length;
@@ -23,6 +28,18 @@ export function createDecodedThreadCache<A>(phoneMemory: number | null) {
     }
   };
   return {
+    beginRead(key: string) {
+      const generation = reads.get(key) ?? { count: 0 };
+      generation.count++;
+      reads.set(key, generation);
+      const isCurrent = () => reads.get(key) === generation;
+      return {
+        isCurrent,
+        finish() {
+          if (--generation.count === 0 && isCurrent()) reads.delete(key);
+        },
+      };
+    },
     /** The decoded form of `raw`, unless the conversation changed since. */
     get: (key: string, raw: string): A | undefined => {
       const entry = entries.get(key);
@@ -33,6 +50,7 @@ export function createDecodedThreadCache<A>(phoneMemory: number | null) {
     put,
     remove,
     clear: () => {
+      reads.clear();
       entries.clear();
       held = 0;
     },

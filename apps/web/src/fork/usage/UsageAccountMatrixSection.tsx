@@ -1,9 +1,10 @@
+import {useClientSettings} from "../../hooks/useSettings";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
-  ProviderInstanceId,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
-} from "@t3tools/contracts";
-import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
+} from "@t3tools/contracts/providerUsageLimits";
+import { selectCmaUsageAccounts } from "@t3tools/shared/fork/cmaUsage";
 import {
   type AccountPoolRow,
   type AccountSortMode,
@@ -23,8 +24,8 @@ import {
   quotaWindowShortLabel,
   summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
+import { formatAccountOrigins } from "@t3tools/shared/fork/cmaUsage";
 import {
-  formatAccountOrigins,
   type LimitAccount,
   paceOf,
   paceRemainingPercent,
@@ -1080,11 +1081,12 @@ export function UsageAccountMatrixSection({
     NO_SORT_PREFERENCES,
     SortPreferencesSchema,
   );
-  const [emailsRevealed, setEmailsRevealed] = useLocalStorage(
+  const [savedReveal, setEmailsRevealed] = useLocalStorage(
     EMAIL_REVEAL_STORAGE_KEY,
     false,
     Schema.Boolean,
   );
+  const emailsRevealed = !useClientSettings().broadcastMode && savedReveal;
   const toggleEmailsRevealed = () => setEmailsRevealed((previous) => !previous);
   const showCmaHint = useCmaRefreshHint(accounts, refreshing);
   const groups = groupAccountsByProvider(accounts, now);

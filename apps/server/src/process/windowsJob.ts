@@ -232,6 +232,7 @@ const assignDescendants = (job: bigint, rootPid: number, rootCreated: bigint) =>
  * ends background work no tree kill reaches. Undefined when the process could not be put in a job.
  */
 export interface WindowsKillJob {
+  readonly add: (pid: number) => boolean;
   readonly stop: () => void;
   /** Closes the job handle without TerminateJobObject (relies on KILL_ON_JOB_CLOSE). */
   readonly release: () => void;
@@ -245,24 +246,28 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
   try {
     const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
-    if (!configureKillOnClose(job)) {
-      call("CloseHandle", [job], false);
-      return undefined;
-    }
-    const target = openProcess(pid);
-    const assigned = target !== 0n && assign(job, target);
-    const created = assigned ? creationTime(target) : undefined;
-    if (target !== 0n) call("CloseHandle", [target], false);
-    if (!assigned) {
-      call("CloseHandle", [job], false);
-      return undefined;
-    }
-    if (created !== undefined) {
-      try {
-        assignDescendants(job, pid, created);
-      } catch {}
-    }
     let ended = false;
+    const add = (root: number) => {
+      if (ended) return false;
+      const target = openProcess(root);
+      if (target === 0n) return false;
+      try {
+        if (!assign(job, target)) return false;
+        const created = creationTime(target);
+        if (created !== undefined) {
+          try {
+            assignDescendants(job, root, created);
+          } catch {}
+        }
+        return true;
+      } finally {
+        call("CloseHandle", [target], false);
+      }
+    };
+    if (!configureKillOnClose(job) || !add(pid)) {
+      call("CloseHandle", [job], false);
+      return undefined;
+    }
     const stop = () => {
       if (ended) return;
       ended = true;
@@ -279,6 +284,7 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
       } catch {}
     };
     return {
+      add,
       stop,
       release,
       pids: () => (ended ? [] : jobPids(job)),

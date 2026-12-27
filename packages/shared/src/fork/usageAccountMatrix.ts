@@ -1,20 +1,19 @@
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { type AccountPoolState } from "@t3tools/contracts/fork/accountPool";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  PROVIDER_DISPLAY_NAMES,
-  type AccountPoolState,
-  type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceSubscription,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 
-import {
-  mergeLimitAccountOrigins,
-  redactUsageEmails,
-  remainingPercent,
-  type LimitAccount,
-  type LimitAccountPoolTarget,
-} from "../usageLimits.ts";
+import { mergeLimitAccountOrigins } from "./cmaUsage.ts";
+import { type LimitAccountPoolTarget } from "./cmaUsage.ts";
+import { redactUsageEmails } from "./cmaUsage.ts";
+import { remainingPercent, type LimitAccount } from "../usageLimits.ts";
 
 export type AccountSortMode = "idlest" | "soonestReset" | "soonestExpiry" | "fixed";
 
@@ -899,7 +898,7 @@ export function quotaWindowShortLabel(window: ServerProviderUsageWindow): string
     if (minutes % 60 === 0) return `${minutes / 60}h`;
     return `${minutes}m`;
   }
-  return window.kind === "session" ? "5h" : "Quota";
+  return window.label?.trim() || "Quota";
 }
 
 function accountMatchesInstanceId(account: LimitAccount, instanceId: ProviderInstanceId): boolean {

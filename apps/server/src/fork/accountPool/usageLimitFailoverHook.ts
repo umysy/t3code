@@ -1,18 +1,14 @@
+import { POOL_RECHECK_MINUTES } from "./recovery.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Option from "effect/Option";
 import { CmaMode, defaultCodex } from "../cma/cmaMode.ts";
-import {
-  AccountPoolRpcError,
-  CommandId,
-  MessageId,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type RunId,
-  type ModelSelection,
-  type OrchestrationV2Command,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-} from "@t3tools/contracts";
+import { AccountPoolRpcError } from "@t3tools/contracts/fork/accountPool";
+import { CommandId, MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { type ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -84,7 +80,8 @@ const quotaWindows = (
             ? antigravityModelBucketMatches(window.id, model)
             : windowLimitsModel(window, model))),
     )
-    .map(({ kind, usedPercent, resetsAt }) => ({
+    .map(({ kind, usedPercent, resetsAt, overageAllowed }) => ({
+      ...(overageAllowed ? {overageAllowed:true}:{}),
       kind,
       usedPercent,
       ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) }),
@@ -114,7 +111,8 @@ const verifiedQuota = (
   if (!limits || limits.unavailable || limits.zeroSpendCap || !entry.windows.length) return false;
   const age = now - Date.parse(limits.checkedAt);
   return (
-    age >= -30000 &&
+    // Allow half a refresh interval of clock skew between a hub and this host.
+    age >= -30_000 &&
     age <= QUOTA_READING_FRESH_MS &&
     entry.windows.every((w) => w.resetsAt === undefined || w.resetsAt > now)
   );
@@ -218,7 +216,7 @@ const make = Effect.gen(function* () {
                 before.rateLimited === true ||
                 before.windows.some(
                   (window, index) =>
-                    window.usedPercent >= 100 && (entry.windows[index]?.usedPercent ?? 100) < 100,
+                    !window.overageAllowed && window.usedPercent >= 100 && (entry.windows[index]?.usedPercent ?? 100) < 100,
                 ));
             const addedModel =
               entry.kind === "instance" &&
@@ -332,7 +330,9 @@ const make = Effect.gen(function* () {
       modelSelection.instanceId === defaultCodex
     )
       return { command: null };
-    const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
+    const completedAt = DateTime.toEpochMillis(
+      thread.latestRunCompletedAt ?? thread.latestRunRequestedAt ?? thread.updatedAt,
+    );
     const armed = recovery?.runId === latestRunId ? Date.parse(recovery.resetAt) : undefined;
     const resume =
       recovery?.runId === latestRunId ? recovery.autoResume : preferences.autoResumeLimitedThreads;
@@ -340,11 +340,23 @@ const make = Effect.gen(function* () {
       return { command: null };
     if (armed !== undefined && armed > nowMs) return { command: null, earliestWakeAt: armed };
     const anchor = armed ?? completedAt;
+    // After the first minute, back off by 5, 15 and 30 minutes over a short outage.
     const checks = [1, 6, 21, 51].map((minutes) => anchor + minutes * 60000);
     const next = checks.find((at) => at > nowMs);
-    const wait = { command: null, ...(next === undefined ? {} : { earliestWakeAt: next }) };
+    const poolDeadline =
+      armed !== undefined && armed !== Date.parse(thread.usageLimitResetAt ?? "");
+    const wait = {
+      command: thread.poolUnavailable
+        ? null
+        : fallback(
+            poolDeadline && recovery ? { ...thread, usageLimitResetAt: recovery.resetAt } : thread,
+          ),
+      ...(poolDeadline ? { poolDispatch: "pool-reset" as const } : {}),
+      ...(next === undefined ? {} : { earliestWakeAt: next }),
+    };
     if (thread.poolUnavailable && nowMs < checks[0]!) return wait;
-    if (nowMs > anchor + 55 * 60000 && thread.poolUnavailable) return { command: null };
+    if (nowMs > anchor + POOL_RECHECK_MINUTES * 60000 && thread.poolUnavailable)
+      return { command: null };
     const slot = checks.filter((at) => at <= nowMs).at(-1) ?? anchor;
     const firstLook = checkedSlots.get(latestRunId) !== slot;
     if (thread.poolUnavailable && !firstLook) return wait;
@@ -354,6 +366,7 @@ const make = Effect.gen(function* () {
     const driverKind = current.driver;
     if (firstLook && nowMs >= anchor) {
       checkedSlots.set(latestRunId, slot);
+      // Bound the in-memory deduplication history. Eviction only costs one extra quota read.
       if (checkedSlots.size > 1024) checkedSlots.delete(checkedSlots.keys().next().value!);
       if (usesCmaHome(current)) {
         if (!(yield* sources.refreshFresh.pipe(Effect.timeout(DEFAULT_TIMEOUT), Effect.isSuccess)))
@@ -422,6 +435,9 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(identity),
           threadId: thread.id,
           usageLimitContinuationOfRunId: latestRunId,
+          ...(recovery?.runId === latestRunId && recovery.requestId
+            ? { usageLimitRecoveryRequestId: recovery.requestId }
+            : {}),
           text: "Continue where you left off.",
           attachments: [],
           dispatchMode: { type: "start_immediately" },
@@ -488,6 +504,9 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(identity),
           threadId: thread.id,
           usageLimitContinuationOfRunId: latestRunId,
+          ...(recovery?.runId === latestRunId && recovery.requestId
+            ? { usageLimitRecoveryRequestId: recovery.requestId }
+            : {}),
           text,
           ...(target === undefined ? {} : { modelSelection: target }),
           attachments: [],
@@ -503,13 +522,18 @@ const make = Effect.gen(function* () {
       .computePoolWakeAt({
         ...input,
         accounts: accounts.map((account) =>
-          account.windows.some((w) => w.usedPercent >= 100)
+          account.windows.some((w) => !w.overageAllowed && w.usedPercent >= 100)
             ? account
             : { ...account, enabled: false },
         ),
       })
       .pipe(Effect.orElseSucceed(() => null));
-    if (poolResetAt === null || poolResetAt <= nowMs) {
+    if (
+      poolResetAt === null ||
+      poolResetAt <= nowMs ||
+      poolResetAt >= Date.parse(thread.usageLimitResetAt ?? "") ||
+      (armed !== undefined && armed <= nowMs)
+    ) {
       return wait;
     }
     return {
@@ -527,7 +551,8 @@ const make = Effect.gen(function* () {
     id: ProviderInstanceId,
   ) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    if (now - (refreshed.get(id) ?? -Infinity) < 30000) return;
+    // Coalesce bursts of completed runs for half of the active page refresh interval.
+    if (now - (refreshed.get(id) ?? -Infinity) < 30_000) return;
     refreshed.set(id, now);
     const provider = (yield* registry.getProviders).find((p) => p.instanceId === id);
     if (!provider || !isReady(provider)) return;

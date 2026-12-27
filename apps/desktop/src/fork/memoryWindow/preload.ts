@@ -1,4 +1,4 @@
-import type { DesktopMemoryWindow } from "@t3tools/contracts";
+import type { DesktopMemoryWindow } from "@t3tools/contracts/ipc";
 import type * as Electron from "electron";
 
 import { isAppearanceKey } from "./appearance.ts";

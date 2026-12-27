@@ -3,6 +3,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeChildProcess from "node:child_process";
 import * as NodeStream from "node:stream";
 import * as NodeWorkerThreads from "node:worker_threads";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,13 +11,11 @@ import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import {
-  assignWindowsProcessToJob,
+  WindowsSpawnTree,
   killWindowsProcessTreeSync,
-  reapWindowsDirectChildren,
   registerWindowsExitTreeCleanup,
-  systemTime,
-  terminateWindowsJob,
 } from "../fork/processTree.ts";
+import { rawAsset } from "../rawAsset.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -74,101 +73,7 @@ type FromWorker =
 // pool's workers take this lock around spawn(); it holds the owning worker's threadId.
 const windowsSpawnLock = new Int32Array(new SharedArrayBuffer(4));
 
-// Inline source runs from bundles, asar archives and single-executable builds without module files.
-const workerSource = `
-const { parentPort, threadId, workerData } = require("node:worker_threads");
-const { spawn } = require("node:child_process");
-const { lock } = workerData;
-const locked = (launch) => {
-  if (lock === undefined) return launch();
-  // Wait on the owner compareExchange saw: an unlock after it changes the value, so no wakeup is lost.
-  for (let owner; (owner = Atomics.compareExchange(lock, 0, 0, threadId)) !== 0; ) Atomics.wait(lock, 0, owner);
-  try {
-    return launch();
-  } finally {
-    Atomics.store(lock, 0, 0);
-    Atomics.notify(lock, 0, 1);
-  }
-};
-const children = new Map();
-const post = (message, transfer) => parentPort.postMessage(message, transfer);
-const serialize = (error) => {
-  const out = { message: String(error && error.message) };
-  for (const key of ["code", "errno", "syscall", "path", "spawnargs"]) {
-    if (error && error[key] !== undefined) out[key] = error[key];
-  }
-  return out;
-};
-parentPort.on("message", (request) => {
-  const { id } = request;
-  if (request.type === "spawn") {
-    let child;
-    try {
-      child = locked(() => spawn(request.command, request.args, request.options));
-    } catch (error) {
-      post({ type: "error", id, error: serialize(error) });
-      return;
-    }
-    children.set(id, child);
-    child.on("spawn", () => post({ type: "spawn", id, pid: child.pid }));
-    child.on("error", (error) => post({ type: "error", id, error: serialize(error) }));
-    child.on("exit", (code, signal) => post({ type: "exit", id, code, signal }));
-    // Output can still arrive after exit; close follows the last of it.
-    child.on("close", () => {
-      children.delete(id);
-      post({ type: "close", id });
-    });
-    child.stdio?.forEach((stream, fd) => {
-      if (!stream) return;
-      stream.on("error", (error) => post({ type: "stream-error", id, fd, error: serialize(error) }));
-      if (fd === 0) return;
-      // Cloning a Buffer copies its whole backing store; copy the bytes once and transfer them.
-      stream.on("data", (chunk) => {
-        const data = new Uint8Array(chunk);
-        post({ type: "data", id, fd, data }, [data.buffer]);
-      });
-      stream.on("end", () => post({ type: "eof", id, fd }));
-    });
-    return;
-  }
-  const child = children.get(id);
-  if (child === undefined) {
-    if (request.type === "write") post({ type: "written", id, fd: request.fd, error: { message: "write after exit", code: "EPIPE" } });
-    if (request.type === "end") post({ type: "finished", id, fd: request.fd });
-    return;
-  }
-  const stream = child.stdio?.[request.fd];
-  switch (request.type) {
-    case "write":
-      if (!stream || stream.destroyed) {
-        post({ type: "written", id, fd: request.fd, error: { message: "write after end", code: "EPIPE" } });
-        return;
-      }
-      try {
-        stream.write(request.data, (error) => post({ type: "written", id, fd: request.fd, error: error ? serialize(error) : undefined }));
-      } catch (error) {
-        post({ type: "written", id, fd: request.fd, error: serialize(error) });
-      }
-      return;
-    case "end":
-      if (!stream || stream.destroyed || stream.writableFinished) post({ type: "finished", id, fd: request.fd });
-      else stream.end(() => post({ type: "finished", id, fd: request.fd }));
-      return;
-    case "flow":
-      if (request.paused) stream?.pause();
-      else stream?.resume();
-      return;
-    case "destroy":
-      stream?.destroy();
-      return;
-    case "kill":
-      try {
-        child.kill(request.signal);
-      } catch {}
-      return;
-  }
-});
-`;
+const workerSource = rawAsset("process/spawn.raw.cjs");
 
 const toError = (serialized: SerializedError) =>
   Object.assign(new Error(serialized.message), serialized);
@@ -191,9 +96,7 @@ class WorkerChild
   spawned = false;
   exited = false;
   killsTree = false;
-  pendingTreeKill = false;
-  treeKilled = false;
-  readonly startedAt = systemTime(); // fork hook
+  tree?: WindowsSpawnTree;
   readonly #writes = new Map<number, Array<(error?: Error | null) => void>>();
   readonly #finals = new Map<number, (error?: Error | null) => void>();
   readonly #paused = new Set<number>();
@@ -281,16 +184,10 @@ class WorkerChild
   kill(signal: NodeJS.Signals | number = "SIGTERM"): boolean {
     if (this.exited) return false;
     this.killed = true;
-    if (this.killsTree && this.pid !== undefined) {
-      this.treeKilled = true;
-      if (this.worker.pool.platform === "win32") {
-        terminateWindowsJob(`spawn-${this.id}`);
-      }
-      this.worker.pool.killTree(this.pid, () => {});
-    } else {
-      if (this.killsTree) this.pendingTreeKill = true;
-      this.worker.post({ type: "kill", id: this.id, signal });
-    }
+    if (this.killsTree) {
+      // A kill before the spawn acknowledgement is fulfilled once the PID is available.
+      if (this.pid !== undefined && !this.tree?.stop()) this.worker.pool.killTree(this.pid, () => {});
+    } else this.worker.post({ type: "kill", id: this.id, signal });
     return true;
   }
 
@@ -402,15 +299,9 @@ class SpawnWorker {
         this.launching--;
         child.spawned = true;
         child.pid = message.pid;
-        if (this.pool.platform === "win32" && child.killsTree && child.pid !== undefined) {
-          assignWindowsProcessToJob(`spawn-${child.id}`, child.pid);
-        }
+        if (child.pid !== undefined) child.tree?.attach(child.pid);
+        if (child.killed && child.killsTree) child.kill();
         child.emit("spawn");
-        if (child.pendingTreeKill && child.pid !== undefined && !child.treeKilled) {
-          child.treeKilled = true;
-          terminateWindowsJob(`spawn-${child.id}`);
-          this.pool.killTree(child.pid, () => {});
-        }
         break;
       case "error":
         if (!child.spawned) {
@@ -437,18 +328,8 @@ class SpawnWorker {
         break;
       case "exit":
         child.exit(message.code, message.signal);
-        if (
-          this.pool.platform === "win32" &&
-          child.killsTree &&
-          !child.treeKilled &&
-          child.pid !== undefined
-        ) {
-          child.treeKilled = true;
-          terminateWindowsJob(`spawn-${child.id}`);
-          reapWindowsDirectChildren(
-            { pid: child.pid, startedAt: child.startedAt, endedAt: systemTime() },
-            (descendantPid) => this.pool.killTree(descendantPid, () => {}),
-          );
+        if (child.pid !== undefined) {
+          child.tree?.exited(child.pid, (pid) => this.pool.killTree(pid, () => {}));
         }
         break;
       case "close":
@@ -482,10 +363,7 @@ class SpawnWorker {
         child.exit(null, "SIGKILL");
         child.abandon();
       };
-      if (this.pool.platform === "win32" && child.killsTree) {
-        terminateWindowsJob(`spawn-${child.id}`);
-      }
-      if (child.pid === undefined) finish();
+      if (child.pid === undefined || child.tree?.stop()) finish();
       else this.pool.killTree(child.pid, finish);
     }
     this.children.clear();
@@ -579,7 +457,7 @@ class SpawnWorkerPool {
     const pids: number[] = [];
     for (const worker of this.workers) {
       for (const child of worker.children.values()) {
-        if (!child.exited && child.pid !== undefined) pids.push(child.pid);
+        if (!child.exited && child.pid !== undefined && (child.tree?.needsFallback ?? true)) pids.push(child.pid);
       }
     }
     return pids;
@@ -588,7 +466,7 @@ class SpawnWorkerPool {
   close(): void {
     for (const worker of this.workers) {
       for (const child of worker.children.values()) {
-        if (!child.exited && child.pid !== undefined && this.platform === "win32") {
+        if (!child.exited && child.pid !== undefined && this.platform === "win32" && !child.tree?.stop()) {
           killWindowsProcessTreeSync(child.pid);
         }
         if (!child.exited) {
@@ -624,6 +502,7 @@ export const spawnPiped = (
   });
   // Windows has no process groups: ending only the CLI leaves its background shells running.
   child.killsTree = true;
+  child.tree = new WindowsSpawnTree();
   return child as WorkerChild & {
     readonly stdin: NodeStream.Writable;
     readonly stdout: NodeStream.Readable;
@@ -650,4 +529,4 @@ export const layerServer = Layer.unwrap(
     if (platform === "linux" && !(yield* Effect.promise(supportsEnvChdir))) return layer;
     return NodeChildProcessSpawner.layer;
   }),
-);
+).pipe(Layer.provide(NodeServices.layer));

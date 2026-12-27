@@ -1,10 +1,11 @@
+import {resolveSafeEnvironmentRole} from "../fork/environment/role.ts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
-  EnvironmentId,
-  EnvironmentRole,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { findVoiceDecoder } from "@t3tools/shared/m4a";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
 import * as Context from "effect/Context";
@@ -34,21 +35,6 @@ import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 
-const environmentRoleFileName = "environment-role";
-
-const roleFromString = (value: string): EnvironmentRole | undefined => {
-  const normalized = value.trim();
-  return normalized === "development" || normalized === "test" || normalized === "production"
-    ? normalized
-    : undefined;
-};
-
-const defaultEnvironmentRole = (
-  serverConfig: Pick<ServerConfig.ServerConfig["Service"], "devUrl">,
-  env: NodeJS.ProcessEnv,
-): EnvironmentRole =>
-  serverConfig.devUrl !== undefined ? "development" : env.VITEST === "true" ? "test" : "production";
-
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
   {
@@ -62,19 +48,6 @@ export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<Serv
       return `Server environment ID file is missing or empty after initialization at '${this.environmentIdPath}'.`;
     }
     return `Server environment ID ${this.operation} failed at '${this.environmentIdPath}'.`;
-  }
-}
-
-export class ServerEnvironmentRoleSafetyError extends Schema.TaggedError<ServerEnvironmentRoleSafetyError>()(
-  "ServerEnvironmentRoleSafetyError",
-  {
-    role: EnvironmentRole,
-    stateDir: Schema.String,
-    liveStateDir: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `The ${this.role} environment cannot use the live T3 state directory '${this.liveStateDir}'. Use an isolated --home-dir or worktree .t3 directory.`;
   }
 }
 
@@ -216,52 +189,10 @@ const makeIdentity = Effect.gen(function* () {
   });
 });
 
-export const resolveSafeEnvironmentRole = Effect.fn("ServerEnvironment.resolveSafeEnvironmentRole")(
-  function* (serverConfig: Pick<ServerConfig.ServerConfig["Service"], "stateDir" | "devUrl">) {
-    const path = yield* Path.Path;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const hostPlatform = yield* HostProcess.Platform;
-    const environmentRolePath = path.join(serverConfig.stateDir, environmentRoleFileName);
-    const env = yield* HostProcess.Environment;
-    const configuredRole = roleFromString(env.T3CODE_ENVIRONMENT_ROLE ?? "");
-    const persistedRole = yield* fileSystem.readFileString(environmentRolePath).pipe(
-      Effect.map((value) => roleFromString(value)),
-      Effect.orElseSucceed(() => undefined),
-    );
-    // A dev or test server keeps its role even in a directory a production server marked.
-    const runtimeRole = defaultEnvironmentRole(serverConfig, env);
-    const environmentRole =
-      configuredRole ??
-      (runtimeRole !== "production" ? runtimeRole : undefined) ??
-      persistedRole ??
-      runtimeRole;
-    const liveStateDir = path.join(yield* HostProcess.HomeDirectory, ".t3", "userdata");
-    const resolvedStateDir = yield* fileSystem
-      .realPath(serverConfig.stateDir)
-      .pipe(Effect.orElseSucceed(() => path.resolve(serverConfig.stateDir)));
-    const resolvedLiveStateDir = yield* fileSystem
-      .realPath(liveStateDir)
-      .pipe(Effect.orElseSucceed(() => path.resolve(liveStateDir)));
-    const normalize = (value: string) => (hostPlatform === "win32" ? value.toLowerCase() : value);
-    if (
-      environmentRole !== "production" &&
-      (normalize(resolvedStateDir) === normalize(resolvedLiveStateDir) ||
-        normalize(path.resolve(serverConfig.stateDir)) === normalize(path.resolve(liveStateDir)))
-    ) {
-      return yield* new ServerEnvironmentRoleSafetyError({
-        role: environmentRole,
-        stateDir: serverConfig.stateDir,
-        liveStateDir,
-      });
-    }
-    return { environmentRole, persistedRole, environmentRolePath };
-  },
-);
 
 /** @public */
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
-  const fileSystem = yield* FileSystem.FileSystem;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const identity = yield* ServerEnvironmentIdentity;
@@ -269,7 +200,7 @@ export const make = Effect.gen(function* () {
   const hostArchitecture = yield* HostProcess.Architecture;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
-  const { environmentRole, persistedRole, environmentRolePath } =
+  const { environmentRole, persistRole } =
     yield* resolveSafeEnvironmentRole(serverConfig);
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
   // Host label and machine probes spawn OS commands; run them concurrently with startup and join on descriptor reads.
@@ -315,6 +246,7 @@ export const make = Effect.gen(function* () {
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       gitLabIssueSummaries: true,
+      reviewFileGroups: true,
       issueTrackerAccounts: true,
       sideChats: true,
       vcsBranchStatus: true,
@@ -325,15 +257,19 @@ export const make = Effect.gen(function* () {
       threadAutoSettlement: true,
       storageCleanup: true,
       storageCleanupRun: true,
+      deleteOldToolCalls: true,
       databaseStorage: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       agentMcpServerUpdates: true,
+      projectMcpServerEdits: true,
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,
-      ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
+      fastWorktreeCheckout: true,
+      // A Mac clones its cached checkout instead, which is about as fast.
+      ...(hostPlatform === "darwin" ? {} : { createWorktreeAhead: true }),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
@@ -370,6 +306,7 @@ export const make = Effect.gen(function* () {
       projectOrganization: true,
       ignoredFileListing: true,
       ignoredFileSearch: true,
+      base64FileTransfer: true,
       windowsDrivePaths,
       triage: true,
       oneTimeSchedules: true,
@@ -381,6 +318,7 @@ export const make = Effect.gen(function* () {
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       voicePcm16: true,
+      voiceM4a: (yield* findVoiceDecoder) ? "decode" : "passthrough",
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
@@ -404,19 +342,15 @@ export const make = Effect.gen(function* () {
       mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+      wrappedHistory: true,
       htmlPreviewTheme: true,
       agentFeedback: true,
+      cloudMintKeyManifests: true,
+      telemetryTiers: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };
-  if (persistedRole !== environmentRole) {
-    const tempPath = yield* fileSystem.makeTempFileScoped({
-      directory: serverConfig.stateDir,
-      prefix: ".environment-role-",
-    });
-    yield* fileSystem.writeFileString(tempPath, `${environmentRole}\n`);
-    yield* fileSystem.rename(tempPath, environmentRolePath);
-  }
+  yield* persistRole;
 
   // Publishing opt-in, relay links and uptime change at runtime (also from the `t3 connect` CLI),
   // so they are read per request. The descriptor is the clients' liveness probe: when file I/O

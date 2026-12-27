@@ -2,8 +2,8 @@ import {
   AuthAccessWriteScope,
   AuthRelayWriteScope,
   connectDeviceVerificationCode,
-  DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES } from "@t3tools/contracts/fork/verificationCode";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

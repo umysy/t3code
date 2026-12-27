@@ -1,4 +1,5 @@
-import type { VerificationCodeLock, VerificationCodeRefusedError } from "@t3tools/contracts";
+import type { VerificationCodeLock } from "@t3tools/contracts/fork/verificationCodeLock";
+import type { VerificationCodeRefusedError } from "@t3tools/contracts/fork/verificationCode";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";

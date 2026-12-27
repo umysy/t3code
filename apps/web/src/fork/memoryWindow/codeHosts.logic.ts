@@ -1,6 +1,7 @@
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
-import type { DesktopMemoryWindow, EnvironmentId } from "@t3tools/contracts";
+import type { DesktopMemoryWindow } from "@t3tools/contracts/ipc";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 type CodeHosts = Parameters<DesktopMemoryWindow["setHosts"]>[0];
 

@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
-  ProviderInstanceId,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
-} from "@t3tools/contracts";
-import { selectCmaUsageAccounts } from "@t3tools/shared/forkCmaUsage";
+} from "@t3tools/contracts/providerUsageLimits";
+import { selectCmaUsageAccounts } from "@t3tools/shared/fork/cmaUsage";
 import {
   type AccountPoolRow,
   type AccountSortMode,
@@ -23,12 +23,8 @@ import {
   quotaWindowShortLabel,
   summarizeAccountQuota,
 } from "@t3tools/shared/fork/usageAccountMatrix";
-import {
-  formatAccountOrigins,
-  type LimitAccount,
-  paceOf,
-  remainingPercent,
-} from "@t3tools/shared/usageLimits";
+import { formatAccountOrigins } from "@t3tools/shared/fork/cmaUsage";
+import { type LimitAccount, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react-native";

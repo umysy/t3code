@@ -17,13 +17,3 @@ export function mobileApplicationActiveWakeup(
     ? "application-active-long"
     : "application-active-probe";
 }
-
-export function createForegroundReturnTracker(initialState: string): (state: string) => boolean {
-  let backgrounded = initialState === "background";
-  return (state) => {
-    if (state === "background") backgrounded = true;
-    if (state !== "active" || !backgrounded) return false;
-    backgrounded = false;
-    return true;
-  };
-}

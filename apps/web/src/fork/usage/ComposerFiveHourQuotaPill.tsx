@@ -1,6 +1,8 @@
+import {accountLink} from "./accountLink";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import type { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type QuotaSeverity,
   selectComposerFiveHourQuota,
@@ -69,12 +71,12 @@ export const ComposerFiveHourQuotaPill = memo(function ComposerFiveHourQuotaPill
             size="xs"
             className={severityClass(quota.severity)}
             aria-label={`${quota.windowLabel} · ${gt`${{ remaining: quota.remainingPercent }}% left`}`}
-            onClick={() => void navigate({ to: "/usage", search: { account: quota.accountKey } })}
+            onClick={() => void navigate({ to: "/usage", search: { account: accountLink(quota.accountKey) } })}
           />
         }
       >
         <span data-composer-control-label className="tabular-nums">
-          {quota.windowKind === "session"
+          {quota.windowLabel === "5h"
             ? gt`5h ${{ remaining: quota.remainingPercent }}%`
             : `${quota.windowLabel} ${quota.remainingPercent}%`}
         </span>

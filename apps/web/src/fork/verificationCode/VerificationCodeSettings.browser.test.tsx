@@ -2,7 +2,7 @@ import {
   type VerificationCodeDevice,
   VerificationCodeDeviceId,
   type VerificationCodeSettings as Settings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
 import * as Redacted from "effect/Redacted";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

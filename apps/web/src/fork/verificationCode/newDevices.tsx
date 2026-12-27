@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";
 
@@ -96,7 +96,7 @@ export function ApproveConnectDeviceButton({
   readonly environmentId: EnvironmentId;
   readonly connectCode: string;
   readonly disabled: boolean;
-  readonly onApprove: () => Promise<void>;
+  readonly onApprove: (afterApproval?: () => Promise<void>) => Promise<void>;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -110,13 +110,13 @@ export function ApproveConnectDeviceButton({
       </Button>
     );
   }
-  const approveWithoutCode = async () => {
-    await onApprove();
-    showChangeFailure(
-      gt`The device will need a verification code`,
-      await exempt({ environmentId, input: connectCode }),
-    );
-  };
+  const approveWithoutCode = () =>
+    onApprove(async () => {
+      showChangeFailure(
+        gt`The device will need a verification code`,
+        await exempt({ environmentId, input: connectCode }),
+      );
+    });
   return (
     <Menu>
       <MenuTrigger render={<Button size="xs" disabled={disabled} />}>{children}</MenuTrigger>

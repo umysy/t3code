@@ -1,44 +1,31 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import * as Cause from "effect/Cause";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { expect, it, vi } from "vite-plus/test";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { expect, it } from "vite-plus/test";
 
-vi.mock("../../platform/deviceSignals.ts", () => ({
-  currentAppState: () => "active",
-  onAppStateChange: () => () => {},
-}));
+import { createLimitsRefresh } from "@t3tools/client-runtime/fork/usageRefresh";
+export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): string {
+  return [...environmentIds].sort().join(",");
+}
+
+function splitEnvironmentIds(key: string): EnvironmentId[] {
+  return key === "" ? [] : key.split(",").map((id) => EnvironmentId.make(id));
+}
 
 type RefreshResult = AsyncResult.AsyncResult<void, string>;
 
-const state = vi.hoisted(() => ({
+const state = {
   refresh: (_environmentId: string): Promise<RefreshResult> => {
     throw new Error("refresh not set up");
   },
-}));
-vi.mock("../../state/server.ts", async () => {
-  const Effect = await import("effect/Effect");
-  return {
-    serverEnvironment: {
-      refreshProviders: {
-        label: "refresh providers",
-        run: (_registry: unknown, input: { readonly environmentId: string }) =>
-          Effect.promise(() => state.refresh(input.environmentId)).pipe(
-            Effect.flatMap((result) =>
-              result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
-            ),
-          ),
-      },
-    },
-  };
-});
-
-import {
-  environmentIdsKey,
-  limitsRefreshFailuresAtom,
-  refreshEnvironmentLimits,
-} from "./usageLimitsRefresh.ts";
-
+};
+const {refreshEnvironmentLimits, limitsRefreshFailuresAtom, } = createLimitsRefresh(
+  "nitro", splitEnvironmentIds,
+  {active: () => true, subscribe: () => () => {},},
+  (_registry, environmentId) => state.refresh(environmentId),
+);
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 

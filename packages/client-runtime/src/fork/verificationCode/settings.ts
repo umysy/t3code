@@ -1,16 +1,22 @@
+import type { AuthAccessStreamEvent } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  AuthAccessStreamEvent,
-  EnvironmentId,
   VerificationCodeConfirmInput,
   VerificationCodeDeviceId,
   VerificationCodeDeviceInput,
   VerificationCodeSettings,
-} from "@t3tools/contracts";
-import { VerificationCodeEnrollmentError, VerificationCodeHostOnlyError } from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
+import {
+  VerificationCodeEnrollmentError,
+  VerificationCodeHostOnlyError,
+} from "@t3tools/contracts/fork/verificationCode";
 import * as Effect from "effect/Effect";
-import type { HttpClient, HttpMethod } from "effect/http";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as HttpMethod from "effect/http/HttpMethod";
 import * as Redacted from "effect/Redacted";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 

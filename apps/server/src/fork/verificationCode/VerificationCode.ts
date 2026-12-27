@@ -5,13 +5,15 @@ import {
   type AuthEnvironmentScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+} from "@t3tools/contracts/auth";
+import {
   type VerificationCodeConfirmInput,
   type VerificationCodeDevice,
   type VerificationCodeDeviceId,
   VerificationCodeEnrollmentError,
   VerificationCodeHostOnlyError,
   VerificationCodeRefusedError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fork/verificationCode";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -169,9 +171,7 @@ const make = Effect.gen(function* () {
       if (DeviceLocks.isHostSubject(session.subject)) continue;
       const id = DeviceLocks.deviceIdOf({
         sessionId: session.sessionId,
-        proofKeyThumbprint: Option.getOrUndefined(
-          yield* sessions.proofKeyThumbprintOf(session.sessionId),
-        ),
+        proofKeyThumbprint: session.proofKeyThumbprint,
       });
       if (devices.has(id)) continue;
       devices.set(id, {

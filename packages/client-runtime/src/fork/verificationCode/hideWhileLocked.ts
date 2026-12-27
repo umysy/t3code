@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -56,3 +56,8 @@ export const forgetWhenLocked = (
     Stream.runForEach((locked) => (locked ? Effect.sync(forget) : Effect.void)),
     Effect.forkScoped,
   );
+
+export const unlockedCacheWrite = Effect.gen(function* () {
+  const { state } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  return () => !isLocked(SubscriptionRef.getUnsafe(state));
+});

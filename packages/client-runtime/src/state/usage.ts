@@ -1,13 +1,14 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   UsageProviderKind,
-  type EnvironmentId,
   type UsageModelFilter,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -80,83 +81,7 @@ export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): stri
   return sorted.length === 0 ? "" : JSON.stringify(sorted);
 }
 
-const limitsRefreshAfter = new Map<EnvironmentId, number>();
-const limitsRefreshes = new Map<
-  EnvironmentId,
-  {
-    readonly done: Promise<unknown>;
-    readonly automatic: boolean;
-    readonly controller: AbortController;
-  }
->();
-
-/** The server answers as soon as it has the request; the readings follow on their own stream. */
-const LIMITS_REFRESH_TIMEOUT_MS = 5_000;
-
-function withRefreshTimeout<A>(
-  refresh: Promise<A>,
-  controller: AbortController,
-): Promise<A | undefined> {
-  let timer: Parameters<typeof clearTimeout>[0];
-  return Promise.race([
-    refresh,
-    new Promise<undefined>((resolve) => {
-      // oxlint-disable-next-line effecttsgo/global-timers -- this client boundary owns the request timeout
-      timer = setTimeout(() => {
-        controller.abort();
-        resolve(undefined);
-      }, LIMITS_REFRESH_TIMEOUT_MS);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-export async function refreshUsageLimits<A>(
-  environmentId: EnvironmentId,
-  refresh: (signal?: AbortSignal) => Promise<A>,
-  automatic = false,
-): Promise<A | undefined> {
-  const pending = limitsRefreshes.get(environmentId);
-  if (pending !== undefined) {
-    if (automatic) return;
-    if (!pending.automatic) return (await pending.done) as A;
-    pending.controller.abort();
-  }
-  const refreshAfter = limitsRefreshAfter.get(environmentId) ?? 0;
-  // oxlint-disable-next-line effecttsgo/global-date -- plain async function that throttles automatic refreshes against a wall-clock cooldown
-  if (automatic && Date.now() < refreshAfter) return;
-  // A manual refresh asks providers to read again, so it runs after an automatic one, not with it.
-  const controller = new AbortController();
-  const entry = {
-    done: withRefreshTimeout(
-      Promise.resolve().then(() => refresh(controller.signal)),
-      controller,
-    ),
-    automatic,
-    controller,
-  };
-  limitsRefreshAfter.delete(environmentId);
-  limitsRefreshes.set(environmentId, entry);
-  try {
-    const result = await entry.done;
-    if (
-      result !== undefined &&
-      limitsRefreshes.get(environmentId) === entry &&
-      !(
-        typeof result === "object" &&
-        result !== null &&
-        "_tag" in result &&
-        result._tag === "Failure"
-      )
-    ) {
-      // Pages poll every minute. This only stops a second page or a quick return from asking again.
-      // oxlint-disable-next-line effecttsgo/global-date -- plain async function that stamps the next allowed automatic refresh
-      limitsRefreshAfter.set(environmentId, Date.now() + 30_000);
-    }
-    return result;
-  } finally {
-    if (limitsRefreshes.get(environmentId) === entry) limitsRefreshes.delete(environmentId);
-  }
-}
+export { refreshUsageLimits } from "../fork/usageRefresh.ts";
 
 /**
  * Rescans the window in each environment after asking it for new rates. Reads of that window

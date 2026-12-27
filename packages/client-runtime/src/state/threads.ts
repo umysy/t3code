@@ -1,10 +1,11 @@
 import type {
   EnvironmentId as EnvironmentIdType,
   ThreadId as ThreadIdType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { parseThreadKey, threadKey } from "./entities.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
@@ -16,9 +17,6 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   const noteShellUpdateAtom = runtime
     .atom(Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) => threads.noteShellUpdate))
     .pipe(Atom.keepAlive, Atom.withLabel("environment-thread-note-shell-update"));
-  const retryAtom = runtime
-    .atom(Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) => threads.retry))
-    .pipe(Atom.keepAlive, Atom.withLabel("environment-thread-retry"));
 
   const family = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
@@ -42,16 +40,6 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       const result = registry.get(noteShellUpdateAtom);
       if (AsyncResult.isSuccess(result)) {
         result.value({ environmentId, threadId }, updatedAtMs);
-      }
-    },
-    retry: (
-      registry: { readonly get: <A>(atom: Atom.Atom<A>) => A },
-      environmentId: EnvironmentIdType,
-      threadId: ThreadIdType,
-    ) => {
-      const result = registry.get(retryAtom);
-      if (AsyncResult.isSuccess(result)) {
-        result.value({ environmentId, threadId });
       }
     },
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
@@ -80,3 +68,4 @@ export * from "./olderSettledThreads.ts";
 export * from "./threadShell.ts";
 export * from "./threadState.ts";
 export * from "./threadTagFilter.ts";
+export * from "./idleThreadPages.ts";

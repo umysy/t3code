@@ -1,4 +1,4 @@
-import type { DesktopMemoryWindow } from "@t3tools/contracts";
+import type { DesktopMemoryWindow } from "@t3tools/contracts/ipc";
 
 /** Undefined outside the desktop app. */
 export const memoryWindowBridge = (): DesktopMemoryWindow | undefined =>

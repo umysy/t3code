@@ -1,4 +1,4 @@
-import type { VerificationCodeDevice } from "@t3tools/contracts";
+import type { VerificationCodeDevice } from "@t3tools/contracts/fork/verificationCode";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 

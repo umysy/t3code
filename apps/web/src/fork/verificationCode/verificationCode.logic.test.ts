@@ -1,4 +1,4 @@
-import { VerificationCodeDeviceId } from "@t3tools/contracts";
+import { VerificationCodeDeviceId } from "@t3tools/contracts/fork/verificationCode";
 import { describe, expect, it } from "vite-plus/test";
 
 import { authenticatorUri, codeDigits, needsCodeByDefault } from "./verificationCode.logic";

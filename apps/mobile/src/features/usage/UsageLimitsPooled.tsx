@@ -1,11 +1,10 @@
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
-  collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
@@ -16,13 +15,12 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
-  collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
 } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { type ReactNode, use, useId, useState } from "react";
-import { Pressable, ScrollView as ProviderList, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -40,10 +38,7 @@ import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 import { UsageAccountMatrixSection } from "../../fork/usage/UsageAccountMatrixSection";
-import {
-  groupAccountsByProvider,
-  usesAccountMatrix,
-} from "@t3tools/shared/fork/usageAccountMatrix";
+import { useProviderLimits } from "../../fork/usage/useProviderLimits";
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -87,13 +82,15 @@ function AccountChip({ email }: { readonly email: string }) {
   );
 }
 
-// Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
+// Same gap-and-tick as the Limits rows; labeled pooled bars use edge notches to stay off text.
 function PaceGap({
   timeLeft,
   children,
+  notched = false,
 }: {
   readonly timeLeft: number | null;
   readonly children: ReactNode;
+  readonly notched?: boolean;
 }) {
   const [width, setWidth] = useState(0);
   const tickX =
@@ -106,7 +103,7 @@ function PaceGap({
       className="absolute inset-0"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
-      {tickX === null
+      {tickX === null || notched
         ? children
         : (
             [
@@ -124,7 +121,21 @@ function PaceGap({
               </View>
             </View>
           ))}
-      {tickX !== null ? (
+      {tickX !== null && notched ? (
+        (["top", "bottom"] as const).map((edge) => (
+          <View
+            key={edge}
+            className={
+              edge === "top"
+                ? "absolute top-0 h-1.5 w-1.5 items-center rounded-b-[2px] bg-grouped-card py-px"
+                : "absolute bottom-0 h-1.5 w-1.5 items-center rounded-t-[2px] bg-grouped-card py-px"
+            }
+            style={{ left: tickX - 3 }}
+          >
+            <View className="w-0.5 flex-1 rounded-full bg-foreground" />
+          </View>
+        ))
+      ) : tickX !== null ? (
         <View
           className="absolute top-0.5 bottom-0.5 w-0.5 rounded-full bg-foreground"
           style={{ left: tickX - 1 }}
@@ -161,6 +172,7 @@ function AccountSegment({
     >
       {size.width > 0 && size.height > 0 ? (
         // Numeric canvas dimensions clear Android SVG geometry cached before a segment resized.
+        // The shapes are numeric too: iOS resolves percentages against the canvas size it first drew.
         <Svg width={size.width} height={size.height} accessible={false}>
           <Defs>
             <Pattern id={patternId} width={6} height={6} patternUnits="userSpaceOnUse">
@@ -168,16 +180,22 @@ function AccountSegment({
             </Pattern>
           </Defs>
           <Rect
-            width={`${usageLimitDisplayPercent(remaining, showUsed)}%`}
-            height="100%"
+            width={(size.width * usageLimitDisplayPercent(remaining, showUsed)) / 100}
+            height={size.height}
             fill={color}
             opacity={solid ? 0.85 : 0.35}
           />
           {refillPercent > 0 ? (
             <Rect
-              x={`${showUsed ? Math.max(0, 100 - remaining - refillPercent) : 100 - Math.min(100 - remaining, refillPercent)}%`}
-              width={`${Math.min(100 - remaining, refillPercent)}%`}
-              height="100%"
+              x={
+                (size.width *
+                  (showUsed
+                    ? Math.max(0, 100 - remaining - refillPercent)
+                    : 100 - Math.min(100 - remaining, refillPercent))) /
+                100
+              }
+              width={(size.width * Math.min(100 - remaining, refillPercent)) / 100}
+              height={size.height}
               fill={`url(#${patternId})`}
             />
           ) : null}
@@ -343,6 +361,7 @@ function PoolWindowRow({
           >
             <PaceGap
               timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+              notched
             >
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
@@ -565,46 +584,9 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-  const accounts = collectLimitAccounts(selected);
-  const matrixAccounts = accounts.filter((account) => usesAccountMatrix(account.driver));
-  const pools = collectLimitPools(
-    accounts.filter((account) => !usesAccountMatrix(account.driver)),
-    now,
-  );
-  const groups = groupAccountsByProvider(matrixAccounts, now);
-  const [selectedDriver, selectDriver] = useState<LimitAccount["driver"] | null>(null);
-  const drivers = [
-    ...new Set([...groups.map((group) => group.driver), ...pools.map((pool) => pool.driver)]),
-  ].sort((a, b) =>
-    (providerClients.get(a)?.label ?? a).localeCompare(providerClients.get(b)?.label ?? b),
-  );
-  const activeDriver = selectedDriver && drivers.includes(selectedDriver) ? selectedDriver : null;
-  const quotaSources = collectHttpQuotaSources(selected);
+  const { selector, pools, groups, matrixAccounts, visibleLinks, visibleQuotaSources } = useProviderLimits(selected, now);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
-  const externalLinks = collectExternalUsageLinks(selected, m);
-  // Instance ids are per environment, so one id can name different drivers on different machines.
-  const instanceDrivers = new Map<string, Set<string>>();
-  for (const presentation of selected.values()) {
-    for (const provider of presentation.serverConfig?.providers ?? []) {
-      const drivers = instanceDrivers.get(provider.instanceId) ?? new Set<string>();
-      drivers.add(provider.driver);
-      instanceDrivers.set(provider.instanceId, drivers);
-    }
-  }
-  const visibleQuotaSources = activeDriver
-    ? quotaSources.flatMap((source) => {
-        const quotaAccounts = source.quotaAccounts?.filter(
-          (account) =>
-            account.providerInstanceId !== undefined &&
-            instanceDrivers.get(account.providerInstanceId)?.has(activeDriver) === true,
-        );
-        return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
-      })
-    : quotaSources;
-  const visibleLinks = activeDriver
-    ? externalLinks.filter((link) => link.driver === activeDriver)
-    : externalLinks;
   const colors = useProviderColors();
   const gt = useGT();
   return (
@@ -613,46 +595,15 @@ export function UsageLimitsSection({
       groups.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
-      externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      visibleLinks.length === 0 &&
+      visibleQuotaSources.length === 0 ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? gt`Select an environment to see limits.`
             : gt`No provider on the selected environments reports subscription limits.`}
         </Text>
       ) : null}
-      {drivers.length > 1 ? (
-        <ProviderList
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {[null, ...drivers].map((driver) => {
-            const active = driver === activeDriver;
-            const count = driver
-              ? (groups.find((group) => group.driver === driver)?.accounts.length ??
-                pools.find((pool) => pool.driver === driver)?.accounts.length)
-              : undefined;
-            return (
-              <Pressable
-                key={driver ?? "all"}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => selectDriver(driver)}
-                className={`min-h-11 flex-row items-center gap-2 rounded-full border px-3 active:opacity-70 ${active ? "border-accent bg-accent/10" : "border-border-subtle bg-grouped-card"}`}
-              >
-                {driver ? <ProviderIcon provider={driver} size={16} /> : null}
-                <Text className="text-sm font-t3-medium text-foreground">
-                  {driver ? (providerClients.get(driver)?.label ?? driver) : gt`All providers`}
-                </Text>
-                {count !== undefined ? (
-                  <Text className="text-xs tabular-nums text-foreground-muted">{count}</Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ProviderList>
-      ) : null}
+      {selector}
       {visibleQuotaSources.map((source) => (
         <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
           <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
@@ -678,9 +629,7 @@ export function UsageLimitsSection({
           ))}
         </View>
       ))}
-      {pools
-        .filter((pool) => !activeDriver || pool.driver === activeDriver)
-        .map((pool) => {
+      {pools.map((pool) => {
           const windows = displayLimitWindows(pool);
           const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
           const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
@@ -750,12 +699,8 @@ export function UsageLimitsSection({
           );
         })}
       <UsageAccountMatrixSection
-        groups={activeDriver ? groups.filter((group) => group.driver === activeDriver) : groups}
-        accounts={
-          activeDriver
-            ? matrixAccounts.filter((account) => account.driver === activeDriver)
-            : matrixAccounts
-        }
+        groups={groups}
+        accounts={matrixAccounts}
         now={now}
         onRetry={onRetry}
         refreshing={manualRefreshPending}

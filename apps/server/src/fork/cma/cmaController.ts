@@ -1,5 +1,9 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { AccountPoolRpcError, type CmaModeInput, type CmaState } from "@t3tools/contracts";
+import {
+  AccountPoolRpcError,
+  type CmaModeInput,
+  type CmaState,
+} from "@t3tools/contracts/fork/accountPool";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";

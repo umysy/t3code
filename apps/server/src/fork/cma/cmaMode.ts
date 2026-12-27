@@ -1,5 +1,6 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { type CmaState, ProviderInstanceId } from "@t3tools/contracts";
+import { type CmaState } from "@t3tools/contracts/fork/accountPool";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

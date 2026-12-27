@@ -1,67 +1,31 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import * as Cause from "effect/Cause";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
-vi.mock("react-native", () => ({
-  AppState: {
-    get currentState() {
-      return state.phase;
-    },
-    addEventListener: (_event: string, listener: (phase: string) => void) => {
-      state.change = listener;
-      return {
-        remove: () => {
-          state.change = undefined;
-        },
-      };
-    },
-  },
-}));
+import { createLimitsRefresh } from "@t3tools/client-runtime/fork/usageRefresh";
+function splitEnvironmentIds(key: string): EnvironmentId[] {
+  return key === "" ? [] : (JSON.parse(key) as string[]).map((id) => EnvironmentId.make(id));
+}
 
 type RefreshResult = AsyncResult.AsyncResult<void, string>;
 
-const state = vi.hoisted(() => ({
+const state = {
   refresh: (_environmentId: string): Promise<RefreshResult> => {
     throw new Error("refresh not set up");
   },
   phase: "active",
   change: undefined as ((phase: string) => void) | undefined,
   fresh: [] as Array<boolean | undefined>,
-}));
-vi.mock("../../state/server", async () => {
-  const Effect = await import("effect/Effect");
-  return {
-    serverEnvironment: {
-      refreshProviders: {
-        label: "refresh providers",
-        run: (
-          _registry: unknown,
-          input: {
-            readonly environmentId: string;
-            readonly input?: { readonly limitsOnly?: boolean; readonly fresh?: boolean };
-          },
-        ) => {
-          expect(input.input?.limitsOnly).toBe(true);
-          state.fresh.push(input.input?.fresh);
-          return Effect.promise(() => state.refresh(input.environmentId)).pipe(
-            Effect.flatMap((result) =>
-              result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
-            ),
-          );
-        },
-      },
-    },
-  };
-});
-
-import {
-  limitsAutoRefreshSetAtom,
-  limitsRefreshFailuresAtom,
-  refreshEnvironmentLimits,
-} from "./usageLimitsRefresh";
-
+};
+const {refreshEnvironmentLimits, limitsRefreshFailuresAtom, limitsAutoRefreshSetAtom} = createLimitsRefresh(
+  "mobile", splitEnvironmentIds,
+  {active: () => state.phase === "active",
+    subscribe: (change) => { state.change = change; return () => { state.change = undefined; }; },},
+  (_registry, environmentId, fresh) => {state.fresh.push(fresh); return state.refresh(environmentId);},
+);
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 
