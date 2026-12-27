@@ -527,7 +527,7 @@ it.effect(
 it.live("guards overlapping Windows hub launches until the emulator child exits", () =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const preload = deviceHubNodeArgs("hub", "win32")[1];
+    const preloads = deviceHubNodeArgs("hub", "win32").filter((arg) => arg.startsWith("data:"));
     const output = yield* spawner.string(
       ChildProcess.make(process.execPath, [
         "--input-type=module",
@@ -538,7 +538,7 @@ it.live("guards overlapping Windows hub launches until the emulator child exits"
      import assert from "node:assert/strict";
      let calls=0;
      cp.spawn=()=>{calls++;return new EventEmitter()};
-     await import(${JSON.stringify(preload)});
+     for (const preload of ${JSON.stringify(preloads)}) await import(preload);
      const start=name=>cp.spawn("emulator",["-avd",name]);
      const child=start("Fixture");
      assert.throws(()=>start("Fixture"),/already running/);

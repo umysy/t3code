@@ -1,10 +1,10 @@
-import * as ChildProcess from "node:child_process";
-import * as Module from "node:module";
-import * as Path from "node:path";
-const spawnEmulator = ChildProcess.default.spawn;
+import * as NodeChildProcess from "node:child_process";
+import * as NodeModule from "node:module";
+import * as NodePath from "node:path";
+const spawnEmulator = NodeChildProcess.default.spawn;
 const launches = new Map();
-ChildProcess.default.spawn = function (command, ...args) {
-  const executable = typeof command === "string" ? Path.basename(command).toLowerCase() : undefined;
+NodeChildProcess.default.spawn = function (command, ...args) {
+  const executable = typeof command === "string" ? NodePath.basename(command).toLowerCase() : undefined;
   if (
     executable === "emulator" ||
     executable === "emulator.exe" ||
@@ -35,4 +35,4 @@ ChildProcess.default.spawn = function (command, ...args) {
   }
   return Reflect.apply(spawnEmulator, this, [command, ...args]);
 };
-Module.syncBuiltinESMExports();
+NodeModule.syncBuiltinESMExports();

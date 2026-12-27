@@ -8,7 +8,9 @@ export const deviceHubNodeArgs = (entryPath: string, platform: NodeJS.Platform):
   platform === "win32"
     ? [
         "--import",
-        `data:text/javascript,${encodeURIComponent(WINDOWS_EMULATOR_PRELOAD + "\n" + rawAsset("fork/device/emulator.raw.mjs"))}`,
+        `data:text/javascript,${encodeURIComponent(WINDOWS_EMULATOR_PRELOAD)}`,
+        "--import",
+        `data:text/javascript,${encodeURIComponent(rawAsset("fork/device/emulator.raw.mjs"))}`,
         entryPath,
       ]
     : [entryPath];
