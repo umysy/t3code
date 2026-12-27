@@ -31,12 +31,14 @@ interface PoolModelInput extends PoolInput {
 }
 
 interface TryFailoverInput extends PoolModelInput {
+  readonly expectedAccountKey?: AccountPoolEntry["key"];
   readonly currentAccountKey?: AccountPoolEntry["key"];
   readonly failureRunId?: RunId;
   readonly continuationOfRunId?: RunId;
 }
 
 type FailoverResult =
+  | { readonly action: "superseded" }
   | { readonly action: "pinned" }
   | { readonly action: "exhausted"; readonly wakeAt: number | null }
   | { readonly action: "switched"; readonly account: AccountPoolEntry };
@@ -89,6 +91,9 @@ export class AccountPoolService extends Context.Service<
   {
     // Instance targets are applied separately by each thread's continuation.
     readonly resetCmaCycle?: Effect.Effect<void>;
+    readonly previewFailover: (
+      input: TryFailoverInput,
+    ) => Effect.Effect<AccountPoolEntry | undefined, PoolError>;
     readonly tryFailover: (input: TryFailoverInput) => Effect.Effect<FailoverResult, PoolError>;
     readonly reconcileProactiveSwitch: (
       input: PoolModelInput & { readonly currentAccountKey: AccountPoolEntry["key"] },
@@ -229,74 +234,82 @@ const make = Effect.gen(function* () {
     yield* PubSub.publish(changes, undefined);
   });
 
+  const route = Effect.fn("AccountPoolService.route")(function* (
+    pool: Pool,
+    input: TryFailoverInput,
+  ) {
+    const selectionInput = yield* readSelectionInput(input);
+    const cycle =
+      pool.cycle.wakeAt !== null && selectionInput.now >= pool.cycle.wakeAt
+        ? emptyCycle()
+        : pool.cycle;
+    const previousCmaAccount =
+      input.currentAccountKey !== undefined && input.continuationOfRunId !== undefined
+        ? cycle.cmaRoutes.get(input.continuationOfRunId)
+        : undefined;
+    const priorFailure =
+      input.failureRunId === undefined ? undefined : cycle.failureAccounts.get(input.failureRunId);
+    const current =
+      input.currentAccountKey === undefined
+        ? undefined
+        : (priorFailure ?? previousCmaAccount ?? input.currentAccountKey);
+    const failed = new Set(cycle.failedByModel.get(input.modelSlug));
+    const cmaSwitchKey = `${current?.length ?? 0}:${current ?? ""}`;
+    const switchKey = `${cmaSwitchKey}\0${input.modelSlug}`;
+    if (current !== undefined) failed.add(current);
+    const previous =
+      input.failureRunId === undefined
+        ? undefined
+        : (cycle.switches.get(switchKey) ?? cycle.switches.get(cmaSwitchKey));
+    const target = input.accounts.find(({ key }) => key === previous);
+    const selection = { ...selectionInput, failedAccountKeys: failed };
+    const reuse =
+      target &&
+      (target.kind !== "cma" || target.key === pool.activeCmaAccountKey) &&
+      !selection.accounts.some(({ key }) => key === selection.pinnedAccountKey) &&
+      selectAccount({ ...selection, accounts: [target] }).action === "switch";
+    const selected = reuse
+      ? { action: "switch" as const, account: target }
+      : selectAccount(selection);
+    return { selection, selected, reuse, current, cycle, cmaSwitchKey, switchKey };
+  });
+
   const attempt = Effect.fn("AccountPoolService.attempt")(function* (
     pool: Pool,
     flight: PoolFlight,
   ): Effect.fn.Return<FailoverResult, PoolError> {
     const { input } = flight;
-    const selectionInput = yield* readSelectionInput(input);
-    if (pool.cycle.wakeAt !== null && selectionInput.now >= pool.cycle.wakeAt) {
-      pool.cycle = emptyCycle();
-    }
-
-    flight.cycle = pool.cycle;
-    const previousCmaAccount =
-      input.currentAccountKey !== undefined && input.continuationOfRunId !== undefined
-        ? pool.cycle.cmaRoutes.get(input.continuationOfRunId)
-        : undefined;
-    const priorFailure =
-      input.failureRunId === undefined
-        ? undefined
-        : pool.cycle.failureAccounts.get(input.failureRunId);
-    const current =
-      input.currentAccountKey === undefined
-        ? undefined
-        : (priorFailure ?? previousCmaAccount ?? input.currentAccountKey);
-    const failed = failedForModel(pool.cycle, input.modelSlug);
-    const cmaSwitchKey = `${current?.length ?? 0}:${current ?? ""}`;
-    const switchKey = `${cmaSwitchKey}\0${input.modelSlug}`;
+    const { selection, selected, reuse, current, cycle, cmaSwitchKey, switchKey } = yield* route(
+      pool,
+      input,
+    );
+    if (
+      input.expectedAccountKey !== undefined &&
+      (selected.action !== "switch" || selected.account.key !== input.expectedAccountKey)
+    )
+      return { action: "superseded" };
+    pool.cycle = cycle;
+    flight.cycle = cycle;
     if (current !== undefined) {
-      failed.add(current);
-      if (input.failureRunId !== undefined)
-        pool.cycle.failureAccounts.set(input.failureRunId, current);
-      for (const [source, target] of pool.cycle.switches) {
+      failedForModel(cycle, input.modelSlug).add(current);
+      if (input.failureRunId !== undefined) cycle.failureAccounts.set(input.failureRunId, current);
+      for (const [source, target] of cycle.switches) {
         if (
           target === current &&
           (source === cmaSwitchKey || source.endsWith(`\0${input.modelSlug}`))
         ) {
-          pool.cycle.switches.delete(source);
+          cycle.switches.delete(source);
         }
       }
     }
-    const previous =
-      input.failureRunId === undefined
-        ? undefined
-        : (pool.cycle.switches.get(switchKey) ?? pool.cycle.switches.get(cmaSwitchKey));
-    const target = input.accounts.find(({ key }) => key === previous);
-    const selection = { ...selectionInput, failedAccountKeys: failed };
-    if (
-      target &&
-      (target.kind !== "cma" || target.key === pool.activeCmaAccountKey) &&
-      !selection.accounts.some(({ key }) => key === selection.pinnedAccountKey) &&
-      selectAccount({ ...selection, accounts: [target] }).action === "switch"
-    ) {
-      if (target.kind === "cma" && input.failureRunId !== undefined) {
-        pool.cycle.cmaRoutes.set(input.failureRunId, target.key);
-      }
-      yield* recordActiveInstance(pool, target);
-      return { action: "switched", account: target };
-    }
-    const selected = selectAccount(selection);
     if (selected.action === "pinned") return selected;
-    if (selected.action === "exhausted") {
-      if (selected.wakeAt !== null) {
-        pool.cycle.wakeAt = Math.min(pool.cycle.wakeAt ?? selected.wakeAt, selected.wakeAt);
-      }
-      return selected;
-    }
+    // An exhausted preview does not commit, so remember when this failure can be reconsidered.
+    const wakeAt = selected.action === "exhausted" ? selected.wakeAt : computePoolWakeAt(selection);
+    if (wakeAt !== null) cycle.wakeAt = Math.min(cycle.wakeAt ?? wakeAt, wakeAt);
+    if (selected.action === "exhausted") return selected;
 
     const { account } = selected;
-    if (account.kind === "cma") {
+    if (!reuse && account.kind === "cma") {
       yield* cma.switchAccount(account.accountRef).pipe(
         Effect.tapError((error) =>
           error.accountSwitched
@@ -314,7 +327,8 @@ const make = Effect.gen(function* () {
     yield* recordActiveInstance(pool, account);
     if (input.failureRunId !== undefined) {
       if (account.kind === "cma") pool.cycle.cmaRoutes.set(input.failureRunId, account.key);
-      pool.cycle.switches.set(account.kind === "cma" ? cmaSwitchKey : switchKey, account.key);
+      if (!reuse)
+        pool.cycle.switches.set(account.kind === "cma" ? cmaSwitchKey : switchKey, account.key);
     }
     return { action: "switched", account };
   });
@@ -358,12 +372,14 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (!sameAccount || flight.cycle !== pool.cycle) continue;
-      if (result.success.action === "pinned" || result.success.action === "exhausted") {
+      if (result.success.action !== "switched") {
         if (sameFailure) return result.success;
         continue;
       }
 
       const selectedKey = result.success.account.key;
+      if (input.expectedAccountKey !== undefined && selectedKey !== input.expectedAccountKey)
+        return { action: "superseded" };
       const target = input.accounts.find(({ key }) => key === selectedKey);
       if (!target || target.key === input.currentAccountKey) continue;
       const now = yield* Clock.currentTimeMillis;
@@ -545,6 +561,11 @@ const make = Effect.gen(function* () {
               delete pool.activeCmaAccountKey;
             }),
           );
+    }),
+    previewFailover: Effect.fn("AccountPoolService.previewFailover")(function* (input) {
+      const pool = getPool(input.driverKind);
+      const { selected } = yield* pool.lock.withPermit(route(pool, input));
+      return selected.action === "switch" ? selected.account : undefined;
     }),
     tryFailover,
     reconcileProactiveSwitch,

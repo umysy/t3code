@@ -6291,6 +6291,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   it.effect.each([
     "resume",
     "pool-switch",
+    "pool-rearm",
+    "pool-model-change",
     "pool-reset",
     "archive",
     "stop",
@@ -6347,7 +6349,14 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             type: "run.updated",
             threadId,
             occurredAt: now,
-            payload: { ...run, status: "failed", completedAt: now },
+            payload: {
+              ...run,
+              status: "failed",
+              completedAt: now,
+              ...(scenario === "pool-rearm"
+                ? { startedAt: now, providerThreadId: ProviderThreadId.make(threadId) }
+                : {}),
+            },
           },
           {
             id: EventId.make(`recovery:error:${scenario}`),
@@ -6437,6 +6446,31 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
+      if (scenario === "pool-model-change") {
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`change:${scenario}`),
+          threadId,
+          modelSelection: { ...modelSelection, model: "changed-model" },
+        });
+        yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(scenario),
+            messageId: MessageId.make(scenario),
+            threadId,
+            usageLimitContinuationOfRunId: run.id,
+            modelSelection: { ...modelSelection, instanceId: alternateInstanceId },
+            text: "Continue where you left off.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "server",
+          })
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "switch"));
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        return;
+      }
       if (scenario === "pool-switch") {
         const resume = (id: string) =>
           ({
@@ -6585,6 +6619,57 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           commandId: CommandId.make(`recovery:archive:${scenario}`),
           threadId,
         });
+      }
+      if (scenario === "pool-rearm") {
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make(`stop:${scenario}`),
+          threadId,
+        });
+        assert.isTrue(
+          yield* (yield* ProjectionStore.ProjectionStoreV2).hasRunInterruptRequest(
+            threadId,
+            run.id,
+          ),
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`rearm:${scenario}`),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt, autoResume: true },
+        });
+        const current = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        const rearmed = limitRecoveryCommand(
+          { ...armedShell, limitRecovery: current.limitRecovery ?? null },
+          true,
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
+        assert(rearmed?.type === "message.dispatch");
+        let activations = 0;
+        const route = {
+          activate: Effect.sync(() => {
+            activations += 1;
+            return true;
+          }),
+        };
+        yield* orchestrator
+          .dispatch(resume!)
+          .pipe(Effect.provideService(PoolRecoveryDispatch, route));
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        assert.equal(activations, 0);
+        const dispatch = orchestrator
+          .dispatch({
+            ...rearmed,
+            modelSelection: { ...modelSelection, instanceId: alternateInstanceId },
+          })
+          .pipe(Effect.provideService(PoolRecoveryDispatch, route));
+        yield* dispatch;
+        yield* dispatch;
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 2);
+        assert.equal(after.thread.modelSelection.instanceId, alternateInstanceId);
+        assert.equal(activations, 1);
+        return;
       }
       if (scenario === "stop") {
         yield* orchestrator.dispatch({

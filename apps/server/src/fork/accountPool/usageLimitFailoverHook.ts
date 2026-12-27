@@ -6,7 +6,10 @@ import { AccountPoolRpcError } from "@t3tools/contracts/fork/accountPool";
 import { CommandId, MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
-import { type OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import { type ServerProvider } from "@t3tools/contracts/server";
 import { type ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -24,7 +27,7 @@ import { windowLimitsModel } from "@t3tools/shared/usageLimits";
 import { DEFAULT_TIMEOUT } from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { UsageLimitSourceExtension, UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import {
   antigravityModelBucketMatches,
   QUOTA_READING_FRESH_MS,
@@ -35,14 +38,34 @@ import type { AccountPoolEntry } from "./accountPoolSelection.ts";
 const codex = ProviderDriverKind.make("codex");
 const antigravity = ProviderDriverKind.make("antigravity");
 
-export class PoolRecoveryDispatch extends Context.Reference<
-  "switch" | "pool-reset" | "pool-ready" | undefined
->("t3/fork/accountPool/PoolRecoveryDispatch", { defaultValue: () => undefined }) {}
+type PoolDispatch =
+  | "switch"
+  | "pool-reset"
+  | "pool-ready"
+  | { readonly activate: Effect.Effect<boolean> };
+export class PoolRecoveryDispatch extends Context.Reference<PoolDispatch | undefined>(
+  "t3/fork/accountPool/PoolRecoveryDispatch",
+  { defaultValue: () => undefined },
+) {}
+
+export const activatePoolRoute = Effect.fn("UsageLimitFailoverHook.activatePoolRoute")(function* (
+  messageId: MessageId,
+  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+) {
+  const route = yield* PoolRecoveryDispatch;
+  if (typeof route !== "object") return;
+  if (!events.some((event) => event.type === "message.updated" && event.payload.id === messageId))
+    return;
+  if (!(yield* route.activate))
+    return yield* Effect.fail("The account route is no longer available.");
+});
+
+export type PoolCandidate = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
 interface CommandResolution {
   readonly command: OrchestrationV2Command | null;
   readonly earliestWakeAt?: number;
-  readonly poolDispatch?: "switch" | "pool-reset" | "pool-ready";
+  readonly poolDispatch?: PoolDispatch;
 }
 
 interface RecoveryPreferences {
@@ -56,7 +79,7 @@ export class UsageLimitFailoverHook extends Context.Service<
     readonly refreshAfterRun: (id: ProviderInstanceId) => Effect.Effect<void>;
     readonly streamInvalidations: Stream.Stream<unknown>;
     readonly resolveCommand: (
-      thread: ProjectionLimitRecoveryCandidate,
+      thread: PoolCandidate,
       preferences: RecoveryPreferences,
       nowMs: number,
       limitRecovery: typeof limitRecoveryCommand,
@@ -138,6 +161,7 @@ const instanceEntry = (provider: ServerProvider, model?: string): AccountPoolEnt
 const make = Effect.gen(function* () {
   const registry = yield* ProviderRegistry;
   const sources = yield* UsageLimitSources;
+  const extension = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitSourceExtension));
   const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
   const pool = yield* AccountPoolService;
   const path = yield* Path.Path;
@@ -192,7 +216,10 @@ const make = Effect.gen(function* () {
 
   const restoredAt = new Map<AccountPoolEntry["key"], number>();
   // In memory only: a restart at worst re-reads quota or retries the same account once more.
-  const checkedSlots = new Map<RunId, number>();
+  const checkedSlots = new Map<
+    RunId,
+    { slot: number; requestId: CommandId | undefined; failed?: boolean }
+  >();
 
   const observesRestoration = (
     stream: Stream.Stream<
@@ -292,7 +319,7 @@ const make = Effect.gen(function* () {
   );
 
   const resolveCommand = Effect.fn("UsageLimitFailoverHook.resolveCommand")(function* (
-    thread: ProjectionLimitRecoveryCandidate,
+    thread: PoolCandidate,
     preferences: RecoveryPreferences,
     nowMs: number,
     limitRecovery: typeof limitRecoveryCommand,
@@ -308,7 +335,11 @@ const make = Effect.gen(function* () {
     const snoozedUntil =
       thread.snoozedUntil == null ? undefined : DateTime.toEpochMillis(thread.snoozedUntil);
     if (snoozedUntil !== undefined && snoozedUntil > nowMs) {
-      return { command: null, earliestWakeAt: snoozedUntil };
+      const arm = thread.limitRecovery?.runId === thread.latestRunId ? null : fallback();
+      return {
+        command: arm?.type === "thread.metadata.update" ? arm : null,
+        earliestWakeAt: snoozedUntil,
+      };
     }
 
     const { latestRunId, modelSelection, limitRecovery: recovery } = thread;
@@ -325,6 +356,12 @@ const make = Effect.gen(function* () {
       return { command: null };
     }
 
+    if (
+      modelSelection.model !== thread.latestRunModel ||
+      modelSelection.instanceId !== thread.providerInstanceId
+    )
+      return { command: fallback() };
+    const requestId = recovery?.runId === latestRunId ? recovery.requestId : undefined;
     if (
       thread.poolUnavailable &&
       mode &&
@@ -360,19 +397,25 @@ const make = Effect.gen(function* () {
     if (nowMs > anchor + POOL_RECHECK_MINUTES * 60000 && thread.poolUnavailable)
       return { command: null };
     const slot = checks.filter((at) => at <= nowMs).at(-1) ?? anchor;
-    const firstLook = checkedSlots.get(latestRunId) !== slot;
-    if (thread.poolUnavailable && !firstLook) return wait;
+    const previous = checkedSlots.get(latestRunId);
+    const firstLook = previous?.slot !== slot || previous.requestId !== requestId;
+    if (!firstLook && (thread.poolUnavailable || previous.failed)) return wait;
     let providers = yield* registry.getProviders;
     let current = providers.find((p) => p.instanceId === modelSelection.instanceId);
     if (!current) return wait;
     const driverKind = current.driver;
+    let snapshots = driverKind === codex ? yield* sources.current : [];
     if (firstLook && nowMs >= anchor) {
-      checkedSlots.set(latestRunId, slot);
+      checkedSlots.set(latestRunId, { slot, requestId });
       // Bound the in-memory deduplication history. Eviction only costs one extra quota read.
       if (checkedSlots.size > 1024) checkedSlots.delete(checkedSlots.keys().next().value!);
-      if (usesCmaHome(current)) {
-        if (!(yield* sources.refreshFresh.pipe(Effect.timeout(DEFAULT_TIMEOUT), Effect.isSuccess)))
-          return wait;
+      if (usesCmaHome(current) && extension) {
+        // Publishing a speculative refresh would trigger proactive CMA rotation before Stop is checked.
+        const refreshed = yield* extension
+          .read(snapshots, true)
+          .pipe(Effect.timeoutOption(DEFAULT_TIMEOUT));
+        if (Option.isNone(refreshed)) return wait;
+        snapshots = refreshed.value;
       } else if (armed !== undefined || slot !== anchor) {
         yield* registry
           .refreshUsageLimits(current.instanceId, { fresh: true })
@@ -382,7 +425,6 @@ const make = Effect.gen(function* () {
         if (!current) return wait;
       }
     }
-    const snapshots = driverKind === codex ? yield* sources.current : [];
     if (usesCmaHome(current) && snapshots.some((s) => s.kind === "cma" && s.error !== undefined))
       return wait;
     const cma = cmaEntries(snapshots, modelSelection.model, nowMs);
@@ -424,7 +466,9 @@ const make = Effect.gen(function* () {
       (thread.poolUnavailable || !currentRecovered) &&
       !retriedSameAccount
     ) {
-      const identity = `limit-retry:${thread.id}:${latestRunId}`;
+      const identity = [`limit-retry:${thread.id}:${latestRunId}`, requestId]
+        .filter(Boolean)
+        .join(":");
       yield* Effect.logInfo("orchestration-v2.account-pool.same-account-retry", {
         threadId: thread.id,
         accountKind: currentAccount.kind,
@@ -437,9 +481,7 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(identity),
           threadId: thread.id,
           usageLimitContinuationOfRunId: latestRunId,
-          ...(recovery?.runId === latestRunId && recovery.requestId
-            ? { usageLimitRecoveryRequestId: recovery.requestId }
-            : {}),
+          ...(requestId ? { usageLimitRecoveryRequestId: requestId } : {}),
           text: "Continue where you left off.",
           attachments: [],
           dispatchMode: { type: "start_immediately" },
@@ -454,35 +496,35 @@ const make = Effect.gen(function* () {
       ...cma.map((account) => (currentUsesCma ? account : { ...account, enabled: false })),
     ];
     const input = { driverKind, accounts, modelSlug: modelSelection.model };
-    const result = !resume
-      ? { _tag: "None" as const }
-      : yield* pool
-          .tryFailover({
-            ...input,
-            ...(currentRecovered ? {} : { currentAccountKey }),
-            failureRunId: latestRunId,
-            ...(thread.continuationOfRunId === undefined
-              ? {}
-              : { continuationOfRunId: thread.continuationOfRunId }),
-          })
-          .pipe(
-            Effect.tapError((cause) =>
-              Effect.logInfo("orchestration-v2.account-pool.failover-unavailable", {
-                threadId: thread.id,
-                cause,
-              }),
-            ),
-            Effect.option,
-          );
-
-    if (result._tag === "Some" && result.value.action === "switched") {
-      const { account } = result.value;
+    const failure = {
+      ...input,
+      ...(currentRecovered ? {} : { currentAccountKey }),
+      failureRunId: latestRunId,
+      ...(thread.continuationOfRunId === undefined
+        ? {}
+        : { continuationOfRunId: thread.continuationOfRunId }),
+    };
+    const account = resume
+      ? yield* pool.previewFailover(failure).pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+    if (account) {
+      // Recheck pins, exclusions and the failure cycle without authorizing a different route.
+      const activate = pool.tryFailover({ ...failure, expectedAccountKey: account.key }).pipe(
+        Effect.map((result) => result.action === "switched"),
+        Effect.orElseSucceed(() => false),
+        Effect.tap((ok) =>
+          Effect.sync(() => {
+            if (!ok) checkedSlots.set(latestRunId, { slot, requestId, failed: true });
+          }),
+        ),
+        Effect.uninterruptible,
+      );
       const lastSnooze =
         snoozedUntil ??
         (thread.lastSnoozeWakeAt == null
           ? undefined
           : DateTime.toEpochMillis(thread.lastSnoozeWakeAt));
-      const identity = ["limit-failover", thread.id, latestRunId, lastSnooze]
+      const identity = ["limit-failover", thread.id, latestRunId, lastSnooze, requestId]
         .filter((part) => part !== undefined)
         .join(":");
       const text =
@@ -499,16 +541,14 @@ const make = Effect.gen(function* () {
         ...(target === undefined ? {} : { instanceId: target.instanceId }),
       });
       return {
-        poolDispatch: "switch",
+        poolDispatch: { activate },
         command: {
           type: "message.dispatch",
           commandId: CommandId.make(identity),
           messageId: MessageId.make(identity),
           threadId: thread.id,
           usageLimitContinuationOfRunId: latestRunId,
-          ...(recovery?.runId === latestRunId && recovery.requestId
-            ? { usageLimitRecoveryRequestId: recovery.requestId }
-            : {}),
+          ...(requestId ? { usageLimitRecoveryRequestId: requestId } : {}),
           text,
           ...(target === undefined ? {} : { modelSelection: target }),
           attachments: [],

@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { type ServerProvider } from "@t3tools/contracts/server";
 import { type UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
@@ -14,11 +14,13 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
-import { limitRecoveryCommand } from "../../orchestration-v2/usageLimitRecovery.ts";
+import {
+  limitRecoveryCommand,
+  MAX_OVERDUE_ARM_MS,
+} from "../../orchestration-v2/usageLimitRecovery.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { UsageLimitSourceExtension, UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import * as AccountPool from "./AccountPoolService.ts";
 import * as Failover from "./usageLimitFailoverHook.ts";
 
@@ -79,7 +81,9 @@ const provider = (
   ...(driver === codex ? { runtimePaths: { homePath: cmaHome, shadowHomePath: null } } : {}),
 });
 
-const candidate: ProjectionLimitRecoveryCandidate = {
+type Candidate = Failover.PoolCandidate;
+const candidate: Candidate = {
+  latestRunModel: model,
   id: ThreadId.make("thread:limited"),
   providerInstanceId: primary,
   status: "failed",
@@ -156,6 +160,13 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
                 }),
               getProviders: Effect.succeed(input.providers ?? []),
               streamChanges: Stream.empty,
+            }),
+            Layer.succeed(UsageLimitSourceExtension, {
+              read: () =>
+                Effect.sync(() => {
+                  input.refreshes?.push("refresh");
+                  return input.sources ?? [];
+                }),
             }),
             Layer.mock(UsageLimitSources)({
               current: Effect.succeed(input.sources ?? []),
@@ -254,7 +265,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           };
           expect(yield* resolve(poolThread)).toEqual({ command: null, earliestWakeAt: 59000 });
           const hook = yield* Failover.UsageLimitFailoverHook;
-          const check = (thread: ProjectionLimitRecoveryCandidate) =>
+          const check = (thread: Candidate) =>
             hook.resolveCommand(
               thread,
               { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
@@ -313,7 +324,9 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       },
       Effect.gen(function* () {
         const resolution = yield* resolve({ ...candidate, usageLimitResetAt: null });
-        expect(resolution.poolDispatch).toBe("switch");
+        expect(commands).toEqual([]);
+        assert(typeof resolution.poolDispatch === "object");
+        expect(yield* resolution.poolDispatch.activate).toBe(true);
         expect(resolution.command).toMatchObject({
           type: "message.dispatch",
           commandId: "limit-failover:thread:limited:run:limited",
@@ -371,6 +384,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         const resolution = yield* resolve({
           ...candidate,
           latestRunId: RunId.make("run:antigravity-claude"),
+          latestRunModel: "claude-opus-5-5",
           modelSelection: { instanceId: primary, model: "claude-opus-5-5" },
         });
 
@@ -405,6 +419,19 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         text: "Continue where you left off.",
       });
       expect(commands).toEqual([]);
+      const rearmed = yield* resolve({
+        ...candidate,
+        limitRecovery: {
+          runId: candidate.latestRunId!,
+          autoResume: true,
+          resetAt: iso(now),
+          requestId: CommandId.make("rearm"),
+        },
+      });
+      expect(rearmed.command).toMatchObject({
+        commandId: "limit-retry:thread:limited:run:limited:rearm",
+        messageId: "limit-retry:thread:limited:run:limited:rearm",
+      });
       const failedAgain = yield* resolve({
         ...candidate,
         latestRunId: RunId.make("run:retry-failed"),
@@ -414,13 +441,28 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         type: "message.dispatch",
         text: "Continue where you left off. (Switched account after hitting usage limit.)",
       });
+      assert(typeof failedAgain.poolDispatch === "object");
+      expect(yield* failedAgain.poolDispatch.activate).toBe(true);
       expect(commands).toEqual(["switch 2", "unpin"]);
-      expect(refreshes).toEqual(["refresh", "refresh"]);
+      expect(refreshes).toEqual(["refresh", "refresh", "refresh"]);
     });
     const stale = Effect.gen(function* () {
       const resolution = yield* resolve();
       expect(resolution.command).toMatchObject({
         commandId: "limit-failover:thread:limited:run:limited",
+      });
+      const rearmed = yield* resolve({
+        ...candidate,
+        limitRecovery: {
+          runId: candidate.latestRunId!,
+          autoResume: true,
+          resetAt: iso(now),
+          requestId: CommandId.make("rearm"),
+        },
+      });
+      expect(rearmed.command).toMatchObject({
+        commandId: "limit-failover:thread:limited:run:limited:rearm",
+        messageId: "limit-failover:thread:limited:run:limited:rearm",
       });
     });
     return Effect.all([
@@ -464,6 +506,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         for (const instanceId of [primary, other]) {
           const resolution = yield* resolve({
             ...candidate,
+            providerInstanceId: instanceId,
             modelSelection: { instanceId, model },
             latestRunId: RunId.make(instanceId),
           });
@@ -476,6 +519,21 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       }),
     );
   });
+
+  it.effect("leaves a changed model to ordinary timed recovery", () =>
+    withPool(
+      {
+        providers: [
+          provider(claude, primary, usage(100, 30_000)),
+          provider(claude, backup, usage(5, 20_000)),
+        ],
+      },
+      Effect.gen(function* () {
+        const changed = { ...candidate, latestRunModel: "previous-model" };
+        expect((yield* resolve(changed)).command).toEqual(limitRecoveryCommand(changed, true, now));
+      }),
+    ),
+  );
 
   it.effect("hands off to a compatible instance with the same model slug", () =>
     withPool(
@@ -556,10 +614,30 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         ],
       },
       Effect.gen(function* () {
+        const wake = Date.parse(candidate.usageLimitResetAt!) + MAX_OVERDUE_ARM_MS + 1;
+        const longSnooze = { ...candidate, snoozedUntil: DateTime.makeUnsafe(wake) };
+        const { command } = yield* resolve(longSnooze);
+        assert(command?.type === "thread.metadata.update" && command.limitRecovery);
+        expect(
+          limitRecoveryCommand(
+            {
+              ...longSnooze,
+              limitRecovery: {
+                ...command.limitRecovery,
+                autoResume: command.limitRecovery.autoResume === true,
+              },
+            },
+            true,
+            wake,
+          )?.type,
+        ).toBe("message.dispatch");
         const thread = { ...candidate, snoozedUntil: DateTime.makeUnsafe(5_000) };
-        expect(yield* resolve(thread)).toEqual({ command: null, earliestWakeAt: 5_000 });
+        expect(yield* resolve(thread)).toEqual({
+          command: limitRecoveryCommand(thread, true, now),
+          earliestWakeAt: 5_000,
+        });
         const hook = yield* Failover.UsageLimitFailoverHook;
-        const attempt = (candidate: ProjectionLimitRecoveryCandidate) =>
+        const attempt = (candidate: Candidate) =>
           hook.resolveCommand(
             candidate,
             { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },

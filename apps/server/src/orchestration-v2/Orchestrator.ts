@@ -1,4 +1,7 @@
-import { PoolRecoveryDispatch } from "../fork/accountPool/usageLimitFailoverHook.ts";
+import {
+  activatePoolRoute,
+  PoolRecoveryDispatch,
+} from "../fork/accountPool/usageLimitFailoverHook.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -6124,6 +6127,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !Number.isFinite(resetMs) ||
         thread.archivedAt !== null ||
         run?.id !== command.limitRecovery.runId ||
+        (poolReset && thread.modelSelection.model !== run.modelSelection.model) ||
         (!poolReset && !matchesPersistedRecovery && resetAt !== command.limitRecovery.resetAt) ||
         projection.runtimeRequests.some((request) => request.status === "pending")
       ) {
@@ -8912,7 +8916,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
-      const immediateSwitch = poolDispatch === "switch" || poolReady;
+      const immediateSwitch =
+        typeof poolDispatch === "object" || poolDispatch === "switch" || poolReady;
       const snoozed =
         projection.thread.snoozedUntil != null &&
         DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now);
@@ -8930,7 +8935,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? (recovery?.runId === run.id ? recovery.requestId : undefined) !==
               command.usageLimitRecoveryRequestId ||
             (recovery?.runId === run.id && !recovery.autoResume) ||
-            (yield* stopReachedRun(command, command.threadId, run.id))
+            projection.thread.modelSelection.model !== run.modelSelection.model ||
+            (command.usageLimitRecoveryRequestId === undefined &&
+              (yield* stopReachedRun(command, command.threadId, run.id)))
           : !recovery?.autoResume ||
             recovery.requestId !== command.usageLimitRecoveryRequestId ||
             recovery.runId !== run.id ||
@@ -20162,6 +20169,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         sequence: resultSequence,
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
+    }
+    // fork hook: run only after the locked decision accepted this delivery, outside the database transaction.
+    if (
+      command.type === "message.dispatch" &&
+      command.usageLimitContinuationOfRunId !== undefined
+    ) {
+      yield* activatePoolRoute(command.messageId, plan.events).pipe(mapDispatchError(command));
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
