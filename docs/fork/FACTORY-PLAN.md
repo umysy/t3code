@@ -1,6 +1,6 @@
 # Factory in T3: work plan
 
-Status: second version, on `v0.1.18-fork.1` (3830cd82b7), after a first review. Delete this file when the work is merged; what stays true moves to `MAINTENANCE.md`.
+Status: third version, on `v0.1.18-fork.1` (3830cd82b7), after two reviews. Delete this file when the work is merged; what stays true moves to `MAINTENANCE.md`.
 
 ## What the user wants
 
@@ -16,7 +16,7 @@ Decided by the user: T3 may close a program by itself once it is surely unused, 
 
 ## Principles
 
-- **Agreed, not guessed.** T3 closes by itself only a command whose agreed time is over (`keep.afterwards = "close"`). Quiet CPU, missing connections, age and memory pressure never make a program closable. Everything else that is left open is shown, and the user closes it with one click.
+- **Agreed, not guessed.** T3 closes by itself only a command whose time is over and that the user agreed to close then (`keep.by = "user"`, `keep.afterwards = "close"`). From an agent, `close` is a proposal, which the page shows with one button to agree. Its thread cannot know who else uses a program, and nothing measurable proves that nobody does. Quiet CPU, missing connections, age and memory pressure never make a program closable. Everything else that is left open is shown, and the user closes it with one click.
 - **Owned, not assumed.** Only a command that one thread's agent certainly started can be closed. Agent roots, MCP servers, shared sessions and anything unresolved are shown as protected. `ProviderSessionManager` alone ends sessions.
 - **One gate.** Every close, whoever asks, goes through `decideClose` in `rules.ts`, and again right before the program is ended. Work on one program is serialized.
 - **Unknown is an answer.** Unreadable is never zero, idle, ended or empty.
@@ -29,15 +29,15 @@ A cause of the user's problem is in the code already: `ProviderSessionManager.ts
 
 ## How the open points are settled
 
-1. **Busy** is `busy | idle | unknown` from server-side run records (queued and held ones included), active subagents, pending requests, pending background tasks and delegated work. A read that fails is `unknown`. A schedule in the future does not count.
+1. **Busy** is `busy | idle | unknown` from server-side run records (queued and held ones included), active subagents, pending requests, pending background tasks and delegated work. A read that fails is `unknown`. A schedule in the future does not count. That the program itself runs does not count either: `CodexAdapter.ts` reports any living shell descendant as background work, and taken over as it is, that would hold every forgotten program open for ever.
 2. **Quiet is no reason to close.** `listening` is shown, so that the user can judge.
-3. **Reminder.** The page shows a program left open at once. The agent is told in the next turn that its thread has anyway, once per episode, in one line for all its programs. No turn is started for it. The line offers `t3_program_close` and `t3_program_keep`.
+3. **Reminder.** The page shows a program left open at once, and agents have the tools. A reminder inside an agent's next turn is left for later: it reaches into every provider's prompts.
 4. **Agent roots** are never closed from here.
 5. **Escapes.** Coverage is partial by nature. What is outside a job is not listed. Folder guesses are left out of this version.
 6. **Storage** is one SQLite file, `<state dir>/fork/programs.sqlite`, with keeps, requests, investigations and the bounded log.
 7. **Other systems** answer `coverage: "unsupported"`. Offices and thread navigation work everywhere.
 
-A keep also holds its session: `ProviderSessionManager` treats a valid keep as pending work, up to its `until`.
+**Two different questions, two answers.** "Does the thread work?" decides `busy`. "Would ending the session end a program that was promised to stay?" is `holdsSession`: it covers a valid keep, the grace after it, a program that is due, and a close from before it begins until its result is known. The idle release and the close take the same lock on the session, so neither can start inside the other. `ProviderSessionManager` treats it like `processBound`, without its four hour limit, in the idle release and where a single thread is unloaded.
 
 ## Ownership evidence
 
@@ -49,9 +49,11 @@ A keep also holds its session: `ProviderSessionManager` treats a valid keep as p
 1. `AgentScope`: keep `shared` in `windowsJobs()`, tell a failed job read from an empty one, and know every root that `hold` added. A test with two roots in one job.
 2. `ProgramService` complete with policy, serialization, episodes, the supervisor and actor binding, over two interfaces with in-memory fixtures:
    - `ProgramSource`: `sample` (commands with evidence, use, listening; or failed) and `end(id, revalidate)`; `projectUse`.
+     A program is the topmost marked shell and all its descendants in the job. Its id is that shell's, and stays when the shell ends while others run on. A new descendant joins it. `end` gets the id only: the source reads the members anew, opens each, checks creation time, membership and mark on that same handle, calls `revalidate` once right before the first is ended, and answers `incomplete` for any that it skipped.
    - `ProgramStore`: keeps, requests, investigations, log.
 3. RPCs `programs.subscribe`, `.log`, `.keep`, `.close`, `.decide`, `.investigate`; permissions, authorization, instrumentation, `ws.ts`; client-runtime atoms and commands, each bound to its environment.
-4. The lifecycle hooks: thread state, the line in the next turn, the keep in `ProviderSessionManager`.
+4. The lifecycle hooks: thread state, and `holdsSession` in `ProviderSessionManager`. Tests: a keep longer than four hours, the grace, a shared session with two threads, and an idle release that meets a close in progress.
+   **Evidence from the adapters**, as one interface that B only consumes: for a job, the marked shell processes as pid with creation time, their native thread, the T3 thread it maps to, or that reading failed. `CodexAdapter.ts` and `ClaudeAdapter.ts` fill it.
 5. `/_chat/factory` as a full utility page (`mainAppLocation.ts`), sidebar entry, `navigationEntries.ts`, `SidebarNavigationSettings.tsx`, command palette, route tree, translations of all page texts, lazy page with a placeholder.
 6. The registration of an agent toolkit with its tool definitions. Mutations refuse linked and unscoped callers.
 7. Typed fixtures of a snapshot and a log that A, B and C all use.
@@ -72,6 +74,6 @@ Shared checkout `F:/DevDeskWork/worktrees/t3-42`, branch `devdesk/factory`. A, B
 
 On a throwaway T3 home with a test agent:
 
-1. A thread leaves a server running. The page shows it, the next turn mentions it, it survives any quiet time and pressure, and one click closes it.
-2. A second one was registered with `close`: it is closed after its time and the grace (shortened for the test), and its session is let go.
+1. A thread leaves a server running. The page shows it, it survives any quiet time, and one click closes it.
+2. A second one was proposed by its agent with `close`, and the user agreed: it is closed after its time and the grace (shortened for the test), and its session is let go.
 3. The log tells all of it, and the other programs of the computer are the same as before.

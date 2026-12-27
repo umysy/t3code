@@ -48,7 +48,7 @@ export const ProgramKeep = Schema.Struct({
   purpose: Purpose,
   until: IsoDateTime,
   by: Schema.Literals(["user", "agent"]),
-  /** `close` is the only thing that lets T3 close a program by itself. */
+  /** `close` lets T3 close it by itself. From an agent it is a proposal, which the page puts to the user. */
   afterwards: Schema.Literals(["close", "ask"]),
 });
 export type ProgramKeep = typeof ProgramKeep.Type;
@@ -132,7 +132,7 @@ export const ProgramActor = Schema.Union([
 export type ProgramActor = typeof ProgramActor.Type;
 
 export const ProgramCloseResult = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("closed"), freedBytes: Schema.NullOr(NonNegativeInt) }),
+  Schema.Struct({ kind: Schema.Literal("closed") }),
   Schema.Struct({ kind: Schema.Literal("already-ended") }),
   /** Some of it still runs or could not be checked. */
   Schema.Struct({ kind: Schema.Literal("incomplete"), left: Schema.NullOr(NonNegativeInt) }),
@@ -148,8 +148,6 @@ export const ProgramAction = Schema.Union([
   /** First seen. T3 looks every few seconds, so a short program may never be. */
   Schema.Struct({ kind: Schema.Literal("observed") }),
   Schema.Struct({ kind: Schema.Literal("left-open") }),
-  /** The agent was told in a turn that it had anyway. */
-  Schema.Struct({ kind: Schema.Literal("reminded") }),
   Schema.Struct({ kind: Schema.Literal("kept"), keep: ProgramKeep }),
   Schema.Struct({
     kind: Schema.Literal("close"),
@@ -177,6 +175,7 @@ export const ProgramLogEntry = Schema.Struct({
   owner: ProgramOwner,
   actor: ProgramActor,
   action: ProgramAction,
+  /** When it was last measured before this, not what closing it gave back. */
   memoryBytes: Schema.NullOr(NonNegativeInt),
 });
 export type ProgramLogEntry = typeof ProgramLogEntry.Type;
@@ -208,6 +207,12 @@ export const ProgramDecideInput = Schema.Struct({
   approve: Schema.Boolean,
 });
 export type ProgramDecideInput = typeof ProgramDecideInput.Type;
+
+export const ProgramDecideResult = Schema.Union([
+  ProgramCloseResult,
+  Schema.Struct({ kind: Schema.Literal("declined") }),
+]);
+export type ProgramDecideResult = typeof ProgramDecideResult.Type;
 
 export const ProgramInvestigateInput = Schema.Struct({ program: ProgramId });
 export type ProgramInvestigateInput = typeof ProgramInvestigateInput.Type;

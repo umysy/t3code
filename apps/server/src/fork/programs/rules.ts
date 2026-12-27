@@ -1,40 +1,52 @@
-import type { ProgramActor, ProgramKeep, ProgramOwner, ProgramState } from "@t3tools/contracts/programs";
+import type {
+  ProgramActor,
+  ProgramKeep,
+  ProgramOwner,
+  ProgramState,
+} from "@t3tools/contracts/programs";
 
-import type { PressureLevel } from "../memoryPressure/pressure.ts";
-
-const MINUTE = 60_000;
-
-/**
- * How long a program whose time is over stays, so that its thread can take it up again. Pressure
- * makes this shorter. It never decides which programs may be closed.
- */
-const GRACE_MS: Record<PressureLevel, number> = {
-  ok: 10 * MINUTE,
-  tight: 3 * MINUTE,
-  critical: MINUTE,
-};
+/** How long a program whose time is over stays, so that its thread can take it up again. */
+export const GRACE_MS = 10 * 60_000;
 
 export interface ProgramFacts {
   readonly owner: ProgramOwner;
-  /** `unknown` when a run, a subagent or background work could not be read. */
+  /**
+   * Whether the thread works. That the program itself still runs is not work, or it would hold
+   * itself open. `unknown` when a run, a subagent or background work could not be read.
+   */
   readonly thread: "busy" | "idle" | "unknown";
   /** Since when the thread is idle without a gap in what T3 saw. */
   readonly idleSince: number | null;
   readonly keep: ProgramKeep | null;
+  /** From before a close begins until its result is known. */
+  readonly closing: boolean;
 }
+
+const keepHolds = (keep: ProgramKeep | null, now: number): keep is ProgramKeep =>
+  keep !== null && Date.parse(keep.until) > now;
+
+const keptByUser = (facts: ProgramFacts, now: number) =>
+  keepHolds(facts.keep, now) && facts.keep.by === "user";
+
+/**
+ * Only the user can agree that a program ends after its time. Its thread cannot know who else uses
+ * it, and nothing that can be measured proves that nobody does.
+ */
+const closeAgreed = ({ keep }: ProgramFacts) =>
+  keep?.by === "user" && keep.afterwards === "close";
 
 export function programState(facts: ProgramFacts, now: number): ProgramState {
   if (facts.owner.kind !== "command") return "protected";
   if (facts.thread === "busy") return "in-use";
-  if (facts.keep !== null && Date.parse(facts.keep.until) > now) return "kept";
+  if (keepHolds(facts.keep, now)) return "kept";
   if (facts.thread === "unknown" || facts.idleSince === null) return "unknown";
-  return facts.keep?.afterwards === "close" ? "closing-soon" : "left-open";
+  return closeAgreed(facts) ? "closing-soon" : "left-open";
 }
 
 /** When T3 closes it by itself, or null for never. Being quiet is no reason: a server waits. */
-export function closesAt(facts: ProgramFacts, pressure: PressureLevel, now: number): number | null {
+export function closesAt(facts: ProgramFacts, now: number): number | null {
   if (programState(facts, now) !== "closing-soon") return null;
-  return Math.max(Date.parse(facts.keep!.until), facts.idleSince!) + GRACE_MS[pressure];
+  return Math.max(Date.parse(facts.keep!.until), facts.idleSince!) + GRACE_MS;
 }
 
 export type CloseDecision =
@@ -43,19 +55,32 @@ export type CloseDecision =
   | { readonly refused: "protected" | "kept-by-user" | "in-use" | "unknown" };
 
 /** Every close goes through here, and again right before the program is ended. */
-export function decideClose(
-  actor: ProgramActor,
-  facts: ProgramFacts,
-  pressure: PressureLevel,
-  now: number,
-): CloseDecision {
-  const { owner, keep } = facts;
-  if (owner.kind !== "command") return { refused: "protected" };
+export function decideClose(actor: ProgramActor, facts: ProgramFacts, now: number): CloseDecision {
+  if (facts.owner.kind !== "command") return { refused: "protected" };
   if (actor.kind === "user") return "close";
-  const state = programState(facts, now);
-  if (state === "kept" && keep?.by === "user") return { refused: "kept-by-user" };
-  if (actor.kind === "agent") return actor.threadId === owner.threadId ? "close" : "ask";
-  const at = closesAt(facts, pressure, now);
-  if (at !== null && at <= now) return "close";
-  return { refused: state === "unknown" ? "unknown" : "in-use" };
+  if (keptByUser(facts, now)) return { refused: "kept-by-user" };
+  if (facts.thread === "unknown") return { refused: "unknown" };
+  // An agent ends its own programs mostly while it works.
+  if (actor.kind === "agent") return actor.threadId === facts.owner.threadId ? "close" : "ask";
+  const at = closesAt(facts, now);
+  return at !== null && at <= now ? "close" : { refused: "in-use" };
+}
+
+/** An agent speaks for its own programs, and never over what the user said. */
+export function mayKeep(actor: ProgramActor, facts: ProgramFacts, now: number): boolean {
+  if (facts.owner.kind !== "command" || actor.kind === "t3") return false;
+  if (actor.kind === "user") return true;
+  return actor.threadId === facts.owner.threadId && !keptByUser(facts, now);
+}
+
+/**
+ * Whether ending the session would break a promise or cut into a close, because it ends the program
+ * too. This holds the session's process and is not work of the thread. A program that is due stays
+ * covered until it is closed, so the session cannot end it first and leave it out of the log.
+ */
+export function holdsSession(facts: ProgramFacts, now: number): boolean {
+  if (facts.owner.kind !== "command") return false;
+  return (
+    facts.closing || keepHolds(facts.keep, now) || programState(facts, now) === "closing-soon"
+  );
 }
