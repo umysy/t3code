@@ -42,23 +42,25 @@ export function memoryStore(): ProgramStore {
         intents.add(id);
         return id;
       }),
-    write: ({ entry, request, removeRequest, investigation, intent }) =>
+    write: (...changes) =>
       Effect.sync(() => {
-        const { action, program } = entry;
-        if (action.kind === "kept") keeps.set(key(program), action.keep);
-        if (
-          action.kind === "ended" ||
-          (action.kind === "close" &&
-            (action.result.kind === "closed" || action.result.kind === "already-ended"))
-        )
-          keeps.delete(key(program));
-        if (request) requests.set(request.id, request);
-        if (removeRequest) requests.delete(removeRequest);
-        if (intent) intents.delete(intent);
-        if (investigation && action.kind === "investigation" && action.threadId)
-          investigations.set(action.threadId, investigation);
-        entries.unshift({ ...entry, seq: ++seq });
-        if (entries.length > 1000) entries.pop();
+        for (const { entry, request, removeRequest, investigation, intent } of changes) {
+          const { action, program } = entry;
+          if (action.kind === "kept") keeps.set(key(program), action.keep);
+          if (
+            action.kind === "ended" ||
+            (action.kind === "close" &&
+              (action.result.kind === "closed" || action.result.kind === "already-ended"))
+          )
+            keeps.delete(key(program));
+          if (request) requests.set(request.id, request);
+          if (removeRequest) requests.delete(removeRequest);
+          if (intent) intents.delete(intent);
+          if (investigation && action.kind === "investigation" && action.threadId)
+            investigations.set(action.threadId, investigation);
+          entries.unshift({ ...entry, seq: ++seq });
+          if (entries.length > 1000) entries.pop();
+        }
       }),
     forgetRequest: (id) =>
       Effect.sync(() => {

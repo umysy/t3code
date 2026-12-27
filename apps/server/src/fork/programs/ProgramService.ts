@@ -9,7 +9,15 @@ import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Projection from "../../orchestration-v2/ProjectionStore.ts";
-import { key, type Dependencies, type Observation, type Records } from "./ports.ts";
+import type { ReadySample } from "./source/source.ts";
+import {
+  key,
+  type Entry,
+  type Dependencies,
+  type Change,
+  type Observation,
+  type Records,
+} from "./ports.ts";
 import {
   GRACE_MS,
   decideClose,
@@ -57,6 +65,67 @@ export const make = Effect.fn("ProgramService.make")(function* ({
   const live = yield* SubscriptionRef.make(empty("starting", yield* Clock.currentTimeMillis));
   let lastSeen: readonly Observation[] = [];
   const previous = new Map<string, Observation>();
+  const restoreBy = (yield* Clock.currentTimeMillis) + 60_000;
+  let restored = false;
+  const pending = new Map<string, { entry: Entry; sessions: Set<string> }>();
+  const restore = Effect.fn("Programs.restore")(function* (result: ReadySample, now: number) {
+    if (restored || (result.unread?.size && now < restoreBy)) return;
+    const history: Partial<Store.History> = store;
+    if (history.previous) previous.clear();
+    if (history.previous && result.unread?.size) {
+      const entries = yield* history.previous;
+      yield* Store.restore(
+        { ...store, previous: Effect.succeed(entries) },
+        result,
+        iso(now),
+        previous,
+      );
+      for (const entry of entries) {
+        const id = key(entry.program);
+        if (previous.has(id)) continue;
+        // The history has no session id. Only exclude a job if we know its PID list.
+        const sessions = new Set(
+          [...result.unread].filter(
+            (session) => result.unreadPids?.get(session)?.has(entry.program.pid) ?? true,
+          ),
+        );
+        pending.set(id, { entry, sessions });
+      }
+    } else yield* Store.restore(store, result, iso(now), previous);
+    restored = true;
+  });
+  const observed = (p: Observation, now: number): Change => ({
+    entry: { ...details(p, t3, now), action: { kind: "observed" } },
+  });
+  interface Batch {
+    changes: Change[];
+    next: Map<string, Observation>;
+  }
+  const record = Effect.fn("Programs.record")(function* (
+    p: Observation,
+    change: Change,
+    batch?: Batch,
+  ) {
+    const active = batch?.next ?? previous;
+    const changes: Change[] = [];
+    const id = key(p.id);
+    if (!active.has(id) && p.owner.kind === "command" && change.entry.action.kind !== "explained") {
+      const history: Partial<Store.History> = store;
+      const survived =
+        pending.has(id) ||
+        (!restored &&
+          history.previous &&
+          (yield* history.previous).some((e) => key(e.program) === id));
+      if (!survived) changes.push(observed(p, yield* Clock.currentTimeMillis));
+    }
+    changes.push(change);
+    if (batch) batch.changes.push(...changes);
+    else {
+      yield* store.write(...changes);
+      pending.delete(id);
+    }
+    if (p.owner.kind === "command" && change.entry.action.kind !== "explained") active.set(id, p);
+  });
   const idle = new Map<ThreadId, number>();
   const episodes = new Map<string, { state: P.ProgramState; since: string }>();
   const closing = new Set<string>();
@@ -79,8 +148,19 @@ export const make = Effect.fn("ProgramService.make")(function* ({
   });
   const sample = Effect.fn("Programs.sample")(function* () {
     const result = yield* source.sample;
-    if (result.coverage === "ready") lastSeen = result.programs;
-    else {
+    if (result.coverage === "ready") {
+      if (result.unread?.size) {
+        const retained = new Map<string, Observation>();
+        for (const p of [...previous.values(), ...lastSeen])
+          if (result.unread.has(p.sessionId))
+            retained.set(key(p.id), { ...p, cpuPercent: null, memoryBytes: null, listening: null });
+        for (const p of result.programs)
+          if (!result.unread.has(p.sessionId)) retained.set(key(p.id), p);
+        lastSeen = [...retained.values()];
+        return { ...result, programs: lastSeen };
+      }
+      lastSeen = result.programs;
+    } else {
       idle.clear();
       episodes.clear();
     }
@@ -90,13 +170,17 @@ export const make = Effect.fn("ProgramService.make")(function* ({
     const result = yield* sample();
     if (result.coverage !== "ready")
       return yield* failure(result.coverage === "unsupported" ? "unsupported" : "failed");
-    return result.programs.find((p) => key(p.id) === key(id));
+    const p = result.programs.find((p) => key(p.id) === key(id));
+    if (result.unread?.size && (!p || result.unread.has(p.sessionId)))
+      return yield* failure("failed");
+    return p;
   });
   const perform = Effect.fn("Programs.close")(function* (
     actor: P.ProgramActor,
     p: Observation,
     reason: string,
     request?: P.ProgramRequest,
+    batch?: Batch,
   ): Effect.fn.Return<P.ProgramCloseResult, P.ProgramError> {
     const current = yield* facts(p, yield* store.read);
     const now = yield* Clock.currentTimeMillis;
@@ -169,17 +253,22 @@ export const make = Effect.fn("ProgramService.make")(function* ({
         closing.delete(id);
       }
     } else return yield* failure("not-allowed");
-    yield* store.write({
-      entry: {
-        ...details(p, actor, yield* Clock.currentTimeMillis),
-        action: { kind: "close", reason, result },
+    yield* record(
+      p,
+      {
+        entry: {
+          ...details(p, actor, yield* Clock.currentTimeMillis),
+          action: { kind: "close", reason, result },
+        },
+        ...(asked ? { request: asked } : {}),
+        ...(request ? { removeRequest: request.id } : {}),
+        ...(intent ? { intent } : {}),
       },
-      ...(asked ? { request: asked } : {}),
-      ...(request ? { removeRequest: request.id } : {}),
-      ...(intent ? { intent } : {}),
-    });
+      batch,
+    );
     if (result.kind === "closed" || result.kind === "already-ended") {
-      previous.delete(key(p.id));
+      (batch?.next ?? previous).delete(key(p.id));
+      lastSeen = lastSeen.filter((row) => key(row.id) !== key(p.id));
       episodes.delete(key(p.id));
     }
     return result;
@@ -193,48 +282,82 @@ export const make = Effect.fn("ProgramService.make")(function* ({
           yield* SubscriptionRef.set(live, empty(result.coverage, now));
         return;
       }
+      yield* restore(result, now);
       const records = yield* store.read;
       const seen = new Set(result.programs.map((p) => key(p.id)));
-      for (const [id, p] of previous)
-        if (!seen.has(id)) {
-          yield* store.write({ entry: { ...details(p, t3, now), action: { kind: "ended" } } });
-          previous.delete(id);
-          episodes.delete(id);
+      const changes: Change[] = [];
+      const next = new Map(previous);
+      const settled: string[] = [];
+      if (pending.size) {
+        const liveById = new Map(result.programs.map((p) => [key(p.id), p]));
+        for (const [id, { entry, sessions }] of pending) {
+          const current = liveById.get(id);
+          if (current) next.set(id, current);
+          else {
+            for (const session of sessions)
+              if (!result.unread?.has(session)) sessions.delete(session);
+            if (sessions.size) continue;
+            changes.push({
+              entry: { ...entry, at: iso(now), actor: t3, action: { kind: "ended" } },
+            });
+          }
+          settled.push(id);
         }
+      }
+      for (const [id, p] of previous)
+        if (!seen.has(id) && !result.unread?.has(p.sessionId)) {
+          changes.push({ entry: { ...details(p, t3, now), action: { kind: "ended" } } });
+          next.delete(id);
+        }
+      for (const id of episodes.keys()) if (!seen.has(id)) episodes.delete(id);
       const programs: P.Program[] = [];
       const threads = new Set<ThreadId>();
+      const due: Observation[] = [];
       for (const p of result.programs) {
         const id = key(p.id);
-        if (!previous.has(id))
-          yield* store.write({ entry: { ...details(p, t3, now), action: { kind: "observed" } } });
-        previous.set(id, p);
         if (p.owner.kind === "command") threads.add(p.owner.threadId);
+        // Thread work is read independently of the job. A busy or unknown interval still resets grace.
         const f = yield* facts(p, records);
-        const state = programState(f, now);
-        if (state === "left-open" || state === "closing-soon") {
-          if (episodes.get(id)?.state !== state) {
-            if (state === "left-open")
-              yield* store.write({
-                entry: { ...details(p, t3, now), action: { kind: "left-open" } },
-              });
-            episodes.set(id, { state, since: iso(now) });
-          }
-        } else episodes.delete(id);
-        const due = closesAt(f, now);
-        if (due !== null && due <= now) {
-          const outcome = yield* perform(t3, p, "Agreed keep expired");
-          if (outcome.kind === "closed" || outcome.kind === "already-ended") {
-            seen.delete(id);
-            continue;
-          }
-        }
+        const unread = result.unread?.has(p.sessionId);
+        const state = unread ? "unknown" : programState(f, now);
         const { sessionId: _, ...wire } = p;
+        if (!unread) {
+          const transition = state === "left-open" && episodes.get(id)?.state !== state;
+          if (
+            restored &&
+            p.owner.kind === "command" &&
+            !next.has(id) &&
+            (transition || now - p.id.startTimeMs >= 60_000)
+          ) {
+            changes.push(observed(p, now));
+            next.set(id, p);
+          }
+          if (next.has(id)) next.set(id, p);
+          if (state === "left-open" || state === "closing-soon") {
+            if (episodes.get(id)?.state !== state) {
+              if (transition && restored)
+                changes.push({ entry: { ...details(p, t3, now), action: { kind: "left-open" } } });
+              if (restored || state === "closing-soon")
+                episodes.set(id, { state, since: iso(now) });
+            }
+          } else episodes.delete(id);
+          const at = closesAt(f, now);
+          if (at !== null && at <= now) due.push(p);
+        }
         programs.push({ ...wire, state, since: episodes.get(id)?.since ?? null, keep: f.keep });
       }
+      for (const p of due) {
+        const outcome = yield* perform(t3, p, "Agreed keep expired", undefined, { next, changes });
+        if (outcome.kind === "closed" || outcome.kind === "already-ended") seen.delete(key(p.id));
+      }
+      if (changes.length) yield* store.write(...changes);
+      for (const id of settled) pending.delete(id);
+      previous.clear();
+      for (const [id, p] of next) previous.set(id, p);
       for (const id of idle.keys()) if (!threads.has(id)) idle.delete(id);
       const requests: P.ProgramRequest[] = [];
       for (const r of records.requests.values()) {
-        if (!(Date.parse(r.expiresAt) > now) || !seen.has(key(r.program)))
+        if (!(Date.parse(r.expiresAt) > now) || (!seen.has(key(r.program)) && !result.unread?.size))
           yield* store.forgetRequest(r.id);
         else requests.push(r);
       }
@@ -242,7 +365,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
       yield* SubscriptionRef.set(live, {
         coverage: "ready",
         sampledAt: iso(now),
-        programs,
+        programs: programs.filter((p) => seen.has(key(p.id))),
         requests,
         projects,
       });
@@ -272,7 +395,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
           for (const p of result.coverage === "ready" ? result.programs : lastSeen) {
             if (p.sessionId !== sessionId) continue;
             if (threadId && p.owner.kind === "command" && p.owner.threadId !== threadId) continue;
-            if (result.coverage !== "ready") {
+            if (result.coverage !== "ready" || result.unread?.has(sessionId)) {
               const id = key(p.id);
               const keep = records.keeps.get(id);
               if (closing.has(id)) return true;
@@ -324,7 +447,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
           until: iso(now + input.minutes * 60000),
           by: who.kind,
         };
-      yield* store.write({
+      yield* record(p, {
         entry: { ...details(p, who, now), action: { kind: "kept", keep: value } },
       });
       episodes.delete(key(p.id));
@@ -352,7 +475,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
         return yield* failure("request-over");
       }
       if (input.approve) return yield* perform(actor, p, request.reason, request);
-      yield* store.write({
+      yield* record(p, {
         entry: {
           ...details(p, actor, now),
           action: { kind: "request-declined", request: request.id },
@@ -367,7 +490,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
       if (!p) return yield* failure("not-found");
       const result = yield* Effect.result(investigate(p, launch));
       const threadId = result._tag === "Success" ? result.success : null;
-      yield* store.write({
+      yield* record(p, {
         entry: {
           ...details(p, actor, yield* Clock.currentTimeMillis),
           action: { kind: "investigation", threadId },
@@ -381,7 +504,7 @@ export const make = Effect.fn("ProgramService.make")(function* ({
       if (actor?.kind !== "agent") return yield* failure("not-allowed");
       const p = (yield* store.read).investigations.get(actor.threadId);
       if (!p) return yield* failure("not-an-investigation");
-      yield* store.write({
+      yield* record(p, {
         entry: {
           ...details(p, actor, yield* Clock.currentTimeMillis),
           action: { kind: "explained", cause: input.cause, fix: input.fix },

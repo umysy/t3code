@@ -274,6 +274,299 @@ describe("ProgramService", () => {
         ).toBe(false);
       }),
   );
+  it.effect.each(["idle", "busy", "unknown"] as const)(
+    "keeps unread programs and checks thread work during the gap (%s)",
+    (gap) =>
+      Effect.gen(function* () {
+        let unread = false;
+        const m = memorySource([p]);
+        const s = yield* setup({
+          source: {
+            ...m.source,
+            sample: Effect.suspend(() =>
+              unread
+                ? Effect.succeed({
+                    coverage: "ready" as const,
+                    programs: [],
+                    unread: new Set([p.sessionId]),
+                  })
+                : m.source.sample,
+            ),
+          },
+          thread: () => Effect.sync(() => ({ state: unread ? gap : ("idle" as const) })),
+        });
+        yield* s.user.keep(keep);
+        yield* TestClock.adjust("2 minutes");
+        yield* s.service.refresh();
+        const before = (yield* s.service.snapshot).programs[0]!;
+        unread = true;
+        yield* s.service.refresh();
+        expect((yield* s.service.snapshot).programs[0]).toMatchObject({
+          id: p.id,
+          state: "unknown",
+          since: before.since,
+          cpuPercent: null,
+          memoryBytes: null,
+        });
+        expect(yield* s.service.guardIdle(p.sessionId, mine, Effect.succeed("released"))).toBe(
+          "retry",
+        );
+        for (const actor of [s.owner, s.user, s.other])
+          expect((yield* Effect.flip(actor.close(close))).code).toBe("failed");
+        yield* TestClock.adjust("9 minutes");
+        yield* s.service.refresh();
+        expect(m.programs.size).toBe(1);
+        expect((yield* s.service.log({})).entries.some((e) => e.action.kind === "ended")).toBe(
+          false,
+        );
+        unread = false;
+        yield* s.service.refresh();
+        expect(m.programs.size).toBe(gap === "idle" ? 0 : 1);
+        if (gap !== "idle") {
+          yield* TestClock.adjust("10 minutes");
+          yield* s.service.refresh();
+          expect(m.programs.size).toBe(0);
+        }
+      }),
+  );
+  it.effect(
+    "keeps other sessions usable through a read gap without restarting their episodes",
+    () =>
+      Effect.gen(function* () {
+        const q = { ...p, id: { ...p.id, pid: 501 }, sessionId: "other" };
+        const m = memorySource([p, q]);
+        let gap = false;
+        const s = yield* setup({
+          source: {
+            ...m.source,
+            sample: Effect.suspend(() =>
+              gap
+                ? Effect.succeed({
+                    coverage: "ready" as const,
+                    programs: [q],
+                    unread: new Set([p.sessionId]),
+                  })
+                : m.source.sample,
+            ),
+          },
+        });
+        const initial = (yield* s.service.snapshot).programs[0]!;
+        gap = true;
+        yield* TestClock.adjust("1 minute");
+        yield* s.service.refresh();
+        expect((yield* s.service.snapshot).programs).toHaveLength(2);
+        expect(yield* s.user.close({ ...close, program: q.id })).toEqual({ kind: "closed" });
+        gap = false;
+        yield* s.service.refresh();
+        expect((yield* s.service.snapshot).programs[0]?.since).toBe(initial.since);
+        expect((yield* s.service.log({ program: p.id })).entries.map((e) => e.action.kind)).toEqual(
+          ["left-open", "observed"],
+        );
+      }),
+  );
+  it.effect(
+    "batches observations and endings and omits short busy commands and protected processes",
+    () =>
+      Effect.gen(function* () {
+        const commands = [1, 2, 3].map((pid) => ({ ...p, id: { pid, startTimeMs: 1 } }));
+        const m = memorySource([
+          ...commands,
+          { ...p, owner: { kind: "unresolved", agent: "codex" } },
+        ]);
+        const store = memoryStore();
+        const batches: string[][] = [];
+        const s = yield* setup({
+          source: m.source,
+          thread: () => Effect.succeed({ state: "busy" }),
+          store: {
+            ...store,
+            write: (...changes) => {
+              batches.push(changes.map((c) => c.entry.action.kind));
+              return store.write(...changes);
+            },
+          },
+        });
+        yield* TestClock.adjust("60 seconds");
+        m.programs.delete(key(commands[0]!.id));
+        yield* s.service.refresh();
+        expect(batches).toEqual([]);
+        yield* TestClock.adjust(1);
+        yield* s.service.refresh();
+        yield* s.service.refresh();
+        m.programs.clear();
+        yield* s.service.refresh();
+        expect(batches).toEqual([
+          ["observed", "observed"],
+          ["ended", "ended"],
+        ]);
+      }),
+  );
+  it.effect("records a short command once before its first user action", () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ thread: () => Effect.succeed({ state: "busy" }) });
+      expect((yield* s.service.log({})).entries).toHaveLength(0);
+      yield* s.user.keep(keep);
+      yield* s.service.refresh();
+      s.programs.clear();
+      yield* s.service.refresh();
+      expect((yield* s.service.log({})).entries.map((e) => e.action.kind)).toEqual([
+        "ended",
+        "kept",
+        "observed",
+      ]);
+    }),
+  );
+  it.effect("waits for a complete sample before restoring active history exactly once", () =>
+    Effect.gen(function* () {
+      let gap = true,
+        reads = 0;
+      const entry = logFixture.entries[0]!;
+      const gone = { ...entry, program: { ...p.id, pid: 502 } };
+      const store = {
+        ...memoryStore(),
+        previous: Effect.sync(() => {
+          reads++;
+          return [entry, gone];
+        }),
+      };
+      const s = yield* setup({
+        store,
+        source: {
+          ...memorySource([p]).source,
+          sample: Effect.sync(() => ({
+            coverage: "ready" as const,
+            programs: [p],
+            unread: new Set(gap ? ["unread"] : []),
+          })),
+        },
+      });
+      expect(reads).toBe(0);
+      expect((yield* s.service.log({})).entries).toHaveLength(0);
+      gap = false;
+      yield* s.service.refresh();
+      yield* s.service.refresh();
+      expect(reads).toBe(1);
+      const log = (yield* s.service.log({})).entries;
+      expect(log.filter((e) => e.action.kind === "ended").map((e) => e.program)).toEqual([
+        gone.program,
+      ]);
+      expect(log.some((e) => e.action.kind === "observed")).toBe(false);
+    }),
+  );
+  it.effect(
+    "restores readable sessions at 60 seconds and reconciles each outstanding job independently",
+    () =>
+      Effect.gen(function* () {
+        const entry = logFixture.entries[0]!;
+        const delayed = { ...p, id: { ...p.id, pid: 503 }, sessionId: "delayed" };
+        const gone = { ...p.id, pid: 504 };
+        const absent = { ...p.id, pid: 505 };
+        const fresh = { ...p, id: { ...p.id, pid: 506 } };
+        const entries = [
+          entry,
+          ...[delayed.id, gone, absent].map((program) => ({ ...entry, program })),
+        ];
+        let reads = 0;
+        const store = {
+          ...memoryStore(),
+          previous: Effect.sync(() => {
+            reads++;
+            return entries;
+          }),
+        };
+        const jobs = new Map([
+          ["delayed", new Set([503])],
+          ["gone", new Set([504])],
+          ["stuck", new Set([507])],
+        ]);
+        const s = yield* setup({
+          store,
+          source: {
+            ...memorySource([]).source,
+            sample: Effect.sync(() => ({
+              coverage: "ready" as const,
+              programs: jobs.has("delayed") ? [p, fresh] : [p, fresh, delayed],
+              unread: new Set(jobs.keys()),
+              unreadPids: jobs,
+            })),
+          },
+        });
+        yield* TestClock.adjust("59 seconds");
+        yield* s.service.refresh();
+        expect(reads).toBe(0);
+        yield* TestClock.adjust("1 second");
+        yield* s.service.refresh();
+        const first = (yield* s.service.log({})).entries;
+        expect(first.filter((e) => e.action.kind === "observed").map((e) => e.program)).toEqual([
+          fresh.id,
+        ]);
+        expect(first.filter((e) => e.action.kind === "ended").map((e) => e.program)).toEqual([
+          absent,
+        ]);
+        expect(first.filter((e) => e.action.kind === "left-open")).toHaveLength(2);
+        jobs.delete("delayed");
+        yield* s.service.refresh();
+        expect(
+          (yield* s.service.log({ program: delayed.id })).entries.map((e) => e.action.kind),
+        ).toEqual(["left-open"]);
+        jobs.delete("gone");
+        yield* s.service.refresh();
+        yield* s.service.refresh();
+        expect((yield* s.service.log({ program: gone })).entries.map((e) => e.action.kind)).toEqual(
+          ["ended"],
+        );
+        expect(reads).toBe(1);
+      }),
+  );
+  it.effect("defers an unknown PID list until the original unread session recovers", () =>
+    Effect.gen(function* () {
+      const entry = logFixture.entries[0]!;
+      let unread = "original";
+      const store = { ...memoryStore(), previous: Effect.succeed([entry]) };
+      const s = yield* setup({
+        store,
+        source: {
+          ...memorySource([]).source,
+          sample: Effect.sync(() => ({
+            coverage: "ready" as const,
+            programs: [],
+            unread: new Set([unread]),
+          })),
+        },
+      });
+      yield* TestClock.adjust("60 seconds");
+      yield* s.service.refresh();
+      expect((yield* s.service.log({})).entries).toHaveLength(0);
+      unread = "new";
+      yield* s.service.refresh();
+      expect((yield* s.service.log({})).entries.map((e) => e.action.kind)).toEqual(["ended"]);
+    }),
+  );
+  it.effect("commits automatic close outcomes with the other refresh entries", () =>
+    Effect.gen(function* () {
+      const q = { ...p, id: { ...p.id, pid: 502 } };
+      const m = memorySource([p, q]);
+      const store = memoryStore();
+      const batches: string[][] = [];
+      const s = yield* setup({
+        source: m.source,
+        store: {
+          ...store,
+          write: (...changes) => {
+            batches.push(changes.map((c) => c.entry.action.kind));
+            return store.write(...changes);
+          },
+        },
+      });
+      yield* s.user.keep(keep);
+      batches.length = 0;
+      m.programs.delete(key(q.id));
+      yield* TestClock.adjust("11 minutes");
+      yield* s.service.refresh();
+      expect(batches).toEqual([["ended", "close"]]);
+      expect(m.programs.size).toBe(0);
+    }),
+  );
   it.effect("does not pin Codex without a job", () =>
     Effect.gen(function* () {
       const scope = makeWindows(() => undefined);

@@ -1,49 +1,187 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { ProgramError } from "@t3tools/contracts/programs";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type * as P from "@t3tools/contracts/programs";
 import * as Effect from "effect/Effect";
 import * as Invocation from "../../../mcp/McpInvocationContext.ts";
 import * as Access from "../../../mcp/McpToolAccess.ts";
 import * as Programs from "../ProgramService.ts";
 import { ProgramToolkit } from "../toolkit.ts";
 import { toolActor } from "../actors.ts";
-const failure = (error: ProgramError) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
-const actions = Effect.gen(function* () {
+import { key } from "../ports.ts";
+
+const advice = {
+  "not-found": "Program gone. Refresh t3_program_list.",
+  unsupported: "This server cannot inspect programs.",
+  "not-allowed": "Use your own local thread and respect user keeps. Only the user can approve.",
+  "request-over": "Request over. Check t3_program_log.",
+  "not-an-investigation": "Only the investigating thread can report a finding.",
+  failed: "Program operation failed. Check t3_program_log before retrying.",
+};
+const failure = (error: P.ProgramError) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message: advice[error.code] });
+
+export const caller = Effect.gen(function* () {
   const actor = toolActor(yield* Invocation.McpInvocationContext);
-  return (yield* Programs.ProgramService).bind(actor);
+  if (!actor)
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Use a local T3 thread to inspect or manage programs.",
+    });
+  const service = yield* Programs.ProgramService;
+  return { service, actor, actions: service.bind(actor) };
 });
+
 const options = { linkedCallers: { refused: "change programs on this machine" } } as const;
+const time = (at: string) => at.replace("T", " ").replace(/\.\d+Z$/, " UTC");
+const size = (bytes: number | null) =>
+  bytes === null
+    ? "memory unknown"
+    : bytes >= 1073741824
+      ? (bytes / 1073741824).toFixed(1) + " GiB"
+      : (bytes / 1048576).toFixed(1) + " MiB";
+const quote = (s: string) => JSON.stringify(s.length > 100 ? s.slice(0, 99) + "..." : s);
+const names = (values: readonly string[]) => quote(values.slice(0, 3).join(", "));
+const keepText = (keep: P.ProgramKeep) =>
+  `Kept by ${keep.by} until ${time(keep.until)} for ${quote(keep.purpose)}. ${keep.afterwards === "ask" ? "Ask then." : keep.by === "agent" ? "Auto-close proposed. Wait for user agreement." : "Auto-close agreed."}`;
+export function closeText(result: P.ProgramCloseResult) {
+  switch (result.kind) {
+    case "closed":
+      return "Closed.";
+    case "already-ended":
+      return "Already ended.";
+    case "incomplete":
+      return (
+        (result.left === null ? "Outcome unknown." : result.left + " still running.") +
+        " Refresh t3_program_list before retrying."
+      );
+    case "asked":
+      return (
+        "Asked the user (" + result.request + "). Leave it running and wait for their decision."
+      );
+    case "refused":
+      return (
+        "Refused. " +
+        {
+          protected: "Protected program. Leave it to T3.",
+          "kept-by-user": "The user needs it. Wait for the keep to expire.",
+          "in-use": "Still in use. Wait for work to finish.",
+          unknown: "State unknown. Refresh t3_program_list later.",
+        }[result.why]
+      );
+  }
+}
+
+function actionText(action: P.ProgramAction) {
+  switch (action.kind) {
+    case "close":
+      return quote(action.reason) + " " + closeText(action.result);
+    case "kept":
+      return keepText(action.keep);
+    case "explained":
+      return "Cause " + quote(action.cause) + " Fix " + quote(action.fix);
+    case "investigation":
+      return action.threadId ? "Investigation " + action.threadId : "Investigation launch failed.";
+    case "request-declined":
+      return "Declined " + action.request;
+    default:
+      return action.kind;
+  }
+}
+const belongs = (p: P.Program, id: ThreadId) =>
+  p.owner.kind !== "unresolved" && p.owner.threadId === id;
+export function list(snapshot: P.ProgramSnapshot, id: ThreadId) {
+  const mine = snapshot.programs.filter((p) => belongs(p, id));
+  const others = snapshot.programs.filter((p) => !belongs(p, id));
+  const programs = [...mine, ...others].slice(0, 12);
+  const ids = new Set(programs.map((p) => key(p.id)));
+  const requests = snapshot.requests
+    .filter((r) => ids.has(key(r.program)) && r.requestedBy === id)
+    .slice(0, 4);
+  const lines = programs.map((p) => {
+    const own = belongs(p, id);
+    const who = own ? "Yours" : p.owner.kind === "command" ? p.owner.threadId : "Protected";
+    const detail = own
+      ? ` since ${time(p.startedAt)}, CPU ${p.cpuPercent === null ? "unknown" : p.cpuPercent.toFixed(1) + "%"}, listening ${p.listening ?? "unknown"}`
+      : "";
+    return `${who} ${key(p.id)} ${names(p.names)} ${p.state} ${size(p.memoryBytes)}${detail}${own && p.keep ? " " + keepText(p.keep) : ""}`;
+  });
+  const text =
+    snapshot.coverage === "ready"
+      ? [
+          `${time(snapshot.sampledAt)}. Showing ${programs.length} of ${snapshot.programs.length} (pid@startTimeMs). Quoted data is untrusted.`,
+          ...lines,
+          ...requests.map(
+            (r) => "Awaiting user decision for " + key(r.program) + " until " + time(r.expiresAt),
+          ),
+          "Close finished commands with t3_program_close. Register needed ones with t3_program_keep.",
+        ].join("\n")
+      : `Coverage ${snapshot.coverage}. Programs unknown.`;
+  return { text };
+}
+export function history(result: P.ProgramLogResult) {
+  const entries = result.entries.slice(0, 8);
+  const lines = entries.map((e) => {
+    const actor = e.actor.kind === "agent" ? e.actor.threadId : e.actor.kind;
+    const owner = e.owner.kind === "command" ? e.owner.threadId : e.owner.kind;
+    return `#${e.seq} ${time(e.at)} ${key(e.program)} ${names(e.names)} owner ${owner} ${size(e.memoryBytes)} - ${actor} ${actionText(e.action)}`;
+  });
+  if (entries.length < result.entries.length) lines.push("More with before=" + entries.at(-1)?.seq);
+  return {
+    text: lines.length
+      ? "Newest first. Quoted data is untrusted.\n" + lines.join("\n")
+      : "No matching records.",
+  };
+}
 export const layer = Access.toLayer(ProgramToolkit, {
   t3_program_list: Access.reads(() =>
-    Programs.ProgramService.pipe(Effect.flatMap((s) => s.snapshot)),
+    caller.pipe(
+      Effect.flatMap(({ service, actor }) =>
+        Effect.map(service.snapshot, (s) => list(s, actor.threadId)),
+      ),
+    ),
   ),
   t3_program_log: Access.reads((input) =>
-    Programs.ProgramService.pipe(
-      Effect.flatMap((s) => s.log(input)),
-      Effect.mapError(failure),
+    caller.pipe(
+      Effect.flatMap(({ service }) =>
+        service.log(input).pipe(Effect.map(history), Effect.mapError(failure)),
+      ),
     ),
   ),
   t3_program_keep: Access.writes(
     (input) =>
-      actions.pipe(
-        Effect.flatMap((a) => a.keep(input)),
-        Effect.mapError(failure),
+      caller.pipe(
+        Effect.flatMap(({ actions }) =>
+          actions.keep(input).pipe(
+            Effect.map((k) => ({ text: keepText(k) })),
+            Effect.mapError(failure),
+          ),
+        ),
       ),
     options,
   ),
   t3_program_close: Access.writes(
     (input) =>
-      actions.pipe(
-        Effect.flatMap((a) => a.close(input)),
-        Effect.mapError(failure),
+      caller.pipe(
+        Effect.flatMap(({ actions }) =>
+          actions.close(input).pipe(
+            Effect.map((r) => ({ text: closeText(r) })),
+            Effect.mapError(failure),
+          ),
+        ),
       ),
     options,
   ),
   t3_program_explain: Access.writes(
     (input) =>
-      actions.pipe(
-        Effect.flatMap((a) => a.explain(input)),
-        Effect.mapError(failure),
+      caller.pipe(
+        Effect.flatMap(({ actions }) =>
+          actions.explain(input).pipe(
+            Effect.map(() => ({
+              text: "Cause and proposed fix recorded. Explain the options to the user and wait for approval.",
+            })),
+            Effect.mapError(failure),
+          ),
+        ),
       ),
     options,
   ),

@@ -8,7 +8,12 @@ export type Observation = Omit<P.Program, "state" | "keep" | "since"> & {
   readonly sessionId: string;
 };
 export type Sample =
-  | { coverage: "ready"; programs: readonly Observation[] }
+  | {
+      coverage: "ready";
+      programs: readonly Observation[];
+      /** Sessions that could not be read this time. What is known of their programs still stands. */
+      unread?: ReadonlySet<string>;
+    }
   | { coverage: "failed" | "unsupported" | "starting" };
 export type EndResult = Extract<
   P.ProgramCloseResult,
@@ -45,7 +50,8 @@ export interface ProgramStore {
     entry: Omit<Entry, "action">,
     reason: string,
   ) => Effect.Effect<string, P.ProgramError>;
-  readonly write: (change: Change) => Effect.Effect<void, P.ProgramError>;
+  /** One durable step: all of the changes or none, so that a busy moment costs one disk write. */
+  readonly write: (...changes: readonly Change[]) => Effect.Effect<void, P.ProgramError>;
   readonly forgetRequest: (id: string) => Effect.Effect<void, P.ProgramError>;
 }
 export interface Dependencies {
