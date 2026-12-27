@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { isUnknownRequestTag } from "../state/server.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createGuardedEnvironmentRpcQueryAtomFamily,
@@ -83,9 +84,14 @@ export function createAccountPoolEnvironment<R, E>(
   );
   const query = Atom.family((environmentId: EnvironmentId) =>
     Atom.family((driverKind: ProviderDriverKind) =>
-      getState
-        .query({ environmentId, input: { driverKind } })
-        .pipe(Atom.makeRefreshOnSignal(changes({ environmentId, input: {} }))),
+      getState.query({ environmentId, input: { driverKind } }),
+    ),
+  );
+  const liveQuery = Atom.family((environmentId: EnvironmentId) =>
+    Atom.family((driverKind: ProviderDriverKind) =>
+      query(environmentId)(driverKind).pipe(
+        Atom.makeRefreshOnSignal(changes({ environmentId, input: {} })),
+      ),
     ),
   );
 
@@ -98,7 +104,10 @@ export function createAccountPoolEnvironment<R, E>(
       const pools = new Map<EnvironmentId, AccountPoolView>();
       for (const [environmentId, { label, hasCma }] of entries) {
         if (!get(getState.permissionAtom(environmentId))) continue;
+        // Older hosts advertise no pool capability. Probe with the read before subscribing.
         const result = get(query(environmentId)(driverKind));
+        if (AsyncResult.isFailure(result) && isUnknownRequestTag(result.cause)) continue;
+        if (Option.isSome(AsyncResult.value(result))) get(liveQuery(environmentId)(driverKind));
         const { pending, failed } = get(actionAtom(environmentId)(driverKind));
         pools.set(environmentId, {
           environmentId,

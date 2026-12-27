@@ -2,6 +2,12 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { UsageDay, type UsagePricing, type UsageSummaryInput } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "@effect/vitest";
 
+import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { createAccountPoolEnvironment } from "../src/fork/accountPool.ts";
+import { atomRegistry, awaitAtom, makeAtomRuntime } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Server } = Story;
@@ -14,6 +20,63 @@ const FRESH_PRICING: UsagePricing = {
 };
 
 describe("Spec: Server Usage Summary", () => {
+  it.effect.each(["unsupported", "transient"])("handles %s account pool errors", (kind) => {
+    const host = Server.host("env-usage");
+    const id = host.environmentId;
+    return Story.make({ name: "pool-availability", hosts: [host] })(
+      Server.connect(host),
+      Story.do("open Limits and retry only transient errors", (state) =>
+        Effect.gen(function* () {
+          const fake = state.host(host);
+          const method = WS_METHODS.forkAccountPoolGetState;
+          const subscribed = yield* Deferred.make<void>();
+          let probes = 0;
+          fake.setRpcHandler(WS_METHODS.forkAccountPoolSubscribe, () =>
+            Deferred.succeed(subscribed, undefined).pipe(Effect.asVoid),
+          );
+          fake.setRpcHandler(method, ({ socket, request }) =>
+            Effect.sync(() => {
+              if (++probes === 1)
+                socket.sendExitDie(
+                  request.id,
+                  kind === "unsupported"
+                    ? "Unknown request tag: " + method
+                    : "temporarily unavailable",
+                );
+              else
+                socket.sendExitSuccess(request.id, {
+                  accounts: [],
+                  excludedAccountKeys: [],
+                  cmaRotationEnabled: null,
+                });
+            }),
+          );
+          const pool = createAccountPoolEnvironment(yield* makeAtomRuntime(state));
+          const registry = yield* atomRegistry();
+          const view = pool.environment(id);
+          yield* Effect.acquireRelease(
+            Effect.sync(() => registry.mount(view)),
+            (release) => Effect.sync(release),
+          );
+          const settled = yield* awaitAtom(
+            registry,
+            view,
+            (entries) => probes > 0 && !entries.get(id)?.loading,
+          );
+          if (kind === "unsupported") {
+            expect(settled.has(id)).toBe(false);
+            expect(yield* Deferred.isDone(subscribed)).toBe(false);
+          } else {
+            expect(settled.get(id)?.loadFailed).toBe(true);
+            pool.refresh(registry, id, ProviderDriverKind.make("codex"));
+            yield* awaitAtom(registry, view, (entries) => entries.get(id)?.state !== undefined);
+            yield* Deferred.await(subscribed);
+          }
+        }),
+      ),
+    );
+  });
+
   it.effect(
     "deduplicates usage summary reads with ifRevision across provisional, warm, and forced refreshes",
     () => {
