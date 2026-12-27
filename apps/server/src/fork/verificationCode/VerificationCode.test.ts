@@ -232,6 +232,7 @@ it.effect(
       const { secret } = yield* requireCodes();
       const office = yield* pairDevice(officePc);
       const { token } = (yield* office.unlock(yield* nextCode(secret))).session;
+      yield* TestClock.adjust(justBefore(Duration.minutes(1)));
       const socket = yield* office.connect(token);
       const listed = () =>
         Effect.map(sessions.listActive(), (active) =>
@@ -241,6 +242,7 @@ it.effect(
         );
 
       yield* sessions.markConnected(socket.sessionId);
+      yield* TestClock.adjust("1 millis");
       yield* sessions.markConnected(socket.sessionId);
       yield* sessions.markDisconnected(socket.sessionId);
       expect((yield* office.get(token)).sessionId).toBe(socket.sessionId);
@@ -282,8 +284,12 @@ it.effect(
 
       // One that never connects does not stay open either.
       const idle = (yield* office.unlock(yield* nextCode(secret))).session.token;
-      yield* office.get(idle);
+      const idleSession = yield* office.get(idle);
+      const idleEnd = yield* Effect.forkChild(sessions.awaitInvalidation(idleSession.sessionId), {
+        startImmediately: true,
+      });
       yield* TestClock.adjust("1 minute");
+      expect(idleEnd.pollUnsafe()).toBeDefined();
       expect(yield* refusal(office.get(idle))).toBe("verification_code_required");
     }).pipe(Effect.provide(layer())),
 );

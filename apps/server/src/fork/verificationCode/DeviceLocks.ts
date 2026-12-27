@@ -521,6 +521,21 @@ const make = Effect.gen(function* () {
     return wrongAt.filter((at) => at > since).length;
   });
 
+  const waitForConnection = (sessionId: AuthSessionId, entry: Unlocked) => {
+    unlocked.set(sessionId, entry);
+    return FiberMap.run(
+      awaitingReconnect,
+      sessionId,
+      Effect.gen(function* () {
+        const now = (yield* DateTime.now).epochMilliseconds;
+        yield* Effect.sleep(Duration.millis(Math.max(0, entry.connectBy - now)));
+        if (unlocked.get(sessionId) !== entry || connections.has(sessionId)) return;
+        unlocked.delete(sessionId);
+        yield* announce;
+      }),
+    );
+  };
+
   // One at a time, so parallel tries cannot pass the limit and a new key locks every session
   // an old code opened.
   const unlock: DeviceLocks["Service"]["unlock"] = Effect.fn("DeviceLocks.unlock")(
@@ -529,12 +544,8 @@ const make = Effect.gen(function* () {
       const wrongCodes = yield* spendCode(device, code);
       const session = yield* issue;
       const now = (yield* DateTime.now).epochMilliseconds;
-      // Nothing else removes a session that expired or never connected.
-      lockWhere(
-        (entry, sessionId) =>
-          entry.expiresAt <= now || (entry.connectBy <= now && !connections.has(sessionId)),
-      );
-      unlocked.set(session.sessionId, {
+      lockWhere((entry) => entry.expiresAt <= now);
+      yield* waitForConnection(session.sessionId, {
         device,
         pairedSessionId: caller.sessionId,
         mayReconnect: session.method !== "browser-session-cookie",
@@ -574,17 +585,10 @@ const make = Effect.gen(function* () {
         return connection.paired;
       }
       const reconnectWithin = Duration.minutes(reconnectMinutesOf(cached?.state));
-      unlocked.set(sessionId, { ...entry, connectBy: now + Duration.toMillis(reconnectWithin) });
-      yield* FiberMap.run(
-        awaitingReconnect,
-        sessionId,
-        Effect.gen(function* () {
-          yield* Effect.sleep(reconnectWithin);
-          if (connections.has(sessionId)) return;
-          unlocked.delete(sessionId);
-          yield* announce;
-        }),
-      );
+      yield* waitForConnection(sessionId, {
+        ...entry,
+        connectBy: now + Duration.toMillis(reconnectWithin),
+      });
       return connection.paired;
     },
   );
