@@ -10,59 +10,118 @@ import {
 import { ResourceTelemetryProcessIdentity } from "./resourceTelemetry.ts";
 
 /**
- * What agents left running, and everything that may be done about it. The factory page and the
- * agents' tools call the same operations, so both can do the same and both are in the same log.
+ * What agents left running on one computer, and everything that may be done about it. The factory
+ * page and the agents' tools call the same operations, so both are held to the same rules and both
+ * are in the same log. Every id means something on its own environment only.
  */
 
-/** A pid with its start time, because Windows gives a pid of an ended program to another one. */
+/** A pid with its start time, because Windows gives the pid of an ended program to another one. */
 export const ProgramId = ResourceTelemetryProcessIdentity;
 export type ProgramId = typeof ProgramId.Type;
 
 const Purpose = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+const Finding = Schema.String.check(Schema.isMaxLength(1_000));
 
 export const ProgramOwner = Schema.Union([
-  /** T3 started it, so it is known whose it is. */
+  /** A command that one thread's agent certainly started. The only kind that can be closed. */
   Schema.Struct({
-    kind: Schema.Literal("thread"),
+    kind: Schema.Literal("command"),
     threadId: ThreadId,
     projectId: ProjectId,
     agent: TrimmedNonEmptyString,
   }),
-  /** Guessed from the folder it runs in. Shown, and never closed from here. */
-  Schema.Struct({ kind: Schema.Literal("folder"), projectId: ProjectId }),
+  /** The agent itself or what it needs, such as its MCP servers. T3 ends these with the session. */
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    agent: TrimmedNonEmptyString,
+    /** Null when several threads share it, as they do a Codex app-server. */
+    threadId: Schema.NullOr(ThreadId),
+    projectId: Schema.NullOr(ProjectId),
+  }),
+  /** Below an agent, but it cannot be told whose it is. */
+  Schema.Struct({ kind: Schema.Literal("unresolved"), agent: TrimmedNonEmptyString }),
 ]);
 export type ProgramOwner = typeof ProgramOwner.Type;
 
-export const ProgramKeep = Schema.Struct({ purpose: Purpose, until: IsoDateTime });
+/** What was said about how long a program is needed, and what may happen to it afterwards. */
+export const ProgramKeep = Schema.Struct({
+  purpose: Purpose,
+  until: IsoDateTime,
+  by: Schema.Literals(["user", "agent"]),
+  /** `close` is the only thing that lets T3 close a program by itself. */
+  afterwards: Schema.Literals(["close", "ask"]),
+});
 export type ProgramKeep = typeof ProgramKeep.Type;
 
 export const ProgramState = Schema.Literals([
-  /** Its thread is working, or waits for work that still runs. */
   "in-use",
   "kept",
-  /** Its thread stopped, and nothing says that it should stay. */
+  /** Its time is over and T3 closes it soon. */
+  "closing-soon",
+  /** Its thread is idle and nothing says that it should stay: the user decides. */
   "left-open",
-  /** Somebody else's: only shown. */
-  "foreign",
+  /** Whether its thread is idle cannot be told. */
+  "unknown",
+  /** Not a command of one thread: only shown. */
+  "protected",
 ]);
 export type ProgramState = typeof ProgramState.Type;
 
 export const Program = Schema.Struct({
   id: ProgramId,
-  /** The agent itself, or a command it started, each with its children. */
-  part: Schema.Literals(["agent", "command"]),
   owner: ProgramOwner,
   state: ProgramState,
   /** Program names only: command lines can carry secrets. */
   names: Schema.Array(TrimmedNonEmptyString),
   processes: NonNegativeInt,
-  /** Share of the whole computer. Null while it is unknown, which is not the same as zero. */
+  /** Of the whole computer, 0 to 100. Null while unknown, which is not zero. */
   cpuPercent: Schema.NullOr(Schema.Number),
+  /** Resident memory, as everywhere in this contract. */
   memoryBytes: Schema.NullOr(NonNegativeInt),
   startedAt: IsoDateTime,
+  listening: Schema.NullOr(Schema.Boolean),
   keep: Schema.NullOr(ProgramKeep),
+  /** Since when it is left open or about to be closed. */
+  since: Schema.NullOr(IsoDateTime),
 });
 export type Program = typeof Program.Type;
+
+export const ProjectUse = Schema.Struct({
+  projectId: ProjectId,
+  cpuPercent: Schema.NullOr(Schema.Number),
+  memoryBytes: Schema.NullOr(NonNegativeInt),
+  disk: Schema.NullOr(
+    Schema.Struct({
+      bytes: NonNegativeInt,
+      measuredAt: IsoDateTime,
+      /** Still counting: at least this much. */
+      partial: Schema.Boolean,
+    }),
+  ),
+});
+export type ProjectUse = typeof ProjectUse.Type;
+
+/** An agent's wish to close a program of another thread, which waits for the user. */
+export const ProgramRequest = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  program: ProgramId,
+  names: Schema.Array(TrimmedNonEmptyString),
+  requestedBy: ThreadId,
+  reason: Purpose,
+  at: IsoDateTime,
+  expiresAt: IsoDateTime,
+});
+export type ProgramRequest = typeof ProgramRequest.Type;
+
+export const ProgramSnapshot = Schema.Struct({
+  sampledAt: IsoDateTime,
+  /** `unsupported`: this server cannot tell what agents started, which is not the same as nothing. */
+  coverage: Schema.Literals(["ready", "starting", "failed", "unsupported"]),
+  programs: Schema.Array(Program),
+  projects: Schema.Array(ProjectUse),
+  requests: Schema.Array(ProgramRequest),
+});
+export type ProgramSnapshot = typeof ProgramSnapshot.Type;
 
 /** Who did it, set by the server from the connection or the tool call, never by the caller. */
 export const ProgramActor = Schema.Union([
@@ -72,28 +131,41 @@ export const ProgramActor = Schema.Union([
 ]);
 export type ProgramActor = typeof ProgramActor.Type;
 
+export const ProgramCloseResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("closed"), freedBytes: Schema.NullOr(NonNegativeInt) }),
+  Schema.Struct({ kind: Schema.Literal("already-ended") }),
+  /** Some of it still runs or could not be checked. */
+  Schema.Struct({ kind: Schema.Literal("incomplete"), left: Schema.NullOr(NonNegativeInt) }),
+  Schema.Struct({ kind: Schema.Literal("asked"), request: TrimmedNonEmptyString }),
+  Schema.Struct({
+    kind: Schema.Literal("refused"),
+    why: Schema.Literals(["protected", "kept-by-user", "in-use", "unknown"]),
+  }),
+]);
+export type ProgramCloseResult = typeof ProgramCloseResult.Type;
+
 export const ProgramAction = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("started") }),
+  /** First seen. T3 looks every few seconds, so a short program may never be. */
+  Schema.Struct({ kind: Schema.Literal("observed") }),
   Schema.Struct({ kind: Schema.Literal("left-open") }),
+  /** The agent was told in a turn that it had anyway. */
   Schema.Struct({ kind: Schema.Literal("reminded") }),
   Schema.Struct({ kind: Schema.Literal("kept"), keep: ProgramKeep }),
-  /** An agent asks the user to close a program of another thread. */
-  Schema.Struct({ kind: Schema.Literal("close-asked"), reason: Purpose }),
   Schema.Struct({
-    kind: Schema.Literal("closed"),
+    kind: Schema.Literal("close"),
     reason: Purpose,
-    freedBytes: Schema.NullOr(NonNegativeInt),
+    result: ProgramCloseResult,
   }),
-  Schema.Struct({ kind: Schema.Literal("close-failed"), reason: Purpose }),
+  Schema.Struct({ kind: Schema.Literal("request-declined"), request: TrimmedNonEmptyString }),
   /** It ended without being closed from here. */
   Schema.Struct({ kind: Schema.Literal("ended") }),
-  Schema.Struct({ kind: Schema.Literal("investigated"), investigation: ThreadId }),
-  /** What an investigation found: the only text here that an agent writes about the cause. */
   Schema.Struct({
-    kind: Schema.Literal("explained"),
-    cause: Schema.String.check(Schema.isMaxLength(1_000)),
-    fix: Schema.String.check(Schema.isMaxLength(1_000)),
+    kind: Schema.Literal("investigation"),
+    /** Null when the thread could not be started. */
+    threadId: Schema.NullOr(ThreadId),
   }),
+  /** Only the investigating thread can write this, also after the program ended. */
+  Schema.Struct({ kind: Schema.Literal("explained"), cause: Finding, fix: Finding }),
 ]);
 export type ProgramAction = typeof ProgramAction.Type;
 
@@ -105,20 +177,14 @@ export const ProgramLogEntry = Schema.Struct({
   owner: ProgramOwner,
   actor: ProgramActor,
   action: ProgramAction,
-  /** At that moment. */
   memoryBytes: Schema.NullOr(NonNegativeInt),
 });
 export type ProgramLogEntry = typeof ProgramLogEntry.Type;
 
-export const ProgramListResult = Schema.Struct({
-  readAt: IsoDateTime,
-  programs: Schema.Array(Program),
-});
-export type ProgramListResult = typeof ProgramListResult.Type;
-
 export const ProgramLogInput = Schema.Struct({
   program: Schema.optionalKey(ProgramId),
   projectId: Schema.optionalKey(ProjectId),
+  /** Entries older than this `seq`. */
   before: Schema.optionalKey(NonNegativeInt),
 });
 export type ProgramLogInput = typeof ProgramLogInput.Type;
@@ -126,28 +192,40 @@ export type ProgramLogInput = typeof ProgramLogInput.Type;
 export const ProgramLogResult = Schema.Struct({ entries: Schema.Array(ProgramLogEntry) });
 export type ProgramLogResult = typeof ProgramLogResult.Type;
 
-export const ProgramKeepInput = Schema.Struct({ program: ProgramId, keep: ProgramKeep });
+export const ProgramKeepInput = Schema.Struct({
+  program: ProgramId,
+  purpose: Purpose,
+  minutes: NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 60 })),
+  afterwards: ProgramKeep.fields.afterwards,
+});
 export type ProgramKeepInput = typeof ProgramKeepInput.Type;
 
 export const ProgramCloseInput = Schema.Struct({ program: ProgramId, reason: Purpose });
 export type ProgramCloseInput = typeof ProgramCloseInput.Type;
 
-export const ProgramCloseResult = Schema.Literals([
-  "closed",
-  "already-ended",
-  /** The user has been asked. */
-  "asked",
-  "not-ours",
-  "failed",
-]);
-export type ProgramCloseResult = typeof ProgramCloseResult.Type;
+export const ProgramDecideInput = Schema.Struct({
+  request: TrimmedNonEmptyString,
+  approve: Schema.Boolean,
+});
+export type ProgramDecideInput = typeof ProgramDecideInput.Type;
 
 export const ProgramInvestigateInput = Schema.Struct({ program: ProgramId });
 export type ProgramInvestigateInput = typeof ProgramInvestigateInput.Type;
 
-export const ProgramExplainInput = Schema.Struct({
-  program: ProgramId,
-  cause: Schema.String.check(Schema.isMaxLength(1_000)),
-  fix: Schema.String.check(Schema.isMaxLength(1_000)),
-});
+export const ProgramInvestigateResult = Schema.Struct({ threadId: ThreadId });
+export type ProgramInvestigateResult = typeof ProgramInvestigateResult.Type;
+
+export const ProgramExplainInput = Schema.Struct({ cause: Finding, fix: Finding });
 export type ProgramExplainInput = typeof ProgramExplainInput.Type;
+
+export class ProgramError extends Schema.TaggedError<ProgramError>()("ProgramError", {
+  code: Schema.Literals([
+    "not-found",
+    "unsupported",
+    "not-allowed",
+    "request-over",
+    "not-an-investigation",
+    "failed",
+  ]),
+  message: TrimmedNonEmptyString,
+}) {}
