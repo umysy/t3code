@@ -34,7 +34,7 @@ import {
   legacyOwnerStartTimeCommand,
 } from "./legacyServerOwner.ts";
 import * as ProcessRunner from "./processRunner.ts";
-import { lockOwnerMachine } from "./serverOwnerMachine.ts";
+import { lockOwnerMachine, ownerElsewhere } from "./serverOwnerMachine.ts";
 import {
   clearPersistedServerRuntimeState,
   isProcessAlive,
@@ -301,7 +301,7 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
 const alreadyRunning = (stateDir: string, recorded: Option.Option<PersistedServerRuntimeState>) =>
   new ServerAlreadyRunningError({
     stateDir,
-    ...(Option.isSome(recorded) && isProcessAlive(recorded.value.pid)
+    ...(Option.isSome(recorded) && ownerElsewhere(NodePath.dirname(stateDir)) === undefined && isProcessAlive(recorded.value.pid)
       ? { owner: { pid: recorded.value.pid, port: recorded.value.port } }
       : {}),
   });
