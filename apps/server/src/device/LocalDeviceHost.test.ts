@@ -15,7 +15,6 @@ import { deviceHubNodeArgs } from "./deviceHubNodeArgs.ts";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
