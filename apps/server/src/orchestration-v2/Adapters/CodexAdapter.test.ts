@@ -4582,7 +4582,7 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
         message: "Provider stopped.",
         codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
       },
-      expectedClass: "provider_error" as const,
+      expectedClass: "usage_limit" as const,
     },
     {
       name: "exhausted-429-to-null",
@@ -4595,7 +4595,7 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
         message: "Provider stopped.",
         codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
       },
-      expectedClass: "provider_error" as const,
+      expectedClass: "usage_limit" as const,
       expectedMessage: "429 detail",
     },
     {

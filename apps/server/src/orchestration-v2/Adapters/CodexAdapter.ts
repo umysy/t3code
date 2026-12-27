@@ -1472,6 +1472,11 @@ function codexErrorInfoCode(value: unknown): string | null {
 
 type CodexErrorInfo = CodexSchema.V2CodexErrorInfo;
 
+/**
+ * Retry exhaustion only says why it failed through the last attempt's HTTP
+ * status. Exhaustion on 429 is a usage or rate limit, so it keeps the Limited
+ * state and resume controls; other statuses stay provider or transport errors.
+ */
 function codexExhaustionHttpStatus(errorInfo: CodexErrorInfo | null | undefined): number | null {
   return typeof errorInfo === "object" &&
     errorInfo !== null &&
@@ -2956,12 +2961,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           now,
         });
         const rateLimitSnapshot = yield* Ref.make<
-          { snapshot: CodexRateLimitSnapshot; observed: number } | undefined
-        >(undefined);
+          { snapshot?: CodexRateLimitSnapshot; observed: number }
+        >({ observed: -Infinity });
         const recentLimits = Effect.gen(function* () {
+          if (!isUsageLoginCurrent()) return undefined;
           const cached = yield* Ref.get(rateLimitSnapshot);
-          const age = DateTime.toEpochMillis(yield* DateTime.now) - (cached?.observed ?? -Infinity);
-          return age >= 0 && age <= QUOTA_READING_FRESH_MS ? cached?.snapshot : undefined;
+          const age = DateTime.toEpochMillis(yield* DateTime.now) - cached.observed;
+          return age >= 0 && age <= QUOTA_READING_FRESH_MS ? cached.snapshot : undefined;
         });
         const limitedTurnItems = yield* Ref.make(
           new Map<ProviderThreadId, Extract<OrchestrationV2TurnItem, { type: "error" }>>(),
@@ -6445,8 +6451,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }).pipe(Effect.orDie),
         );
 
+        // Change the reference even when there was no snapshot, invalidating an in-flight read.
+        yield* client.handleServerNotification("account/updated", () =>
+          Ref.set(rateLimitSnapshot, { observed: -Infinity }).pipe(
+            Effect.andThen(Ref.set(limitedTurnItems, new Map())),
+          ),
+        );
         yield* client.handleServerNotification("account/rateLimits/updated", (payload) =>
           Effect.gen(function* () {
+            if (!isUsageLoginCurrent()) return;
             const previous = yield* recentLimits;
             const observed = DateTime.toEpochMillis(yield* DateTime.now);
             const snapshot = mergeCodexRateLimits(previous, payload.rateLimits);
@@ -8089,10 +8102,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 (input.failureMessage === undefined ||
                   input.failureMessage === previousFailure.nativeMessage) &&
                 (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
-                (!completionHasClass ||
-                  (previousFailure.failure.class === failureClass &&
-                    codexErrorHttpStatus(previousFailure.errorInfo) ===
-                      codexErrorHttpStatus(input.failureErrorInfo)))
+                (!completionHasClass || previousFailure.failure.class === failureClass)
                   ? previousFailure.failure
                   : withCodexManagedFailure(
                       makeProviderFailure({
@@ -8133,18 +8143,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const httpStatus =
                 codexErrorHttpStatus(input.failureErrorInfo) ??
                 (matchesNotification ? codexErrorHttpStatus(previousFailure.errorInfo) : null);
-              const evidence =
-                codexErrorHttpStatus(input.failureErrorInfo) !== null
-                  ? input.failureErrorInfo
-                  : failure === previousFailure?.failure
-                    ? previousFailure.errorInfo
-                    : input.failureErrorInfo;
               const terminalHasRotationBody =
                 input.failureMessage !== undefined && codexHasRotationBody(input.failureMessage);
               // Some Codex versions put the CMA body only on the retry notification.
               failure = classifyCodexResponse(
                 failure,
-                codexErrorHttpStatus(evidence),
+                httpStatus,
                 terminalHasRotationBody
                   ? undefined
                   : (input.providerRetry?.nativeDetails ??
