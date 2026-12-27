@@ -10,6 +10,7 @@ import {
   storedThreadIsOlderThan,
   yieldToHostTimer,
 } from "@t3tools/client-runtime/platform";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { VcsListRefsResult } from "@t3tools/contracts/git";
@@ -227,7 +228,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
       },
     ),
     loadThread: Effect.fn("MobileEnvironmentCache.loadThread")((environmentId, threadId) => {
-      const key = JSON.stringify([environmentId, threadId]);
+      const key = threadKey({ environmentId, threadId });
       const { isCurrent, finish } = decodedThreads.beginRead(key);
       return loadDecodedCache({
         database,
@@ -245,7 +246,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     }),
     saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(function* (environmentId, snapshot) {
       const threadId = snapshot.projection.thread.id;
-      decodedThreads.remove(JSON.stringify([environmentId, threadId]));
+      decodedThreads.remove(threadKey({ environmentId, threadId }));
       yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
         Effect.gen(function* () {
           yield* waitUntilScrollIdle;
@@ -258,7 +259,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
           if (!isLatest()) return;
           yield* waitUntilScrollIdle;
           if (!isLatest()) return;
-          decodedThreads.remove(JSON.stringify([environmentId, threadId]));
+          decodedThreads.remove(threadKey({ environmentId, threadId }));
           // An older copy of a thread now too large to keep would paint stale on reopen.
           yield* Option.match(payload, {
             onNone: () => database.removeCache(environmentId, "thread", threadId),
@@ -291,7 +292,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
         // This app is the store's only writer, and `wanted` rules out its own readers.
         if (!wanted() || !storedThreadIsOlderThan(Option.getOrUndefined(stored), snapshot))
           return false;
-        decodedThreads.remove(JSON.stringify([environmentId, threadId]));
+        decodedThreads.remove(threadKey({ environmentId, threadId }));
         yield* database
           .saveCache(
             environmentId,
@@ -305,7 +306,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
       },
     ),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
-      decodedThreads.remove(JSON.stringify([environmentId, threadId]));
+      decodedThreads.remove(threadKey({ environmentId, threadId }));
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
         .removeCache(environmentId, "thread", threadId)
