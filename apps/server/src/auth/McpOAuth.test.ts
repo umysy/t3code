@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -942,8 +942,8 @@ it.effect(
           }),
         ),
       );
-      expect(scope).toBeDefined();
-      const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
+      assert(scope !== undefined && "client" in scope);
+      const link = McpInvocationContext.threadLinkFor(scope, ThreadId.make("thread-1"));
       expect(link.startsWith("https://app.t3.codes/")).toBe(false);
     }).pipe(
       Effect.provide(
