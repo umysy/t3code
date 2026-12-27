@@ -184,7 +184,13 @@ export function Programs({
       {threads.get(id) ?? id}
     </Link>
   );
-  const names = (p: Program) => p.names.join(", ") || unknown;
+  // The shell around a command says nothing when the command itself runs.
+  const names = (p: Program) => {
+    const own = p.names.filter(
+      (name) => !/^(conhost|cmd|bash|sh|powershell|pwsh)\.exe$/i.test(name),
+    );
+    return (own.length ? own : p.names).join(", ") || unknown;
+  };
   const states = {
     "left-open": gt`Left open`,
     "in-use": gt`In use`,
@@ -254,7 +260,14 @@ export function Programs({
       case "explained":
         return (
           <>
-            {a.cause} · {a.fix}
+            <p className="font-medium">
+              <T>Cause</T>
+            </p>
+            <p className="whitespace-pre-line">{a.cause}</p>
+            <p className="mt-1 font-medium">
+              <T>What to do</T>
+            </p>
+            <p className="whitespace-pre-line">{a.fix}</p>
           </>
         );
       case "investigation":

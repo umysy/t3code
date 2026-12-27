@@ -512,7 +512,18 @@ export const make = Effect.fn("ProgramService.make")(function* ({
       });
       return { ok: true as const };
     }, serialize);
-    return { keep, close, decide, investigate: start, explain };
+    // The page shows what came of an action at once, not with the next sample.
+    const shown =
+      <I, A, E>(run: (input: I) => Effect.Effect<A, E>) =>
+      (input: I) =>
+        Effect.tap(run(input), () => refresh());
+    return {
+      keep: shown(keep),
+      close: shown(close),
+      decide: shown(decide),
+      investigate: start,
+      explain,
+    };
   };
   return {
     bind,

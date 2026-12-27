@@ -64,6 +64,15 @@ describe("ProgramService", () => {
       expect((yield* Effect.flip(s.user.close(close))).code).toBe("unsupported");
     }),
   );
+  it.effect("shows what came of an action without waiting for the next sample", () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.user.keep(keep);
+      expect((yield* s.service.snapshot).programs[0]?.state).toBe("kept");
+      yield* s.user.close(close);
+      expect((yield* s.service.snapshot).programs).toEqual([]);
+    }),
+  );
   it.effect("requires user agreement and restarts grace when work resumes", () =>
     Effect.gen(function* () {
       let busy = false;
