@@ -4,7 +4,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { LimitAccount } from "../usageLimits.ts";
+import { collectLimitPools, type LimitAccount } from "../usageLimits.ts";
 import {
   deduplicateUsageAccounts,
   getAccountPoolBadges,
@@ -605,6 +605,35 @@ describe("usageAccountMatrix", () => {
       cloudNative,
     ]);
     expect(newerBlocked?.limits.windows[0]?.usedPercent).toBe(100);
+    const measured = (account: LimitAccount, usedPercent: number) => ({
+      ...account,
+      limits: {
+        ...account.limits,
+        windows: account.limits.windows.map((window) => ({ ...window, usedPercent })),
+      },
+    });
+    const reports = [
+      measured(cloudCma, 90),
+      measured(cloudNative, 90),
+      measured(makeAccount({ key: "other" }), 0),
+    ];
+    const [pool] = collectLimitPools(reports, NOW);
+    expect(pool?.windows[0]?.usedPercent).toBe(45);
+    expect(pool?.accounts.flatMap((account) => account.poolTargets ?? [])).toEqual([
+      cloudTarget,
+      nativeTarget,
+    ]);
+    expect(
+      collectLimitPools(
+        reports.map((account) => ({ ...account, driver: ProviderDriverKind.make("cursor") })),
+        NOW,
+      )[0]?.accounts,
+    ).toHaveLength(3);
+    expect(
+      collectLimitPools([cloudCma, { ...cloudNative, workspaceId: "another-workspace" }], NOW)[0]
+        ?.accounts,
+    ).toHaveLength(2);
+
     const deduped = deduplicateUsageAccounts([cloudCma, pcCma, cloudNative]);
     expect(deduped).toHaveLength(1);
     expect(deduped[0]).toMatchObject({

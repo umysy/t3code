@@ -33,6 +33,7 @@ import {
   mergeCmaAccountMetadata,
   type CmaLimitAccountMetadata,
 } from "./fork/cmaUsage.ts";
+import { deduplicateUsageAccounts, usesAccountMatrix } from "./fork/usageAccountGroups.ts";
 
 const MINUTE = 60_000;
 
@@ -835,7 +836,9 @@ export function collectLimitPools(
     if (list) list.push(account);
     else byDriver.set(account.driver, [account]);
   }
-  return [...byDriver].map(([driver, members]) => {
+  return [...byDriver].map(([driver, reports]) => {
+    // fork: the overview and account matrix count the same subscriptions.
+    const members = usesAccountMatrix(driver) ? deduplicateUsageAccounts(reports) : reports;
     const orderWindow = members
       .flatMap((account) => account.limits.windows)
       .sort((left, right) => compareUsageWindows(driver, left, right))[0];
