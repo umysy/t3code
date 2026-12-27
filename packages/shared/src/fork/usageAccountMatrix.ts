@@ -12,13 +12,40 @@ import {
 import { deduplicateUsageAccounts, isAccountInErrorState } from "./usageAccountGroups.ts";
 import { type LimitAccountPoolTarget } from "./cmaUsage.ts";
 import { redactUsageEmails } from "./cmaUsage.ts";
-import { remainingPercent, type LimitAccount } from "../usageLimits.ts";
+import {
+  remainingPercent,
+  type LimitAccount,
+  type LimitPool,
+  type LimitPoolWindow,
+} from "../usageLimits.ts";
 
 export {
   deduplicateUsageAccounts,
   isAccountInErrorState,
   usesAccountMatrix,
 } from "./usageAccountGroups.ts";
+
+export function resolveUsageAccountWindow(
+  pools: readonly LimitPool[],
+  accountKey: string,
+  windowId: string,
+  windowKind: LimitPoolWindow["kind"],
+) {
+  for (const { windows } of pools) {
+    const pool = windows.find((window) => window.id === windowId && window.kind === windowKind);
+    if (!pool) continue;
+    const member = pool.members.find(
+      ({ account }) => account.key === accountKey || account.reportKeys?.includes(accountKey),
+    );
+    if (member)
+      return {
+        account: member.account,
+        window: member.window,
+        reset: pool.resets.find((reset) => reset.member === member),
+      };
+  }
+  return undefined;
+}
 
 export type AccountSortMode = "idlest" | "soonestReset" | "soonestExpiry" | "fixed";
 

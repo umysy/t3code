@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { collectLimitPools, type LimitAccount } from "../usageLimits.ts";
 import {
   deduplicateUsageAccounts,
+  resolveUsageAccountWindow,
   getAccountPoolBadges,
   getAccountPoolEnvironments,
   getAccountPoolRows,
@@ -586,6 +587,16 @@ describe("usageAccountMatrix", () => {
         windows: [{ id: "primary", kind: "session", label: "5-hour", usedPercent: 80 }],
       },
     });
+
+    const overview = collectLimitPools([cloudNative, pcCma], NOW);
+    const tapped = overview[0]!.windows[0]!;
+    for (const key of [cloudNative.key, pcCma.key]) {
+      const detail = resolveUsageAccountWindow(overview, key, tapped.id, tapped.kind);
+      expect(detail?.account).toBe(tapped.members[0]!.account);
+      expect(detail?.window.usedPercent).toBe(60);
+      expect(detail?.account.limits.resetCredits).toEqual(pcCma.limits.resetCredits);
+      expect(detail?.account.redeem).toEqual(pcCma.redeem);
+    }
 
     const blocked = {
       ...cloudCma,

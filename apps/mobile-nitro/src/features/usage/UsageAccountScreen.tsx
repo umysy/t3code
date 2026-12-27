@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resolveUsageAccountWindow } from "@t3tools/shared/fork/usageAccountMatrix"; // fork hook
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
@@ -183,13 +184,10 @@ export function UsageAccountScreen() {
     environmentIds === null ? null : new Set(environmentIds.map((id) => EnvironmentId.make(id))),
   );
   const accounts = collectLimitAccounts(selected);
-  const account = accounts.find((candidate) => candidate.key === accountKey);
-  const pool = collectLimitPools(accounts, now)
-    .find((candidate) => candidate.driver === account?.driver)
-    ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
-  const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const { account, window, reset } =
+    resolveUsageAccountWindow(collectLimitPools(accounts, now), accountKey, windowId, windowKind) ??
+    {};
   const evenPace = window ? paceRemainingPercent(window, now) : null;
-  const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
   return (
     <ScrollPage

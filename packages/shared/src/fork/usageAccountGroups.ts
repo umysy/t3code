@@ -157,6 +157,7 @@ function mergeDuplicateAccounts(group: readonly LimitAccount[]): LimitAccount {
     ...first,
     ...winner,
     key: first.key,
+    reportKeys: group.map((account) => account.key),
     displayName,
     email,
     plan: planSource?.plan ?? winner.plan,

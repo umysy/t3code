@@ -12,6 +12,7 @@ export interface CmaLimitAccountMetadata {
   readonly sourceError: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly cmaAccountId?: string | undefined;
+  readonly reportKeys?: readonly string[];
 }
 
 export type CmaLimitAccount = CmaLimitAccountMetadata;
