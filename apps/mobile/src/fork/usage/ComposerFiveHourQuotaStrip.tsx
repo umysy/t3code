@@ -90,7 +90,7 @@ export function ComposerFiveHourQuotaStrip({
       <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
         <View className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} />
         <Text numberOfLines={1} className={`text-xs font-t3-medium tabular-nums ${tone.text}`}>
-          {quota.windowKind === "session"
+          {quota.windowLabel === "5h"
             ? resetDuration
               ? gt`5h ${{ remaining: quota.remainingPercent }}% · resets ${{ duration: resetDuration }}`
               : gt`5h ${{ remaining: quota.remainingPercent }}%`

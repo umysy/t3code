@@ -19,11 +19,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+// The release URL redirects to storage. Allow CDN hops while bounding redirect loops.
 private const val MAX_REDIRECTS = 6
 /** Two to eight minutes without a single byte: the network is gone, not slow. */
 private const val MAX_TRIES_WITHOUT_DATA = 25
+// Give a new mobile connection time to negotiate TLS. An established transfer can resume sooner.
 private const val CONNECT_TIMEOUT_MS = 15_000
 private const val READ_TIMEOUT_MS = 10_000
+// Read two typical TLS records at a time and publish at most two UI updates per second.
 private const val BUFFER_SIZE_BYTES = 32 * 1024
 private const val PROGRESS_INTERVAL_MS = 500L
 /** Long enough to even out the bursts of a mobile network. */

@@ -1,4 +1,4 @@
-import { previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
+import { ReplyCommitMark, previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -2191,14 +2191,6 @@ function RunFoldButton({
       ) : null}
     </View>
   );
-}
-
-function ReplyCommitMark(props: { threadKey: string; runId: string }) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the terminal reply row commit in preview diagnostics
-  useLayoutEffect(() => {
-    previewTimings?.record(props.threadKey, "replyCommit", props.runId);
-  }, [props.threadKey, props.runId]);
-  return null;
 }
 
 const EMPTY_ASSISTANT_MESSAGE_TEXT_ATOM = Atom.make<string | null>(null).pipe(
