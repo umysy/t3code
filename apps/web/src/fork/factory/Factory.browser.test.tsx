@@ -6,7 +6,7 @@ import {
   logFixture,
   snapshotFixture,
 } from "@t3tools/contracts/fork/programFixtures";
-import type { ProgramSnapshot } from "@t3tools/contracts/programs";
+import type { ProgramLogResult, ProgramSnapshot } from "@t3tools/contracts/programs";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -58,12 +58,13 @@ const keep = {
 const actions = {
   keep: vi.fn<Actions["keep"]>().mockResolvedValue({ ...keep, by: "user" }),
   close: vi.fn<Actions["close"]>().mockResolvedValue({ kind: "closed" }),
-  log: vi.fn<Actions["log"]>().mockResolvedValue(logFixture),
   decide: vi.fn<Actions["decide"]>().mockResolvedValue({ kind: "declined" }),
   investigate: vi
     .fn<Actions["investigate"]>()
     .mockResolvedValue({ threadId: ThreadId.make("analysis") }),
 };
+const renderLog: Parameters<typeof Programs>[0]["renderLog"] = (_, show) =>
+  show(logFixture.entries);
 const projects = new Map(
   groups.map((group) => [group.memberProjectRefs[0]!.projectId, group.displayName]),
 );
@@ -72,7 +73,7 @@ const threads = new Map([
   [ThreadId.make("reviewer"), "Review layout"],
 ]);
 function panel(snapshot: ProgramSnapshot | "offline" = snapshotFixture) {
-  return <Programs {...{ snapshot, actions, environmentId, projects, threads }} />;
+  return <Programs {...{ snapshot, actions, renderLog, environmentId, projects, threads }} />;
 }
 function view(count: number) {
   return (
@@ -165,6 +166,33 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   await button("Close").click();
   await button("Close now").click();
   expect(page.getByRole("status").element().textContent).toMatch(/Still in use/);
+});
+it("shows the answer of an investigation without another click", async () => {
+  const entry = logFixture.entries[0]!;
+  const started = {
+    ...entry,
+    seq: 900,
+    action: { kind: "investigation", threadId: ThreadId.make("analysis") },
+  } as const;
+  const explained = {
+    ...entry,
+    seq: 901,
+    action: { kind: "explained", cause: "Nobody closed the preview.", fix: "Close it now." },
+  } as const;
+  const at = (entries: ProgramLogResult["entries"]) => (
+    <Programs
+      {...{ environmentId, projects, threads, actions }}
+      renderLog={(_, show) => show(entries)}
+      snapshot={{ ...snapshotFixture, programs: [commandFixture], requests: [] }}
+    />
+  );
+  await using screen = await render(at([started]));
+  await button("Ask AI to investigate").click();
+  await expect.element(page.getByText(/Investigation started/)).toBeVisible();
+  await screen.rerender(at([explained, started]));
+  await expect.element(page.getByText("Nobody closed the preview.")).toBeVisible();
+  await button("Hide history").click();
+  await expect.element(page.getByText("Nobody closed the preview.")).not.toBeInTheDocument();
 });
 it("shows zero, unknown and partial sizes, and unfolds projects without programs", async () => {
   const projectId = groups[0]!.memberProjectRefs[0]!.projectId;

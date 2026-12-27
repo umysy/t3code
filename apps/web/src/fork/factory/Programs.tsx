@@ -9,7 +9,6 @@ import type {
   ProgramDecideInput,
   ProgramInvestigateInput,
   ProgramInvestigateResult,
-  ProgramLogInput,
   ProgramLogResult,
   ProgramSnapshot,
   ProgramAction,
@@ -41,12 +40,26 @@ export interface Actions {
   close: (input: ProgramCloseInput) => Promise<ProgramDecideResult>;
   decide: (input: ProgramDecideInput) => Promise<ProgramDecideResult>;
   investigate: (input: ProgramInvestigateInput) => Promise<ProgramInvestigateResult>;
-  log: (input: ProgramLogInput) => Promise<ProgramLogResult>;
 }
+type Log = ProgramLogResult["entries"] | "starting" | "failed";
+/** The entries of one program, read again for as long as they are on the page. */
+type LogReader = (program: ProgramId, show: (log: Log) => ReactNode) => ReactNode;
 async function unwrap<A>(promise: Promise<AtomCommandResult<A, unknown>>) {
   const result = await promise;
   if (result._tag === "Failure") throw Cause.squash(result.cause);
   return result.value;
+}
+function LiveLog({
+  environmentId,
+  program,
+  show,
+}: {
+  environmentId: EnvironmentId;
+  program: ProgramId;
+  show: (log: Log) => ReactNode;
+}) {
+  const log = useWhileShown(serverEnvironment.programsLog({ environmentId, input: { program } }));
+  return show(typeof log === "string" ? log : log.entries);
 }
 export function LivePrograms(props: Context) {
   const { environmentId } = props;
@@ -55,7 +68,6 @@ export function LivePrograms(props: Context) {
   const close = useAtomCommand(serverEnvironment.programsClose);
   const decide = useAtomCommand(serverEnvironment.programsDecide);
   const investigate = useAtomCommand(serverEnvironment.programsInvestigate);
-  const log = useAtomCommand(serverEnvironment.programsLog);
   return (
     <Programs
       {...props}
@@ -65,8 +77,10 @@ export function LivePrograms(props: Context) {
         close: (input) => unwrap(close({ environmentId, input })),
         decide: (input) => unwrap(decide({ environmentId, input })),
         investigate: (input) => unwrap(investigate({ environmentId, input })),
-        log: (input) => unwrap(log({ environmentId, input })),
       }}
+      renderLog={(program, show) => (
+        <LiveLog key={keyOf(program)} environmentId={environmentId} program={program} show={show} />
+      )}
     />
   );
 }
@@ -137,7 +151,12 @@ export function Programs({
   threads,
   snapshot,
   actions,
-}: Context & { snapshot: ProgramSnapshot | "starting" | "failed" | "offline"; actions: Actions }) {
+  renderLog,
+}: Context & {
+  snapshot: ProgramSnapshot | "starting" | "failed" | "offline";
+  actions: Actions;
+  renderLog: LogReader;
+}) {
   const gt = useGT(),
     locale = useLocale();
   const resolve = useMessages();
@@ -147,11 +166,7 @@ export function Programs({
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<ReactNode>(null);
-  const [history, setHistory] = useState<{
-    id: ProgramId;
-    name: string;
-    entries: ProgramLogResult["entries"];
-  } | null>(null);
+  const [history, setHistory] = useState<{ id: ProgramId; name: string } | null>(null);
   const date = (s: string) =>
     new Date(s).toLocaleString(locale, {
       month: "short",
@@ -307,12 +322,6 @@ export function Programs({
       setBusy(false);
     }
   }
-  const load = (id: ProgramId, name: string) =>
-    run(name, async () => {
-      const { entries } = await actions.log({ program: id });
-      setHistory({ id, name, entries });
-      return null;
-    });
   const programs = snapshot.programs;
   const rank = {
     "left-open": 0,
@@ -339,34 +348,32 @@ export function Programs({
           <T>Hide history</T>
         </Button>
       </div>
-      {!history.entries.length && <T>No history yet.</T>}
-      <ol className="ml-1 border-l">
-        {history.entries.map((entry) => (
-          <li
-            className="relative mt-3 pl-3 before:absolute before:top-1 before:-left-1 before:size-2 before:rounded-full before:bg-muted-foreground"
-            key={entry.seq}
-          >
-            <p className="text-muted-foreground">
-              {date(entry.at)} ·{" "}
-              {entry.actor.kind === "user"
-                ? gt`You`
-                : entry.actor.kind === "t3"
-                  ? "T3"
-                  : thread(entry.actor.threadId)}
-            </p>
-            {describe(entry.action)}
-          </li>
-        ))}
-      </ol>
-      <Button
-        size="compact"
-        variant="outline"
-        disabled={busy}
-        className="mt-2"
-        onClick={() => void load(history.id, history.name)}
-      >
-        <T>Refresh</T>
-      </Button>
+      {renderLog(history.id, (entries) =>
+        entries === "starting" ? null : entries === "failed" ? (
+          gt`Could not complete the action. Check the connection and try again.`
+        ) : !entries.length ? (
+          <T>No history yet.</T>
+        ) : (
+          <ol className="ml-1 border-l">
+            {entries.map((entry) => (
+              <li
+                className="relative mt-3 pl-3 before:absolute before:top-1 before:-left-1 before:size-2 before:rounded-full before:bg-muted-foreground"
+                key={entry.seq}
+              >
+                <p className="text-muted-foreground">
+                  {date(entry.at)} ·{" "}
+                  {entry.actor.kind === "user"
+                    ? gt`You`
+                    : entry.actor.kind === "t3"
+                      ? "T3"
+                      : thread(entry.actor.threadId)}
+                </p>
+                {describe(entry.action)}
+              </li>
+            ))}
+          </ol>
+        ),
+      )}
     </div>
   );
   function programRow(p: Program, compact: boolean) {
@@ -488,12 +495,10 @@ export function Programs({
               size="compact"
               onClick={() =>
                 void run(name, async () => {
-                  const result = await actions.investigate({ program: p.id });
-                  return (
-                    <>
-                      {gt`Investigation started`} · {thread(result.threadId)}
-                    </>
-                  );
+                  await actions.investigate({ program: p.id });
+                  // The answer appears there as soon as it is written.
+                  setHistory({ id: p.id, name });
+                  return null;
                 })
               }
             >
@@ -525,7 +530,7 @@ export function Programs({
         <div className="flex gap-3">
           <button
             className="cursor-pointer hover:text-foreground hover:underline"
-            onClick={() => void load(p.id, name)}
+            onClick={() => setHistory({ id: p.id, name })}
           >
             <T>View history</T>
           </button>

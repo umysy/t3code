@@ -1802,6 +1802,13 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.programsSubscribe,
       idleTtlMs: 0,
     }),
+    programsLog: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:programs:log",
+      tag: WS_METHODS.programsLog,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+      refreshIntervalMs: 5_000,
+    }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
@@ -2195,12 +2202,6 @@ export function createServerEnvironmentAtoms<R, E>(
     setScheduledTaskEnabled: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:set-enabled",
       tag: WS_METHODS.scheduledTasksSetEnabled,
-      scheduler: configScheduler,
-      concurrency: configConcurrency,
-    }),
-    programsLog: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:programs:log",
-      tag: WS_METHODS.programsLog,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
