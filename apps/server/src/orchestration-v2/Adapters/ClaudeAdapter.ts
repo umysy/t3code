@@ -1,3 +1,4 @@
+import { shellReader } from "../../fork/programs/evidence.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -2006,6 +2007,15 @@ export const makeClaudeQueryRunner = (
               executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
             };
       const unit = launch?.unit;
+      if (unit && !input.untracked)
+        agentScope.registerShellReader?.(
+          unit,
+          input.providerSessionId,
+          shellReader("CLAUDECODE", () => ({
+            nativeThread: sessionId || null,
+            threadId: input.threadId ?? null,
+          })),
+        );
       let startedStdio = false;
       const stopper = createScopeStopper(agentScope, unit);
       const stopScope =

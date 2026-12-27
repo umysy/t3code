@@ -1,3 +1,4 @@
+import * as Programs from "../fork/programs/ProgramService.ts";
 import { CmaMode, CmaRoute, defaultCodex } from "../fork/cma/cmaMode.ts";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -289,6 +290,7 @@ export const ProviderSessionManagerV2Error = Schema.Union([
 export type ProviderSessionManagerV2Error = typeof ProviderSessionManagerV2Error.Type;
 
 export interface ProviderSessionManagerV2Shape {
+  readonly programGuard?: Programs.ProgramService["Service"]["guardIdle"];
   readonly shutdown: Effect.Effect<void>;
   readonly open: (input: {
     readonly threadId: ThreadId;
@@ -450,6 +452,7 @@ type ProviderSessionEventSignal =
     };
 
 export interface ProviderSessionManagerV2LayerOptions {
+  readonly programGuard?: Programs.ProgramService["Service"]["guardIdle"];
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
 }
@@ -606,6 +609,7 @@ export const layerWithOptions = (
       >(new Map());
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const { programGuard } = options;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
@@ -2217,6 +2221,7 @@ export const layerWithOptions = (
             Effect.uninterruptible,
           );
         },
+        (release, input) => programGuard?.(input.providerSessionId, undefined, release) ?? release,
       );
 
       // An open connection dies when its network is gone, or when a tunnel (an interface without a
@@ -2965,6 +2970,10 @@ export const layerWithOptions = (
           }
           if (outcome === "retry") return "retry";
         },
+        (unload, input) =>
+          input.archiveOnly
+            ? unload
+            : (programGuard?.(input.providerSessionId, input.threadId, unload) ?? unload),
       );
 
       const observeActivity = (
@@ -3972,6 +3981,7 @@ export const layerWithOptions = (
         );
 
       return ProviderSessionManagerV2.of({
+        ...(programGuard ? { programGuard } : {}),
         shutdown,
         checkCompatible: Effect.fn("ProviderSessionManagerV2.checkCompatible")(function* (input) {
           const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
@@ -4686,4 +4696,8 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+export const layer = Layer.unwrap(
+  Effect.map(Programs.ProgramService, ({ guardIdle }) =>
+    layerWithOptions({ programGuard: guardIdle }),
+  ),
+);

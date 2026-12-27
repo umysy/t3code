@@ -1,3 +1,4 @@
+import { codexBackgroundThreads, shellReader } from "../../fork/programs/evidence.ts";
 import { classifyCodexResponse, codexHasRotationBody } from "../../fork/cma/rotationFailure.ts";
 import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
 import { CmaRoute, wrapper } from "../../fork/cma/cmaMode.ts";
@@ -2501,6 +2502,15 @@ export const openCodexAppServerClient: (
   if (unit === undefined || jobPids === undefined) return client;
   return {
     ...client,
+    mapWindowsThreads: (threads: ReadonlyMap<string, ThreadId>) =>
+      agentScope.registerShellReader?.(
+        unit,
+        input.providerSessionId,
+        shellReader("CODEX_THREAD_ID", (native) => ({
+          nativeThread: native,
+          threadId: threads.get(native) ?? null,
+        })),
+      ),
     windowsShellThreads: Effect.gen(function* () {
       const binding = yield* WindowsProcessEnvironment.NativeBinding;
       if (binding === null) return [];
@@ -2510,8 +2520,7 @@ export const openCodexAppServerClient: (
         jobPids(unit),
         "CODEX_THREAD_ID",
       );
-      if (!processes) return [];
-      return [...processes.values()].flatMap(({ value }) => (value ? [value] : []));
+      return codexBackgroundThreads(processes);
     }),
   };
 });
@@ -3288,6 +3297,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // Once a turn opens Codex may answer without its servers, so only a thread still
         // starting counts its MCP servers.
         const appThreadByNativeThread = new Map<string, ThreadId>();
+        client.mapWindowsThreads?.(appThreadByNativeThread);
         const startingMcpServers = new Map<string, Set<string>>();
         const resumingThreads = new Set<ThreadId>();
         let reportedStartupPhase:

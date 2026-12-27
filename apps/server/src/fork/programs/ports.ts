@@ -1,0 +1,61 @@
+import type { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type * as P from "@t3tools/contracts/programs";
+import type * as Effect from "effect/Effect";
+import type { ProgramFacts } from "./rules.ts";
+
+export type Observation = Omit<P.Program, "state" | "keep" | "since"> & {
+  readonly sessionId: string;
+};
+export type Sample =
+  | { coverage: "ready"; programs: readonly Observation[] }
+  | { coverage: "failed" | "unsupported" | "starting" };
+export type EndResult = Extract<
+  P.ProgramCloseResult,
+  { kind: "closed" | "already-ended" | "incomplete" }
+>;
+export interface ProgramSource {
+  readonly sample: Effect.Effect<Sample>;
+  readonly projectUse: (
+    programs: readonly Observation[],
+  ) => Effect.Effect<readonly P.ProjectUse[], P.ProgramError>;
+  readonly end: (
+    id: P.ProgramId,
+    revalidate: Effect.Effect<boolean>,
+  ) => Effect.Effect<EndResult, P.ProgramError>;
+}
+export const key = (id: P.ProgramId) => id.pid + "@" + id.startTimeMs;
+export type Entry = Omit<P.ProgramLogEntry, "seq">;
+export interface Records {
+  readonly keeps: ReadonlyMap<string, P.ProgramKeep>;
+  readonly requests: ReadonlyMap<string, P.ProgramRequest>;
+  readonly investigations: ReadonlyMap<ThreadId, Observation>;
+}
+export interface Change {
+  readonly entry: Entry;
+  readonly request?: P.ProgramRequest;
+  readonly removeRequest?: string;
+  readonly investigation?: Observation;
+  readonly intent?: string;
+}
+export interface ProgramStore {
+  readonly read: Effect.Effect<Records, P.ProgramError>;
+  readonly log: (input: P.ProgramLogInput) => Effect.Effect<P.ProgramLogResult, P.ProgramError>;
+  readonly begin: (
+    entry: Omit<Entry, "action">,
+    reason: string,
+  ) => Effect.Effect<string, P.ProgramError>;
+  readonly write: (change: Change) => Effect.Effect<void, P.ProgramError>;
+  readonly forgetRequest: (id: string) => Effect.Effect<void, P.ProgramError>;
+}
+export interface Dependencies {
+  readonly source: ProgramSource;
+  readonly store: ProgramStore;
+  readonly thread: (
+    id: ThreadId,
+  ) => Effect.Effect<{ state: ProgramFacts["thread"]; lastWork?: number }>;
+  readonly investigate: (
+    program: Observation,
+    launch?: ThreadLaunchService["Service"],
+  ) => Effect.Effect<ThreadId, P.ProgramError>;
+}

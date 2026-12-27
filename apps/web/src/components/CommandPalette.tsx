@@ -65,6 +65,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
+  FactoryIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
@@ -2087,6 +2088,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:factory",
+    searchTerms: ["factory", "agents", "programs"],
+    title: gt`Open factory`,
+    icon: <FactoryIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/factory" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

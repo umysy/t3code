@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  FactoryIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
@@ -336,6 +337,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
+            />
+          ) : null}
+          {!hiddenEntries.includes("factory") ? (
+            <SidebarUtilityItem
+              icon={<FactoryIcon />}
+              label={gt`Factory`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/factory" });
+              }}
             />
           ) : null}
           {!hiddenEntries.includes("usage") ? (

@@ -110,7 +110,10 @@ export const makeSampler = Effect.gen(function* () {
 
   // Runs every second, so a span per sample would drown the trace.
   const sample = Effect.fnUntraced(function* () {
-    const jobs = windowsJobs().filter((job) => job.pids.length > 0);
+    const sampleJobs = windowsJobs();
+    const jobs = sampleJobs.flatMap((job) =>
+      job.pids?.length ? [{ ...job, pids: job.pids }] : [],
+    );
     if (jobs.length === 0 && episode === undefined) return;
     const system = memory.system();
     if (system === null) return;

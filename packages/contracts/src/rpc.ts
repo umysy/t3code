@@ -1,3 +1,4 @@
+import * as Programs from "./programs.ts";
 import { ACCOUNT_POOL_WS_METHODS, accountPoolRpcs } from "./fork/accountPool.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -725,6 +726,12 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  programsSubscribe: "programs.subscribe",
+  programsLog: "programs.log",
+  programsKeep: "programs.keep",
+  programsClose: "programs.close",
+  programsDecide: "programs.decide",
+  programsInvestigate: "programs.investigate",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2727,6 +2734,37 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsProgramsSubscribeRpc = Rpc.make(WS_METHODS.programsSubscribe, {
+  payload: Schema.Struct({}),
+  stream: true,
+  success: Programs.ProgramSnapshot,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
+const WsProgramsLogRpc = Rpc.make(WS_METHODS.programsLog, {
+  payload: Programs.ProgramLogInput,
+  success: Programs.ProgramLogResult,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
+const WsProgramsKeepRpc = Rpc.make(WS_METHODS.programsKeep, {
+  payload: Programs.ProgramKeepInput,
+  success: Programs.ProgramKeep,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
+const WsProgramsCloseRpc = Rpc.make(WS_METHODS.programsClose, {
+  payload: Programs.ProgramCloseInput,
+  success: Programs.ProgramCloseResult,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
+const WsProgramsDecideRpc = Rpc.make(WS_METHODS.programsDecide, {
+  payload: Programs.ProgramDecideInput,
+  success: Programs.ProgramDecideResult,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
+const WsProgramsInvestigateRpc = Rpc.make(WS_METHODS.programsInvestigate, {
+  payload: Programs.ProgramInvestigateInput,
+  success: Programs.ProgramInvestigateResult,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2910,6 +2948,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsProgramsSubscribeRpc,
+  WsProgramsLogRpc,
+  WsProgramsKeepRpc,
+  WsProgramsCloseRpc,
+  WsProgramsDecideRpc,
+  WsProgramsInvestigateRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

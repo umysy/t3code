@@ -32,8 +32,7 @@ const keptByUser = (facts: ProgramFacts, now: number) =>
  * Only the user can agree that a program ends after its time. Its thread cannot know who else uses
  * it, and nothing that can be measured proves that nobody does.
  */
-const closeAgreed = ({ keep }: ProgramFacts) =>
-  keep?.by === "user" && keep.afterwards === "close";
+const closeAgreed = ({ keep }: ProgramFacts) => keep?.by === "user" && keep.afterwards === "close";
 
 export function programState(facts: ProgramFacts, now: number): ProgramState {
   if (facts.owner.kind !== "command") return "protected";
@@ -80,7 +79,5 @@ export function mayKeep(actor: ProgramActor, facts: ProgramFacts, now: number): 
  */
 export function holdsSession(facts: ProgramFacts, now: number): boolean {
   if (facts.owner.kind !== "command") return false;
-  return (
-    facts.closing || keepHolds(facts.keep, now) || programState(facts, now) === "closing-soon"
-  );
+  return facts.closing || keepHolds(facts.keep, now) || programState(facts, now) === "closing-soon";
 }

@@ -191,12 +191,17 @@ export type ProgramLogInput = typeof ProgramLogInput.Type;
 export const ProgramLogResult = Schema.Struct({ entries: Schema.Array(ProgramLogEntry) });
 export type ProgramLogResult = typeof ProgramLogResult.Type;
 
-export const ProgramKeepInput = Schema.Struct({
+export const ProgramKeepDurationInput = Schema.Struct({
   program: ProgramId,
   purpose: Purpose,
   minutes: NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 60 })),
   afterwards: ProgramKeep.fields.afterwards,
 });
+/** Accept only the exact proposal shown, without extending its deadline. */
+export const ProgramKeepInput = Schema.Union([
+  ProgramKeepDurationInput,
+  Schema.Struct({ program: ProgramId, agreeUntil: IsoDateTime, purpose: Purpose }),
+]);
 export type ProgramKeepInput = typeof ProgramKeepInput.Type;
 
 export const ProgramCloseInput = Schema.Struct({ program: ProgramId, reason: Purpose });

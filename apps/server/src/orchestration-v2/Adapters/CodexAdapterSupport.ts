@@ -145,6 +145,7 @@ export interface CodexAppServerClientOpenInput {
 export interface CodexAppServerClientFactoryShape {
   readonly open: (input: CodexAppServerClientOpenInput) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"] & {
+      readonly mapWindowsThreads?: (threads: ReadonlyMap<string, ThreadId>) => void;
       readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
       /** Remembers the running program's file. The inner effect tells whether it is gone since. */
       readonly watchProgram?: Effect.Effect<Effect.Effect<boolean>>;

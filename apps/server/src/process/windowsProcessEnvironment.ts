@@ -1,3 +1,4 @@
+import { readCreationTime } from "../fork/programs/creationTime.ts";
 import * as NodeModule from "node:module";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -21,6 +22,7 @@ const MAX_ENV_BYTES = 0x400000;
 const requireForFfi = NodeModule.createRequire(import.meta.url);
 
 export interface WindowsProcessEnvironment {
+  readonly startTimeMs?: number;
   readonly parentPid: number;
   /** The variable's value, or null when the process does not have it. */
   readonly value: string | null;
@@ -49,6 +51,7 @@ export const readNativeWindowsProcessEnvironments = (
   loaded: typeof import("ffi-rs"),
   pids: ReadonlyArray<number>,
   variable: string,
+  withCreationTime = false,
 ): ReadonlyMap<number, WindowsProcessEnvironment> | null => {
   try {
     const { DataType, load } = loaded;
@@ -110,7 +113,7 @@ export const readNativeWindowsProcessEnvironments = (
         if (pebAddress === 0n || !readInto(handle, pebAddress + 0x20n, pebBuf)) continue;
         const paramsAddress = pebBuf.readBigUInt64LE(0);
         if (paramsAddress === 0n || !readInto(handle, paramsAddress, paramsBuf)) continue;
-        const cmdLength = paramsBuf.readUInt16LE(0x70);
+        const cmdLength = withCreationTime ? 0 : paramsBuf.readUInt16LE(0x70);
         const cmdAddress = paramsBuf.readBigUInt64LE(0x78);
         const envAddress = paramsBuf.readBigUInt64LE(0x80);
         const envSizeBig = paramsBuf.readBigInt64LE(0x3f0);
@@ -130,7 +133,16 @@ export const readNativeWindowsProcessEnvironments = (
             break;
           }
         }
-        processes.set(pid, { parentPid, value, commandLine: cmdBuf.toString("utf16le") });
+        const startTimeMs = withCreationTime
+          ? readCreationTime(loaded, KERNEL32, handle)
+          : undefined;
+        if (withCreationTime && startTimeMs === undefined) continue;
+        processes.set(pid, {
+          ...(startTimeMs === undefined ? {} : { startTimeMs }),
+          parentPid,
+          value,
+          commandLine: cmdBuf.toString("utf16le"),
+        });
       } finally {
         load({
           library: KERNEL32,

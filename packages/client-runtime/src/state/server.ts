@@ -1792,6 +1792,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    programsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:programs:live",
+      tag: WS_METHODS.programsSubscribe,
+    }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
@@ -2185,6 +2189,36 @@ export function createServerEnvironmentAtoms<R, E>(
     setScheduledTaskEnabled: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:set-enabled",
       tag: WS_METHODS.scheduledTasksSetEnabled,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    programsLog: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:log",
+      tag: WS_METHODS.programsLog,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    programsKeep: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:keep",
+      tag: WS_METHODS.programsKeep,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    programsClose: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:close",
+      tag: WS_METHODS.programsClose,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    programsDecide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:decide",
+      tag: WS_METHODS.programsDecide,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    programsInvestigate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:investigate",
+      tag: WS_METHODS.programsInvestigate,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
