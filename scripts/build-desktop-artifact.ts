@@ -3743,7 +3743,13 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
-  const fileCount = yield* countPayloadFiles(packagedAppDir);
+  // fork: a build on Windows prepares one cache file per server module. Official Windows builds run
+  // on Linux and have none, so the official limit covers everything else.
+  const compileCacheDir = path.join(resourcesDir, "server-compile-cache");
+  const compileCacheFiles = (yield* fs.exists(compileCacheDir))
+    ? yield* countPayloadFiles(compileCacheDir)
+    : 0;
+  const fileCount = (yield* countPayloadFiles(packagedAppDir)) - compileCacheFiles;
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
@@ -3761,7 +3767,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
   });
 
   yield* Effect.log(
-    `[desktop-artifact] Validated Windows payload (${String(fileCount)} files, ${String(unpackedFiles.length)} sidecar files).`,
+    `[desktop-artifact] Validated Windows payload (${String(fileCount)} files, ${String(unpackedFiles.length)} sidecar files, plus ${String(compileCacheFiles)} compile cache files).`,
   );
   return { packagedAppDir, fileCount, unpackedFiles } as const;
 });
@@ -4450,8 +4456,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
-      // Fork 0.1.16 shipped 154 loose files. Keep the previous fork ceiling until a signed-off payload count is available.
-      ...(appVersion.includes("-fork.") ? { fileLimit: 360 } : {}),
       stageDistDir,
       appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
       targetArch: options.arch,

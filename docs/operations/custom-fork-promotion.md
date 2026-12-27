@@ -32,6 +32,6 @@ Follow [docs/fork/MAINTENANCE.md](../fork/MAINTENANCE.md#4-syncing-an-official-r
 
 ## Core exceptions
 
-The official Windows payload limit is 90 files. Only a fork-suffixed build retains the provisional ceiling of 360. The last measurement on the Windows release runner was 154 files on v0.1.16. Count the loose files in the new package using the artifact script before deciding whether to remove the exception.
+The official Windows payload limit of 90 files applies, without `resources/server-compile-cache`. Official Windows builds run on Linux and cannot prepare that cache. The fork builds on Windows, where it holds one file per server module and grows with every official release.
 
 The default telemetry tier is Off. Use the official telemetry controls to opt in to Minimal or Full. Check that initial consent and later changes both work and that managed policy, environment opt-outs and the separate mobile diagnostics choices are respected.
