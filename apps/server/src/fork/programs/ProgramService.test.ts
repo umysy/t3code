@@ -20,6 +20,7 @@ import { make } from "./ProgramService.ts";
 import * as Source from "./source/index.ts";
 import { key, type Dependencies, type Observation } from "./ports.ts";
 
+const decodeSnapshot = Schema.decodeEffect(P.ProgramSnapshot);
 const isSnapshot = Schema.is(P.ProgramSnapshot);
 const isLog = Schema.is(P.ProgramLogResult);
 const mine = ThreadId.make("builder");
@@ -53,6 +54,169 @@ const request = Effect.fn("test.request")(function* (s: Effect.Success<ReturnTyp
   return result.request;
 });
 describe("ProgramService", () => {
+  it.effect("releases unrelated and unpromised sessions with disabled history", () =>
+    Effect.gen(function* () {
+      const store = memoryStore();
+      let broken = false;
+      const s = yield* setup({
+        store: {
+          ...store,
+          read: Effect.suspend(() =>
+            broken
+              ? Effect.fail(new P.ProgramError({ code: "failed", message: "broken" }))
+              : store.read,
+          ),
+        },
+      });
+      const check = (id: string) => s.service.guardIdle(id, undefined, Effect.succeed("released"));
+      broken = true;
+      expect(yield* check("other")).toBe("released");
+      expect(yield* check("shared")).toBe("released");
+      broken = false;
+      yield* s.user.keep(keep);
+      broken = true;
+      expect(yield* check("shared")).toBe("retry");
+      yield* TestClock.adjust("11 minutes");
+      expect(yield* check("shared")).toBe("released");
+    }),
+  );
+  it.effect.each(["owner", "thread"])("expires promises with unknown %s", (mode) =>
+    Effect.gen(function* () {
+      const s = yield* setup({ thread: () => Effect.succeed({ state: "unknown" }) });
+      yield* s.user.keep(keep);
+      if (mode === "owner")
+        s.programs.set(key(p.id), { ...p, owner: { kind: "unresolved", agent: "codex" } });
+      const check = () => s.service.guardIdle("shared", undefined, Effect.succeed("released"));
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* check()).toBe("retry");
+      yield* TestClock.adjust("1 minute");
+      expect(yield* check()).toBe("released");
+    }),
+  );
+  it.effect.each(["success", "failure", "disconnect", "ended"])(
+    "shares launches outside the lock on %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>(),
+          finish = yield* Deferred.make<void>();
+        let calls = 0,
+          released = false;
+        const s = yield* setup({
+          investigate: () =>
+            Effect.gen(function* () {
+              calls++;
+              yield* Deferred.succeed(ready, undefined);
+              yield* Deferred.await(finish);
+              if (mode === "failure")
+                return yield* new P.ProgramError({ code: "failed", message: "failed" });
+              return other;
+            }),
+        });
+        const launch = () => Effect.result(s.user.investigate({ program: p.id }));
+        const first = yield* Effect.forkChild(launch());
+        yield* Deferred.await(ready);
+        const second = yield* Effect.forkChild(launch());
+        const idle = yield* Effect.forkChild(
+          s.service.guardIdle(
+            "elsewhere",
+            undefined,
+            Effect.sync(() => {
+              released = true;
+            }),
+          ),
+        );
+        yield* TestClock.adjust(1);
+        if (mode === "disconnect") yield* Effect.forkChild(Fiber.interrupt(first));
+        if (mode === "ended") {
+          s.programs.clear();
+          yield* s.service.refresh();
+        }
+        const free = released;
+        yield* Deferred.succeed(finish, undefined);
+        const result = yield* Fiber.join(second);
+        yield* Fiber.join(idle);
+        if (mode === "ended") {
+          yield* s.service.refresh();
+          const actions = (yield* s.service.log({})).entries.map((e) => e.action.kind);
+          expect(actions.filter((k) => k === "ended")).toHaveLength(1);
+          expect(actions.filter((k) => k === "observed")).toHaveLength(1);
+        }
+        expect(free).toBe(true);
+        expect(calls).toBe(1);
+        expect(result._tag).toBe(mode === "failure" ? "Failure" : "Success");
+        expect(
+          (yield* s.service.log({})).entries.filter((e) => e.action.kind === "investigation"),
+        ).toHaveLength(1);
+      }),
+  );
+  it.effect("reports unread sessions even without prior programs", () =>
+    Effect.gen(function* () {
+      const s = yield* setup({
+        source: {
+          ...memorySource([]).source,
+          sample: Effect.succeed({ coverage: "ready", programs: [], unread: new Set(["lost"]) }),
+          projectUse: () => Effect.succeed(snapshotFixture.projects),
+        },
+      });
+      const snap = yield* s.service.snapshot;
+      expect(snap.unreadSessions).toBe(1);
+      expect(snap.projects[0]?.memoryBytes).toBeNull();
+      const { unreadSessions: _, ...legacy } = snapshotFixture;
+      expect((yield* decodeSnapshot(legacy)).unreadSessions).toBe(0);
+    }),
+  );
+  it.effect.each(["sample", "projection", "projects"] as const)(
+    "bounds a stalled %s during refresh",
+    (stage) =>
+      Effect.gen(function* () {
+        const memory = memorySource([p]);
+        let stalled = false;
+        const s = yield* setup({
+          source: {
+            ...memory.source,
+            sample: Effect.suspend(() =>
+              stalled && stage === "sample" ? Effect.never : memory.source.sample,
+            ),
+            projectUse: () => (stalled && stage === "projects" ? Effect.never : Effect.succeed([])),
+          },
+          thread: () =>
+            stalled && stage === "projection" ? Effect.never : Effect.succeed({ state: "idle" }),
+        });
+        stalled = true;
+        const refresh = yield* Effect.forkChild(s.service.refresh());
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(refresh);
+        expect((yield* s.service.snapshot).coverage).toBe("failed");
+        stalled = false;
+        expect(yield* s.service.guardIdle("other", undefined, Effect.succeed("released"))).toBe(
+          "released",
+        );
+      }),
+  );
+  it.effect("reserves only the releasing session while its provider shuts down", () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const ready = yield* Deferred.make<void>();
+      const done = yield* Deferred.make<void>();
+      const first = yield* Effect.forkChild(
+        s.service.guardIdle(
+          "shared",
+          undefined,
+          Effect.andThen(Deferred.succeed(ready, undefined), Deferred.await(done)),
+        ),
+      );
+      yield* Deferred.await(ready);
+      expect(yield* s.service.guardIdle("other", undefined, Effect.succeed("released"))).toBe(
+        "released",
+      );
+      expect(yield* s.service.guardIdle("shared", undefined, Effect.succeed("released"))).toBe(
+        "retry",
+      );
+      expect((yield* Effect.flip(s.user.keep(keep))).code).toBe("failed");
+      yield* Deferred.succeed(done, undefined);
+      yield* Fiber.join(first);
+    }),
+  );
   it("shares wire fixtures", () => {
     expect(isSnapshot(snapshotFixture)).toBe(true);
     expect(isLog(logFixture)).toBe(true);

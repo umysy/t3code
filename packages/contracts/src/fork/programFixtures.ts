@@ -18,6 +18,7 @@ export const commandFixture: Program = {
 };
 export const snapshotFixture: ProgramSnapshot = {
   coverage: "ready",
+  unreadSessions: 0,
   sampledAt,
   programs: [
     commandFixture,

@@ -1800,6 +1800,7 @@ export function createServerEnvironmentAtoms<R, E>(
     programsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:programs:live",
       tag: WS_METHODS.programsSubscribe,
+      idleTtlMs: 0,
     }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",

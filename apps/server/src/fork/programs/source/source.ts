@@ -65,6 +65,8 @@ export function windowsSource(
 ) {
   let groups = new Map<string, Group>();
   let previous = new Map<number, Row>();
+  const failedRoots = new Set<string>();
+  const contradicted = new Map<string, Map<number, bigint>>();
   let last = 0n;
   let lastMs: number | undefined;
   function release() {
@@ -77,7 +79,12 @@ export function windowsSource(
       const members = new Map<number, Member>();
       for (const pid of job.pids) {
         const handle = native.acquire(pid, false);
-        if (!handle) continue;
+        if (!handle) {
+          if (job.agent === "codex" && job.roots.includes(pid)) failedRoots.add(job.unit);
+          continue;
+        }
+        if (job.agent === "codex" && job.roots.includes(pid) && !handle.mark(null))
+          failedRoots.add(job.unit);
         opened.add(handle);
         const row = handle.inspect();
         if (row && row.pid === pid && row.startTimeMs > 0) members.set(pid, { ...row, handle });
@@ -115,6 +122,9 @@ export function windowsSource(
       }
       const data: NonNullable<Effect.Success<ReturnType<typeof readJob>>>[] = [];
       let pending = jobs();
+      const units = new Set(pending.map((j) => j.unit));
+      for (const unit of failedRoots) if (!units.has(unit)) failedRoots.delete(unit);
+      for (const unit of contradicted.keys()) if (!units.has(unit)) contradicted.delete(unit);
       // Take one fresh membership snapshot per round, and retry only failed jobs.
       for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
         const rows = yield* Effect.forEach(pending, (job) => readJob(job, opened));
@@ -218,6 +228,18 @@ export function windowsSource(
             !old.some((m) => roots.has(m.pid) && members.get(m.pid)?.created === m.created)
           )
             for (const member of old) prior.set(member.pid, { cmd, member });
+        const blocked = contradicted.get(job.unit) ?? new Map<number, bigint>();
+        contradicted.set(job.unit, blocked);
+        for (const [pid, birth] of blocked)
+          if (members.get(pid)?.created !== birth) blocked.delete(pid);
+        const cleanRoots = new Set<number>();
+        if (agent === "codex")
+          for (const pid of roots) {
+            const root = members.get(pid);
+            if (!root) continue;
+            if (root.handle.alive() && root.handle.mark(null)) cleanRoots.add(pid);
+            else failedRoots.add(job.unit);
+          }
         const assigned = new Map<number, Command>();
         const clean = new Set<number>();
         const helpers = new Set<number>();
@@ -245,7 +267,7 @@ export function windowsSource(
           }
           if (root) {
             if (
-              (agent === "codex" && handle.mark(null)) ||
+              (agent === "codex" && cleanRoots.has(pid)) ||
               (agent === "claude" &&
                 pid === job.rootPid &&
                 /^claude\.exe$/i.test(name) &&
@@ -291,8 +313,8 @@ export function windowsSource(
               (!parent || parent.created > created) &&
               (agent === "claude"
                 ? clean.has(job.rootPid)
-                : ![...roots].some((root) => members.has(root) && !clean.has(root)));
-            if (direct || orphan) {
+                : cleanRoots.size > 0 && !failedRoots.has(job.unit));
+            if ((direct || orphan) && blocked.get(pid) !== created) {
               const thread = ThreadId.make(candidate.threadId);
               const project = byThread.get(thread);
               const proof: Proof = {
@@ -313,6 +335,7 @@ export function windowsSource(
             }
           }
           if (!cmd) {
+            if (parent && parent.created <= created) blocked.set(pid, created);
             if (liveParent && roots.has(ppid) && !candidate && /^conhost\.exe$/i.test(name))
               helpers.add(pid);
             if (liveParent && helpers.has(ppid) && !candidate) helpers.add(pid);
@@ -326,6 +349,8 @@ export function windowsSource(
           if (
             !same(group.cmd, cmd) ||
             agent !== cmd.agent ||
+            blocked.get(pid) === created ||
+            (agent === "codex" && (!cleanRoots.size || failedRoots.has(job.unit))) ||
             (agent === "claude" &&
               (!roots.has(cmd.rootPid) ||
                 !clean.has(cmd.rootPid) ||

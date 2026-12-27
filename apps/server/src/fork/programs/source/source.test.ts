@@ -111,6 +111,7 @@ async function setup() {
   const names = new Map([[id, "codex.exe"]]);
   const native = nativeWindows();
   const flags = {
+    noRoot: false,
     extraRoot: 0,
     session: "provider",
     unopenable: 0,
@@ -159,7 +160,9 @@ async function setup() {
     const reader = claude
       ? shellReader("CLAUDECODE", () => ({ nativeThread: flags.session, threadId: "one" }))
       : read;
-    const pids = flags.fail ? null : job.pids();
+    const pids = flags.fail
+      ? null
+      : (job.pids()?.filter((pid) => !flags.noRoot || pid !== id) ?? null);
     return [
       {
         unit: String(id),
@@ -510,16 +513,30 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
         expect(before.find((p) => p.id.pid === pid)?.owner.kind).toBe("unresolved");
       await f.send("finish", undefined, parent);
       const after = await f.sample();
-      const commands = after.filter((p) => p.owner.kind === "command");
-      expect(new Set(commands.map((p) => p.id.pid))).toEqual(new Set([a, b]));
-      expect(
-        await run(f.source.end(commands.find((p) => p.id.pid === a)!.id, Effect.succeed(true))),
-      ).toEqual({ kind: "closed" });
-      expect(f.jobs()[0]!.pids).toContain(b);
+      for (const pid of [a, b])
+        expect(after.find((p) => p.id.pid === pid)?.owner.kind).toBe("unresolved");
     } finally {
       f.cleanup();
     }
   });
+  it.each(["missing", "contradictory"])(
+    "rejects %s root evidence for orphan commands",
+    async (mode) => {
+      const f = await setup();
+      try {
+        if (mode === "contradictory") {
+          f.flags.inherited = true;
+          await f.sample();
+          f.flags.inherited = false;
+        }
+        const pid = await f.send("orphan-cmd", "one");
+        f.flags.noRoot = mode === "missing";
+        expect((await f.sample()).find((p) => p.id.pid === pid)?.owner.kind).toBe("unresolved");
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
   it("requires a clean provider parent and a proven provider", async () => {
     const f = await setup();
     try {

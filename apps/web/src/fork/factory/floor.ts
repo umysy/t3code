@@ -143,7 +143,8 @@ export function usageRows(snapshot: ProgramSnapshot, projects: ReadonlyMap<Proje
     quiet: ProjectUse[] = [];
   for (const id of new Set([...projects.keys(), ...rows.keys(), ...running])) {
     const row = rows.get(id) ?? { projectId: id, cpuPercent: null, memoryBytes: null, disk: null };
-    if (running.has(id) || (row.memoryBytes ?? 0) > 0 || (row.cpuPercent ?? 0) > 0)
+    if (snapshot.unreadSessions > 0) active.push({ ...row, cpuPercent: null, memoryBytes: null });
+    else if (running.has(id) || (row.memoryBytes ?? 0) > 0 || (row.cpuPercent ?? 0) > 0)
       active.push(row);
     else quiet.push(row);
   }

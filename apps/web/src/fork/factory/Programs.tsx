@@ -26,10 +26,10 @@ import { useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Usage, bytes } from "./Usage";
+import { useWhileShown } from "./visibility";
 
 type Context = {
   environmentId: EnvironmentId;
@@ -50,7 +50,7 @@ async function unwrap<A>(promise: Promise<AtomCommandResult<A, unknown>>) {
 }
 export function LivePrograms(props: Context) {
   const { environmentId } = props;
-  const live = useEnvironmentQuery(serverEnvironment.programsLive({ environmentId, input: {} }));
+  const snapshot = useWhileShown(serverEnvironment.programsLive({ environmentId, input: {} }));
   const keep = useAtomCommand(serverEnvironment.programsKeep);
   const close = useAtomCommand(serverEnvironment.programsClose);
   const decide = useAtomCommand(serverEnvironment.programsDecide);
@@ -59,7 +59,7 @@ export function LivePrograms(props: Context) {
   return (
     <Programs
       {...props}
-      snapshot={live.error ? "failed" : (live.data ?? "starting")}
+      snapshot={snapshot}
       actions={{
         keep: (input) => unwrap(keep({ environmentId, input })),
         close: (input) => unwrap(close({ environmentId, input })),
@@ -599,7 +599,13 @@ export function Programs({
                 </div>
               );
             })}
-            {!programs.length && (
+            {snapshot.unreadSessions > 0 && (
+              <p
+                role="status"
+                className="py-2 text-muted-foreground"
+              >{gt`Sessions that could not be read: ${snapshot.unreadSessions}`}</p>
+            )}
+            {!snapshot.unreadSessions && !programs.length && (
               <p className="py-2 text-muted-foreground">
                 <T>No programs running.</T>
               </p>
@@ -609,7 +615,8 @@ export function Programs({
               const list = folded[group];
               if (!list.length) return null;
               const sum = list.reduce((n, p) => n + (p.memoryBytes ?? 0), 0);
-              const partial = list.some((p) => p.memoryBytes === null);
+              const partial =
+                snapshot.unreadSessions > 0 || list.some((p) => p.memoryBytes === null);
               const size = bytes(sum, unknown);
               const count = list.length;
               return (

@@ -13294,5 +13294,6 @@
   "0124ab40b5b8d840": "Uso deste computador",
   "6e423d46c0871815": "Disco",
   "c6f827ff07d7baa5": "Causa",
-  "358a9b2eccb3e845": "O que fazer"
+  "358a9b2eccb3e845": "O que fazer",
+  "512fd2682fd10287": ["Sessões que não puderam ser lidas: ", ["_gt_1"]]
 }

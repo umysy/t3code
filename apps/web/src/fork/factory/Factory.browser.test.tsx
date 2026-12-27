@@ -1,3 +1,5 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   commandFixture,
@@ -13,6 +15,7 @@ import { render } from "../../../test/render";
 import { FactoryView, watchDay } from "./FactoryPage";
 import { Programs, type Actions } from "./Programs";
 import type { Worker } from "./floor";
+import { useWhileShown } from "./visibility";
 
 const environmentId = EnvironmentId.make("local");
 const names = ["Atlas", "Paper Trail", "Field Notes", "Studio", "Orbit", "Northwind"];
@@ -320,5 +323,48 @@ it("leaves desks still when hidden or motion is reduced", async () => {
     expect(screen.container.getAnimations({ subtree: true })).toHaveLength(0);
   } finally {
     vi.restoreAllMocks();
+  }
+});
+it("reports partial coverage instead of an empty computer", async () => {
+  await using screen = await render(
+    panel({ ...snapshotFixture, unreadSessions: 2, programs: [], requests: [] }),
+  );
+  expect(screen.container.textContent).toContain("Sessions that could not be read: 2");
+  expect(screen.container.textContent).not.toContain("No programs running.");
+});
+it("stops listening while hidden and keeps what is open", async () => {
+  let listening = 0;
+  const live = Atom.make((get) => {
+    listening++;
+    get.addFinalizer(() => listening--);
+    return AsyncResult.success("sample");
+  }).pipe(Atom.setIdleTTL(0));
+  function Probe() {
+    const value = useWhileShown(live);
+    return (
+      <>
+        <output>{value}</output>
+        <input aria-label="Purpose" />
+      </>
+    );
+  }
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const turn = (away: boolean) => {
+    hidden.mockReturnValue(away);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  try {
+    await using screen = await render(<Probe />);
+    const input = page.getByLabelText("Purpose");
+    await input.fill("Half a sentence");
+    expect(listening).toBe(1);
+    turn(true);
+    await vi.waitFor(() => expect(listening).toBe(0));
+    expect(screen.container.querySelector("output")?.textContent).toBe("sample");
+    turn(false);
+    await vi.waitFor(() => expect(listening).toBe(1));
+    await expect.element(input).toHaveValue("Half a sentence");
+  } finally {
+    hidden.mockRestore();
   }
 });

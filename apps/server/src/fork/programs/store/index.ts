@@ -199,7 +199,8 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
     if (ended) {
       removeActive.run(k);
       dirty = unpin.run(k).changes !== 0;
-    } else if (action.kind !== "explained") activate.run(k, data);
+    } else if (action.kind !== "explained" && action.kind !== "investigation")
+      activate.run(k, data);
     if (action.kind === "kept") pin.run("keep", k, k, JSON.stringify(action.keep));
     if (request) pin.run("request", request.id, k, JSON.stringify(request));
     if (removeRequest) forget(removeRequest);

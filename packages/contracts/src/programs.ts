@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -115,6 +116,7 @@ export type ProgramRequest = typeof ProgramRequest.Type;
 
 export const ProgramSnapshot = Schema.Struct({
   sampledAt: IsoDateTime,
+  unreadSessions: NonNegativeInt.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   /** `unsupported`: this server cannot tell what agents started, which is not the same as nothing. */
   coverage: Schema.Literals(["ready", "starting", "failed", "unsupported"]),
   programs: Schema.Array(Program),

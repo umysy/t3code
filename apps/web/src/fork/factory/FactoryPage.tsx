@@ -23,6 +23,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { offices, toWorker, type Group, type Worker } from "./floor";
 import { paint } from "./sprites";
 import { LivePrograms } from "./Programs";
+import { subscribeVisibility, visible } from "./visibility";
 
 let observer: IntersectionObserver | undefined;
 function observeDesk(element: HTMLSpanElement) {
@@ -201,11 +202,6 @@ export function FactoryView({
   );
 }
 
-function subscribeVisibility(refresh: () => void) {
-  document.addEventListener("visibilitychange", refresh);
-  return () => document.removeEventListener("visibilitychange", refresh);
-}
-const visible = () => !document.hidden;
 const reduced = "(prefers-reduced-motion: reduce)";
 const motionEnabled = () => visible() && !window.matchMedia(reduced).matches;
 function subscribeMotion(refresh: () => void) {
