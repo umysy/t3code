@@ -9,7 +9,16 @@ import { safeErrorLogAttributes } from "../../errors/safeLog.ts";
 import * as Persistence from "../../platform/persistence.ts";
 import { isLocked } from "./refusal.ts";
 
-const lockChanges = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+export const lockedInRegistry = (
+  registry: EnvironmentRegistry["Service"],
+  environmentId: EnvironmentId,
+) =>
+  registry.state(environmentId).pipe(
+    Effect.map(isLocked),
+    Effect.orElseSucceed(() => true),
+  );
+
+export const lockChanges = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
   Effect.map(({ state }) =>
     SubscriptionRef.changes(state).pipe(Stream.map(isLocked), Stream.changes),
   ),
@@ -45,6 +54,9 @@ export const hideWhileLocked = <A, E, R>(stream: Stream.Stream<A, E, R>, hidden:
       > => (locked ? Stream.fromEffect(Effect.as(clearCache, hidden)) : stream),
     ),
   );
+
+export const maskWhileLocked = <A, E, R>(stream: Stream.Stream<A, E, R>, hidden: A) =>
+  lockChanges.pipe(Stream.switchMap((locked) => (locked ? Stream.make(hidden) : stream)));
 
 /** Forgets what is kept in memory of an environment each time it locks, also when nobody reads it. */
 export const forgetWhenLocked = (

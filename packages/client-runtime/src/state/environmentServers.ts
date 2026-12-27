@@ -31,6 +31,11 @@ import type { ConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import {
+  hideWhileLocked,
+  lockedInRegistry,
+  lockChanges,
+} from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import * as Persistence from "../platform/persistence.ts";
 import { resolveProviderSkillSourceKind } from "../providerSkills.ts";
 import { subscribe, subscribeDynamicWithSession } from "../rpc/client.ts";
@@ -698,7 +703,17 @@ const make = Effect.fn("EnvironmentServers.make")(function* (
     holders: number;
   }
   const activeFetched = new Map<EnvironmentId, FetchedLists>();
-  // Lists and snapshots outlive readers across disconnects, but clear on explicit removal.
+  const clearFetched = Effect.fn("EnvironmentServers.clearFetched")(function* (
+    environmentId: EnvironmentId,
+    lists?: FetchedLists,
+  ) {
+    registrationTokens.set(environmentId, (registrationTokens.get(environmentId) ?? 0) + 1);
+    if (!lists) return;
+    yield* SubscriptionRef.set(lists.machineCatalogs, []);
+    yield* SubscriptionRef.set(lists.workspaceSnapshots, []);
+    yield* SubscriptionRef.set(lists.skillMentions, []);
+  });
+  // Lists and snapshots outlive readers across disconnects, but clear on removal or lock.
   const fetched = yield* RcMap.make({
     lookup: (environmentId: EnvironmentId) =>
       Effect.acquireRelease(
@@ -709,14 +724,23 @@ const make = Effect.fn("EnvironmentServers.make")(function* (
               ReadonlyArray<FetchedWorkspaceSnapshot>
             >([]),
             skillMentions: yield* SubscriptionRef.make(
-              Option.getOrElse(
-                yield* skillMentionsPersistence.load(environmentId, SKILL_MENTIONS_KEY),
-                (): ReadonlyArray<RetainedSkillMentions> => [],
-              ),
+              (yield* lockedInRegistry(registry, environmentId))
+                ? []
+                : Option.getOrElse(
+                    yield* skillMentionsPersistence.load(environmentId, SKILL_MENTIONS_KEY),
+                    (): ReadonlyArray<RetainedSkillMentions> => [],
+                  ),
             ),
             holders: 0,
           };
           activeFetched.set(environmentId, lists);
+          // fork hook
+          yield* registry.followStream(environmentId, lockChanges).pipe(
+            Stream.runForEach((locked) =>
+              locked ? clearFetched(environmentId, lists) : Effect.void,
+            ),
+            Effect.forkScoped,
+          );
           return lists;
         }),
         (lists) =>
@@ -745,12 +769,9 @@ const make = Effect.fn("EnvironmentServers.make")(function* (
   yield* removedEnvironmentIds(registry).pipe(
     Stream.runForEach((environmentId) =>
       Effect.gen(function* () {
-        registrationTokens.set(environmentId, (registrationTokens.get(environmentId) ?? 0) + 1);
         const lists = activeFetched.get(environmentId);
+        yield* clearFetched(environmentId, lists);
         if (lists !== undefined) {
-          yield* SubscriptionRef.set(lists.machineCatalogs, []);
-          yield* SubscriptionRef.set(lists.workspaceSnapshots, []);
-          yield* SubscriptionRef.set(lists.skillMentions, []);
           // Keep the cleared refs shared while any config or snapshot reader still holds them;
           // the last holder evicts `fetched` on release if the environment is still unregistered.
           if (lists.holders === 0) {
@@ -767,11 +788,15 @@ const make = Effect.fn("EnvironmentServers.make")(function* (
       const projection = yield* SubscriptionRef.make(Option.none<ServerConfigProjection>());
       yield* followStreamInEnvironment(
         environmentId,
-        Stream.unwrap(
-          makeEnvironmentServerConfigState(
-            subscription,
-            SubscriptionRef.changes(lists.machineCatalogs),
-          ).pipe(Effect.map(SubscriptionRef.changes)),
+        // fork hook
+        hideWhileLocked(
+          Stream.unwrap(
+            makeEnvironmentServerConfigState(
+              subscription,
+              SubscriptionRef.changes(lists.machineCatalogs),
+            ).pipe(Effect.map(SubscriptionRef.changes)),
+          ),
+          Option.none<ServerConfigProjection>(),
         ),
         { onRemoved: Stream.make(Option.none<ServerConfigProjection>()) },
       ).pipe(
@@ -824,13 +849,15 @@ const make = Effect.fn("EnvironmentServers.make")(function* (
   ) {
     const entries = yield* SubscriptionRef.get(registry.entries);
     if (!entries.has(environmentId)) return;
+    const lists = yield* RcMap.get(fetched, environmentId);
+    // fork hook
+    if (yield* lockedInRegistry(registry, environmentId)) return;
     if (
       reply.registrationToken !== undefined &&
       reply.registrationToken !== (registrationTokens.get(environmentId) ?? 0)
     ) {
       return;
     }
-    const lists = yield* RcMap.get(fetched, environmentId);
     const refreshed = reply.providers.find((provider) => provider.instanceId === reply.instanceId);
     if (refreshed?.catalogDigest !== undefined) {
       const catalog: FetchedMachineCatalog = {

@@ -25,6 +25,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { EnvironmentUnlock } from "../src/fork/verificationCode/EnvironmentUnlock.ts";
 import { createVerificationCodeAtoms } from "../src/fork/verificationCode/settings.ts";
 import * as EnvironmentShells from "../src/state/environmentShells.ts";
+import * as EnvironmentServers from "../src/state/environmentServers.ts";
+import { createServerEnvironmentAtoms } from "../src/state/server.ts";
+import { createEnvironmentSessionAtoms } from "../src/state/session.ts";
 import * as EnvironmentThreads from "../src/state/environmentThreads.ts";
 import {
   v2Projection,
@@ -35,6 +38,7 @@ import {
 import { runAtomCommand } from "../src/state/runtime.ts";
 import {
   atomRegistry,
+  awaitAtom,
   awaitAtomSuccess,
   awaitRef,
   type ClientStoryState,
@@ -127,12 +131,14 @@ const enterCode = (
 const outlastUnlock = (
   box: HostRef,
   reconnectMinutes = DEFAULT_VERIFICATION_CODE_RECONNECT_MINUTES,
+  duringDrop?: ReturnType<typeof Story.do>,
 ) =>
   [
     Connection.setEndpoint(box, { failSocketOpen: true }),
     Story.Host.dropSockets(box),
     Client.awaitPhase(box, "backoff"),
     Story.advance(Duration.minutes(reconnectMinutes)),
+    ...(duringDrop === undefined ? [] : [duringDrop]),
     Connection.setEndpoint(box, { failSocketOpen: false }),
     Client.retryNow(box),
     Client.awaitPhase(box, "blocked"),
@@ -307,6 +313,35 @@ describe("Spec: Hosts that require a verification code", () => {
       label: "Home PC",
       httpBaseUrl: "http://100.101.102.91:3773",
     });
+    let readConfig: (host: HostRef) => boolean;
+    const watchConfig = (alreadyLocked = false) =>
+      Story.do("open Usage and Settings", (state) =>
+        Effect.gen(function* () {
+          const runtime = yield* makeAtomRuntime(
+            state,
+            EnvironmentServers.layer({ usageLimitSources: true }),
+          );
+          const session = createEnvironmentSessionAtoms(runtime);
+          const server = createServerEnvironmentAtoms(runtime, session);
+          const registry = yield* atomRegistry();
+          for (const { environmentId } of [locked, open]) {
+            const config = server.configValueAtom(environmentId);
+            yield* Effect.acquireRelease(
+              Effect.sync(() => registry.mount(config)),
+              (release) => Effect.sync(release),
+            );
+            if (!alreadyLocked || environmentId !== locked.environmentId)
+              yield* awaitAtom(registry, config, (value) => value !== null);
+          }
+          readConfig = ({ environmentId }) =>
+            registry.get(server.configValueAtom(environmentId)) !== null;
+        }),
+      );
+    const expectConfig = (visible: boolean) =>
+      Story.do("check both provider and settings configurations", ({ storage }) => {
+        if (!visible) expect(storage.serverConfigCache.has(locked.environmentId)).toBe(false);
+        expect([readConfig(locked), readConfig(open)]).toEqual([visible, true]);
+      });
     const lockedThreads = watchThreads(locked);
     const openThreads = watchThreads(open);
     return Story.make({ name: "verification-code-hides-threads", hosts: [locked, open] })(
@@ -320,21 +355,26 @@ describe("Spec: Hosts that require a verification code", () => {
       openThreads.expectVisible,
       enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
       lockedThreads.expectVisible,
+      watchConfig(),
       Story.advance("5 minutes"),
       lockedThreads.expectCached(true),
       lockedThreads.openAndLeaveOther,
       lockedThreads.expectOther("remembered"),
 
-      ...outlastUnlock(locked),
+      ...outlastUnlock(locked, undefined, expectConfig(true)),
       lockedThreads.expectHidden,
+      expectConfig(false),
       lockedThreads.expectCached(false),
       lockedThreads.expectOther("forgotten"),
       openThreads.expectVisible,
+      watchConfig(true),
       Story.advance("5 minutes"),
       openThreads.expectCached(true),
+      expectConfig(false),
 
       enterCode(locked, RIGHT_CODE, { wrongCodes: 1 }),
       lockedThreads.expectVisible,
+      expectConfig(true),
     );
   });
 

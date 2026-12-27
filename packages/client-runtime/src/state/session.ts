@@ -25,6 +25,8 @@ import {
   RemoteEnvironmentAuthFetchError,
   RemoteEnvironmentAuthUndeclaredStatusError,
 } from "../rpc/http.ts";
+import { lockChanges } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
+import { followStreamInEnvironment } from "./environmentStreams.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   EnvironmentSessions,
@@ -152,6 +154,9 @@ function makeEnvironmentSessionAtoms<R, E>(
   );
 
   const sessionStateAtom = Atom.family((environmentId: EnvironmentId) => {
+    const locked = runtime.atom(
+      followStreamInEnvironment(environmentId, lockChanges, { onRemoved: Stream.make(false) }),
+    );
     let consecutiveFailures = 0;
     let backoffConnection: RpcSession | null = null;
     return runtime
@@ -188,6 +193,10 @@ function makeEnvironmentSessionAtoms<R, E>(
       .pipe(
         Atom.swr({ staleTime: 30_000, revalidateOnMount: true }),
         Atom.setIdleTTL(5 * 60_000),
+        // fork hook: a disconnected session keeps its grants offline until verification is required.
+        Atom.transform((get, source) =>
+          AsyncResult.getOrElse(get(locked), () => true) ? AsyncResult.initial() : get(source),
+        ),
         Atom.withLabel(`environment-session-state:${environmentId}`),
       );
   });

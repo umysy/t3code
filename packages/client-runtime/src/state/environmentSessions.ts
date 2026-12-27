@@ -24,6 +24,7 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, SupervisorConnectionState } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import { maskWhileLocked } from "../fork/verificationCode/hideWhileLocked.ts"; // fork hook
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import { scopeRequiredError } from "../rpc/client.ts";
 import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
@@ -137,10 +138,14 @@ const supervisorChanges = <A>(
  * the server config, not this.
  */
 export const initialConfigChanges = (environmentId: EnvironmentId) =>
-  supervisorChanges(
+  followStreamInEnvironment(
     environmentId,
-    (supervisor) =>
-      SubscriptionRef.changes(supervisor.session).pipe(
+    maskWhileLocked(
+      Stream.unwrap(
+        EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+          Effect.map((supervisor) => SubscriptionRef.changes(supervisor.session)),
+        ),
+      ).pipe(
         Stream.mapEffect(
           Option.match({
             onNone: () => Effect.succeed(Option.none<ServerConfig>()),
@@ -148,7 +153,9 @@ export const initialConfigChanges = (environmentId: EnvironmentId) =>
           }),
         ),
       ),
-    Stream.make(Option.none<ServerConfig>()),
+      Option.none<ServerConfig>(),
+    ),
+    { onRemoved: Stream.make(Option.none<ServerConfig>()) },
   );
 
 export const preparedConnectionChanges = (environmentId: EnvironmentId) =>
