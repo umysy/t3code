@@ -274,6 +274,7 @@ export function createImageCache(options: ImageCacheOptions) {
   const loadAhead = async (image: ImageAhead, signal: AbortSignal) => {
     const { key, environmentId } = image;
     if (refusedAhead.has(key) || entries.has(key) || (await store.has(key))) return;
+    if (signal.aborted) return;
     const source = await image.source();
     if (signal.aborted) return;
     const version = { key, environmentId, revision: source?.revision ?? "" };
@@ -304,6 +305,7 @@ export function createImageCache(options: ImageCacheOptions) {
 
   const lookUp = async (entry: Entry) => {
     const saved = await store.get(entry.key).catch(() => null);
+    if (entries.get(entry.key) !== entry) return;
     entry.lookedUp = true;
     // Shown before the environment says whether the file changed since, which takes a round trip.
     if (saved !== null) fill(entry, saved.blob, saved.revision, true);

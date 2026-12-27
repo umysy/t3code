@@ -5,6 +5,7 @@ import { type RefObject, useEffect, useEffectEvent } from "react";
 import { resolveAssetUrl } from "../../assets/assetUrls";
 import type { MessagesTimelineRow } from "../../components/chat/MessagesTimeline.logic";
 import { assetEnvironment } from "../../state/assets";
+import { useLockedHost } from "../verificationCode/state";
 import { useFilesystemReadAccess } from "../../state/filesystem";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
@@ -36,7 +37,8 @@ export function FetchImagesAhead({
     reportFailure: false,
     reportDefect: false,
   });
-  const enabled = savedImages !== null && httpBaseUrl !== null && !isLocalUrl(httpBaseUrl);
+  const locked = useLockedHost(environmentId);
+  const enabled = locked === null && savedImages !== null && httpBaseUrl !== null && !isLocalUrl(httpBaseUrl);
 
   const source = async (resource: AssetResource) => {
     const result = await mint({ environmentId, input: { resource } });
@@ -47,7 +49,7 @@ export function FetchImagesAhead({
   };
 
   const fetchNear = useEffectEvent((list: ListState, pixelsPerMs: number) => {
-    if (savedImages === null || document.visibilityState !== "visible") return;
+    if (!enabled || savedImages === null || document.visibilityState !== "visible") return;
     // The next look is a screen from here, and what comes into view then must have loaded.
     const reach = list.scrollLength + pixelsPerMs * savedImages.loadMs(environmentId);
     savedImages.fetchAhead(

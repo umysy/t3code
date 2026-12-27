@@ -100,9 +100,7 @@ function useSavedImages(
   images: ReadonlyArray<ShownImage>,
   frame?: RefObject<HTMLElement | null>,
 ): ReadonlyArray<string | null> {
-  const { canReadFiles } = useFilesystemReadAccess(environmentId);
-  const locked = useLockedHost(environmentId);
-  const allowed = canReadFiles && locked === null;
+  const allowed = useLockedHost(environmentId) === null;
   const imagesKey = JSON.stringify(images.map(({ key, url, revision }) => [key, url, revision]));
   const keysKey = JSON.stringify(images.map(({ key }) => key));
   const srcs = useSyncExternalStore(
@@ -143,10 +141,11 @@ export function useSavedImageUrls(
   resources: ReadonlyArray<AssetResource>,
   urls: ReadonlyArray<string | null>,
 ): ReadonlyArray<string | null> {
+  const { canReadFiles } = useFilesystemReadAccess(environmentId);
   return useSavedImages(
     environmentId,
     resources.map((resource, index) => ({
-      key: savedImageKey(environmentId, resource),
+      key: canReadFiles || resource._tag === "attachment" ? savedImageKey(environmentId, resource) : null,
       url: urls[index] ?? null,
       revision: savedImageRevision(resource, undefined),
     })),
@@ -161,8 +160,9 @@ export function useSavedImageUrl(
   /** Where the image will show, so that those on screen load first. */
   frame: RefObject<HTMLElement | null>,
 ): string | null {
+  const { canReadFiles } = useFilesystemReadAccess(environmentId);
   const image =
-    resource === null
+    resource === null || (!canReadFiles && resource._tag !== "attachment")
       ? { key: null, url, revision: null }
       : {
           key: savedImageKey(environmentId, resource),
