@@ -621,7 +621,8 @@ export function UsagePage() {
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
-      {showingLimits ? null : (
+      {/* Fork hook: unmounting clears the selection when the retained answer loses access. */}
+      {showingLimits || merged.models.length === 0 ? null : (
         <UsageModelDialogHost
           models={merged.models}
           environments={shown?.environments ?? selectedEnvironments}

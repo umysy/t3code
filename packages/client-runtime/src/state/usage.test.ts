@@ -13,6 +13,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
+import { canKeepUsage } from "../fork/usageRefresh.ts"; // fork hook
 import { refreshUsage, refreshUsageLimits } from "./usage.ts";
 
 const input = {
@@ -97,6 +98,20 @@ function harness(ids = ["a"], modelFilters: Record<string, UsageModelFilter> = {
   } satisfies Parameters<typeof refreshUsage>[0];
   return { registry, environments, requested, refresh: () => refreshUsage(options) };
 }
+
+it("drops a previous usage answer when a contributing host loses access or disappears", () => {
+  const first = EnvironmentId.make("a");
+  const pending = { environmentId: EnvironmentId.make("b"), canReadDiagnostics: true };
+  const previous = [
+    { environmentId: first, summary },
+    { ...pending, summary: null },
+  ];
+  expect(canKeepUsage(previous, [pending])).toBe(false);
+  expect(
+    canKeepUsage(previous, [pending, { environmentId: first, canReadDiagnostics: false }]),
+  ).toBe(false);
+  expect(canKeepUsage(previous, [{ environmentId: first, canReadDiagnostics: true }])).toBe(true);
+});
 
 describe("manual usage refresh", () => {
   it.each(["success"])("waits for the rescan after a pricing %s", async (result) => {

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageProviderKind, UsageSummaryInput } from "@t3tools/contracts/usage";
+import { canKeepUsage } from "@t3tools/client-runtime/fork/usageRefresh"; // fork hook
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
@@ -196,8 +197,10 @@ export function useUsage(
       hidden: hiddenProviders,
     });
   }
+  const allowed = lastAnswered !== null && canKeepUsage(lastAnswered.environments, environments);
+  if (lastAnswered && !allowed && answeredCount === 0) setLastAnswered(null);
   const kept =
-    lastAnswered !== null &&
+    allowed &&
     sameSet(lastAnswered.selection, selectedEnvironmentIds) &&
     sameSet(lastAnswered.hidden, hiddenProviders)
       ? lastAnswered

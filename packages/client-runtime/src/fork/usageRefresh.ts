@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type { EnvironmentUsageStatus } from "../state/usageSelection.ts";
+
 const limitsRefreshAfter = new Map<EnvironmentId, number>();
 const limitsRefreshes = new Map<
   EnvironmentId,
@@ -162,4 +164,15 @@ export function createLimitsRefresh(
   );
 
   return { refreshEnvironmentLimits, limitsAutoRefreshSetAtom, limitsRefreshFailuresAtom };
+}
+
+export function canKeepUsage(
+  previous: readonly Pick<EnvironmentUsageStatus, "environmentId" | "summary">[],
+  current: readonly Pick<EnvironmentUsageStatus, "environmentId" | "canReadDiagnostics">[],
+) {
+  return previous.every(
+    ({ environmentId, summary }) =>
+      summary === null ||
+      current.some((entry) => entry.environmentId === environmentId && entry.canReadDiagnostics),
+  );
 }
