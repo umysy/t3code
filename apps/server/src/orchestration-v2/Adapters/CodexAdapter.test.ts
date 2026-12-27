@@ -1,3 +1,4 @@
+import { investigationThreadId } from "../../fork/programs/investigate/approval.ts";
 import { CmaRoute } from "../../fork/cma/cmaMode.ts";
 import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
@@ -1265,6 +1266,66 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           ),
       );
       assert.isEmpty((yield* serverSettings.getSettings).codexMcpToolApprovals);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("lets an investigation of a program read and report, and asks for the rest", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: ThreadId.make("thread-investigation"),
+        providerSessionId: "provider-session-investigation",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: true,
+      });
+      let call = { server: "t3-code", tool: "t3_thread_read" };
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "investigation",
+        runtimePolicy: { runtimeMode: "approval-required" },
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                threadId,
+                turnId,
+                serverName: call.server,
+                mode: "form",
+                message: `Allow the ${call.server} MCP server to run tool "${call.tool}"?`,
+                _meta: {
+                  codex_approval_kind: "mcp_tool_call",
+                  tool_name: call.tool,
+                  persist: ["session", "always"],
+                },
+                requestedSchema: { type: "object", properties: {} },
+              });
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      const asks = Effect.fnUntraced(function* (server: string, tool: string) {
+        call = { server, tool };
+        const turn = yield* thread.startTurn("Investigate.");
+        const request = yield* turn.awaitRequest();
+        yield* turn.respond({ requestId: request.id, decision: "cancel" });
+        yield* turn.awaitTerminal();
+      });
+      yield* asks("t3-code", "t3_thread_read");
+
+      Object.assign(thread.appThread, { id: investigationThreadId() });
+      yield* asks("t3-code", "t3_thread_read");
+
+      Object.assign(thread.appThread, { creationSource: "server" });
+      const before = harness.requests().length;
+      for (const tool of ["t3_thread_read", "t3_program_explain"]) {
+        call = { server: "t3-code", tool };
+        yield* thread.turn("Investigate.");
+      }
+      assert.lengthOf(harness.requests(), before);
+      yield* asks("t3-code", "t3_program_close");
+      yield* asks("browser", "t3_thread_read");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

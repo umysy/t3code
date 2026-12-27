@@ -1,4 +1,5 @@
 import { codexBackgroundThreads, shellReader } from "../../fork/programs/evidence.ts";
+import { agreedInInvestigation } from "../../fork/programs/investigate/approval.ts";
 import { classifyCodexResponse, codexHasRotationBody } from "../../fork/cma/rotationFailure.ts";
 import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
 import { CmaRoute, wrapper } from "../../fork/cma/cmaMode.ts";
@@ -7783,6 +7784,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   }
                 : undefined;
             if (projectApproval !== undefined) {
+              if (agreedInInvestigation(context.input.appThread, projectApproval.tool)) {
+                return acceptance;
+              }
               const key = codexMcpToolApprovalKey(projectApproval);
               const remembered = yield* serverSettings.getSettings.pipe(
                 Effect.map((settings) =>

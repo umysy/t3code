@@ -561,6 +561,8 @@ export const make = Effect.fn("ProgramService.make")(function* ({
           const threadId = result._tag === "Success" ? result.success : null;
           yield* serialize(
             Effect.gen(function* () {
+              // A click while that thread still works leads there and is not another investigation.
+              if (threadId && (yield* read).investigations.has(threadId)) return;
               yield* store.write({
                 entry: {
                   ...details(p, actor, yield* Clock.currentTimeMillis),

@@ -93,13 +93,21 @@ it.layer(NodeServices.layer)("investigating thread", (it) => {
             concurrency: 2,
           });
           expect(both).toEqual([{ threadId: investigator }, { threadId: investigator }]);
+          yield* user.investigate(input);
+          const started = (yield* service.log(input)).entries.filter(
+            (e) => e.action.kind === "investigation",
+          );
+          expect(started).toHaveLength(1);
           expect(launches).toHaveLength(1);
           expect(launches[0]).toMatchObject({
             projectId: "factory-project",
             title: "Investigate what is left open by Build the shop",
             modelSelection: { model: "example" },
             runtimeMode: "approval-required",
+            createdBy: "user",
+            creationSource: "server",
           });
+          expect(launches[0]?.threadId).toMatch(/^thread:program-investigation:/u);
           expect(launches[0]?.initialMessage?.text).toContain('"purpose":"tests"');
           yield* user.close({ ...input, reason: "done" });
         }),
