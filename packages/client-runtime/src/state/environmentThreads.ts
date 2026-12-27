@@ -72,7 +72,8 @@ import {
   recordProjectionArrayReplacement,
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
-import { THREAD_DETAIL_FRESHNESS_MS, THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { createShellHints, isFresh } from "../fork/threadFreshness.ts";
+import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -256,19 +257,6 @@ export interface ThreadResumeCache {
   owner: object | undefined;
 }
 
-function isFreshRetainedSnapshot(
-  retained: ThreadResumeSnapshot | undefined,
-  nowMs: number,
-  freshnessWindowMs: number = THREAD_DETAIL_FRESHNESS_MS,
-): boolean {
-  return (
-    retained !== undefined &&
-    retained.state.status === "live" &&
-    Option.isSome(retained.state.data) &&
-    (retained.confirmedAtMs === undefined || nowMs - retained.confirmedAtMs <= freshnessWindowMs)
-  );
-}
-
 function matchesThreadSnapshot(
   current: ThreadResumeSnapshot,
   projection: OrchestrationV2ThreadProjection | null,
@@ -308,7 +296,7 @@ function onlyOpenStatsChanged(
   );
 }
 
-function cachedThreadState(value: EnvironmentThreadState, keepLive = true): EnvironmentThreadState {
+function cachedThreadState(value: EnvironmentThreadState, keepLive: boolean): EnvironmentThreadState {
   return {
     ...value,
     data: Option.map(value.data, restoreCachedProjectionVisibility),
@@ -451,9 +439,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     retained?.sequence ??
     Option.match(cached, { onNone: () => 0, onSome: (snapshot) => snapshot.snapshotSequence });
   const initialNowMs = yield* Clock.currentTimeMillis;
-  const keepFreshLive = isFreshRetainedSnapshot(retained, initialNowMs);
   const initialState: EnvironmentThreadState = retained
-    ? cachedThreadState(retained.state, keepFreshLive)
+    ? cachedThreadState(retained.state, isFresh(retained.confirmedAtMs, initialNowMs))
     : {
         data: cachedThread,
         status: statusWithoutLiveData(cachedThread),
@@ -2082,7 +2069,7 @@ const make = Effect.gen(function* () {
   const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
   const historyGap = yield* ClientCapabilities.TimelineHistoryGaps;
   const activeResumes = new Map<EnvironmentIdType, Map<string, ThreadResumeCache>>();
-  const shellUpdatedAtByEnv = new Map<EnvironmentIdType, Map<string, number>>();
+  const shellHints = createShellHints(activeResumes);
   const activeStateKeys = new Set<string>();
   // Keyed like the live syncs, and held by each one, so it lives the idle TTL past the last.
   const resumes = yield* RcMap.make({
@@ -2090,7 +2077,7 @@ const make = Effect.gen(function* () {
       Effect.acquireRelease(
         Effect.sync(() => {
           const { environmentId } = parseThreadKey(key);
-          const shellUpdatedAtMs = shellUpdatedAtByEnv.get(environmentId)?.get(key);
+          const shellUpdatedAtMs = shellHints.take(environmentId, key);
           const cache: ThreadResumeCache = {
             ...(shellUpdatedAtMs === undefined ? {} : { shellUpdatedAtMs }),
             snapshot: undefined,
@@ -2128,7 +2115,7 @@ const make = Effect.gen(function* () {
   yield* removedEnvironmentIds(registry).pipe(
     Stream.runForEach((environmentId) =>
       Effect.sync(() => {
-        shellUpdatedAtByEnv.delete(environmentId);
+        shellHints.remove(environmentId);
         for (const [key, cache] of activeResumes.get(environmentId) ?? []) {
           if (activeStateKeys.has(key)) continue;
           cache.snapshot = undefined;
@@ -2154,7 +2141,7 @@ const make = Effect.gen(function* () {
           ? EMPTY_ENVIRONMENT_THREAD_STATE
           : cachedThreadState(
               resume.snapshot.state,
-              isFreshRetainedSnapshot(resume.snapshot, nowMs),
+              isFresh(resume.snapshot.confirmedAtMs, nowMs),
             ),
       );
       yield* followStreamInEnvironment(
@@ -2213,20 +2200,7 @@ const make = Effect.gen(function* () {
       if (Option.isNone(historyController)) return;
       yield* historyController.value.reconcilePendingWork(ref.environmentId, ref.threadId);
     }),
-    noteShellUpdate: (ref, updatedAtMs) => {
-      if (!Number.isFinite(updatedAtMs)) return;
-      const key = threadKey(ref);
-      let envUpdates = shellUpdatedAtByEnv.get(ref.environmentId);
-      if (envUpdates === undefined) {
-        envUpdates = new Map();
-        shellUpdatedAtByEnv.set(ref.environmentId, envUpdates);
-      }
-      const previous = envUpdates.get(key);
-      const next = previous === undefined ? updatedAtMs : Math.max(previous, updatedAtMs);
-      envUpdates.set(key, next);
-      const active = activeResumes.get(ref.environmentId)?.get(key);
-      if (active !== undefined) active.shellUpdatedAtMs = next;
-    },
+    noteShellUpdate: shellHints.note,
     saveLatestPage: Effect.fn("EnvironmentThreads.saveLatestPage")(function* (ref) {
       const key = threadKey(ref);
       // A resume entry outlives its readers by the idle TTL, so it covers both.
