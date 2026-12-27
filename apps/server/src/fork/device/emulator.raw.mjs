@@ -4,7 +4,8 @@ import * as NodePath from "node:path";
 const spawnEmulator = NodeChildProcess.default.spawn;
 const launches = new Map();
 NodeChildProcess.default.spawn = function (command, ...args) {
-  const executable = typeof command === "string" ? NodePath.basename(command).toLowerCase() : undefined;
+  const executable =
+    typeof command === "string" ? NodePath.basename(command).toLowerCase() : undefined;
   if (
     executable === "emulator" ||
     executable === "emulator.exe" ||
