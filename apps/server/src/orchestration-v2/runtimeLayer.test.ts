@@ -6293,6 +6293,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "pool-switch",
     "pool-rearm",
     "pool-model-change",
+    "pool-reset-model-change",
     "pool-reset",
     "archive",
     "stop",
@@ -6487,13 +6488,26 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           }) as const;
         yield* orchestrator.dispatch(resume("recovery:early-untrusted"));
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        const options = [{ id: "effort", value: "high" }];
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("recovery:change-options"),
+          threadId,
+          modelSelection: { ...modelSelection, options },
+        });
         yield* orchestrator
-          .dispatch(resume("recovery:early-pool"))
+          .dispatch({
+            ...resume("recovery:early-pool"),
+            modelSelection: { ...modelSelection, instanceId: alternateInstanceId },
+          })
           .pipe(Effect.provideService(PoolRecoveryDispatch, "switch"));
-        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 2);
+        assert.deepEqual(after.thread.modelSelection.options, options);
+        assert.deepEqual(after.runs[1]?.modelSelection.options, options);
         return;
       }
-      if (scenario === "pool-reset") {
+      if (scenario === "pool-reset" || scenario === "pool-reset-model-change") {
         const earlier = DateTime.formatIso(DateTime.add(now, { seconds: 15 }));
         const arm = limitRecoveryCommand(
           { ...shell, usageLimitResetAt: earlier },
@@ -6513,7 +6527,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         // Ordinary client metadata updates must be able to cancel and re-enable an armed pool deadline.
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
-          commandId: CommandId.make("recovery:pool-reset-cancel"),
+          commandId: CommandId.make(`recovery:${scenario}-cancel`),
           threadId,
           limitRecovery: { runId: run.id, resetAt: earlier, autoResume: false },
         });
@@ -6522,7 +6536,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         );
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
-          commandId: CommandId.make("recovery:pool-reset-rearm"),
+          commandId: CommandId.make(`recovery:${scenario}-rearm`),
           threadId,
           limitRecovery: { runId: run.id, resetAt: earlier, autoResume: true },
         });
@@ -6535,6 +6549,31 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           DateTime.toEpochMillis(yield* DateTime.now),
         );
         assert(resume?.type === "message.dispatch");
+        if (scenario === "pool-reset-model-change") {
+          yield* orchestrator.dispatch({
+            type: "thread.model-selection.set",
+            commandId: CommandId.make(`change:${scenario}`),
+            threadId,
+            modelSelection: { ...modelSelection, model: "changed-model" },
+          });
+          yield* orchestrator
+            .dispatch(resume)
+            .pipe(Effect.provideService(PoolRecoveryDispatch, "pool-reset"));
+          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+          yield* TestClock.adjust("45 seconds");
+          assert(rearmed);
+          const timed = limitRecoveryCommand(
+            { ...shell, limitRecovery: { ...rearmed, resetAt } },
+            false,
+            DateTime.toEpochMillis(yield* DateTime.now),
+          );
+          assert(timed?.type === "message.dispatch");
+          yield* orchestrator
+            .dispatch(timed)
+            .pipe(Effect.provideService(PoolRecoveryDispatch, "pool-reset"));
+          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+          return;
+        }
         yield* orchestrator
           .dispatch(resume)
           .pipe(Effect.provideService(PoolRecoveryDispatch, "pool-reset"));
@@ -6645,30 +6684,21 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           DateTime.toEpochMillis(yield* DateTime.now),
         );
         assert(rearmed?.type === "message.dispatch");
-        let activations = 0;
-        const route = {
-          activate: Effect.sync(() => {
-            activations += 1;
-            return true;
-          }),
-        };
         yield* orchestrator
           .dispatch(resume!)
-          .pipe(Effect.provideService(PoolRecoveryDispatch, route));
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "switch"));
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
-        assert.equal(activations, 0);
         const dispatch = orchestrator
           .dispatch({
             ...rearmed,
             modelSelection: { ...modelSelection, instanceId: alternateInstanceId },
           })
-          .pipe(Effect.provideService(PoolRecoveryDispatch, route));
+          .pipe(Effect.provideService(PoolRecoveryDispatch, "switch"));
         yield* dispatch;
         yield* dispatch;
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(after.runs, 2);
         assert.equal(after.thread.modelSelection.instanceId, alternateInstanceId);
-        assert.equal(activations, 1);
         return;
       }
       if (scenario === "stop") {

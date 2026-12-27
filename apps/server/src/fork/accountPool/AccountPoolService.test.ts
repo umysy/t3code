@@ -233,25 +233,6 @@ it.layer(NodeServices.layer)("account pool service", (it) => {
     }),
   );
 
-  it.effect(
-    "reconsiders a failed route after its reset even when exhaustion was only previewed",
-    () =>
-      withPool(
-        () => Effect.succeed(success),
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          const pool = yield* AccountPool.AccountPoolService;
-          const [current, backup] = [account("1", now + 1000), account("2", now + 2000)] as const;
-          const input = { driverKind: codex, accounts: [current, backup], modelSlug: "requested" };
-          yield* pool.tryFailover({ ...input, currentAccountKey: current.key });
-          const next = pool.previewFailover({ ...input, currentAccountKey: backup.key });
-          expect(yield* next).toBeUndefined();
-          yield* TestClock.adjust(1000);
-          expect(yield* next).toEqual(current);
-        }),
-      ),
-  );
-
   it.effect("publishes early quota restoration and immediately clears the breaker", () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;

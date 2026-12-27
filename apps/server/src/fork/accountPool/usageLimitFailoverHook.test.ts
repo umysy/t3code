@@ -20,7 +20,7 @@ import {
 } from "../../orchestration-v2/usageLimitRecovery.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-import { UsageLimitSourceExtension, UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import * as AccountPool from "./AccountPoolService.ts";
 import * as Failover from "./usageLimitFailoverHook.ts";
 
@@ -100,6 +100,11 @@ const candidate: Candidate = {
   modelSelection: { instanceId: primary, model },
 };
 
+const projections = (thread: Candidate) => ({
+  getLimitRecoveryCandidates: () => Effect.succeed([thread]),
+  hasRunInterruptRequest: () => Effect.succeed(false),
+});
+
 const resolve = (thread = candidate) =>
   Effect.gen(function* () {
     const hook = yield* Failover.UsageLimitFailoverHook;
@@ -108,6 +113,7 @@ const resolve = (thread = candidate) =>
       { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
       now,
       limitRecoveryCommand,
+      projections(thread),
     );
   });
 
@@ -160,13 +166,6 @@ const withPool = Effect.fn("UsageLimitFailoverHookTest.withPool")(function* <A, 
                 }),
               getProviders: Effect.succeed(input.providers ?? []),
               streamChanges: Stream.empty,
-            }),
-            Layer.succeed(UsageLimitSourceExtension, {
-              read: () =>
-                Effect.sync(() => {
-                  input.refreshes?.push("refresh");
-                  return input.sources ?? [];
-                }),
             }),
             Layer.mock(UsageLimitSources)({
               current: Effect.succeed(input.sources ?? []),
@@ -271,6 +270,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
               { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
               60000,
               limitRecoveryCommand,
+              projections(thread),
             );
           expect((yield* check(poolThread)).command?.type).toBe("message.dispatch");
           expect(
@@ -297,6 +297,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
             { autoResumeLimitedThreads: true, snoozeLimitedThreads: true },
             minutes * 60000 - 1000,
             limitRecoveryCommand,
+            projections(candidate),
           );
         for (const [minute, next] of [
           [0, 1],
@@ -314,6 +315,35 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       }),
     );
   });
+  it.effect("does not switch after Stop during quota refresh", () => {
+    const commands: string[] = [];
+    const refreshes: string[] = [];
+    return withPool(
+      {
+        providers: [provider(codex, primary, undefined)],
+        sources: cmaSources(),
+        commands,
+        refreshes,
+      },
+      Effect.gen(function* () {
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        const result = yield* hook.resolveCommand(
+          candidate,
+          { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
+          now,
+          limitRecoveryCommand,
+          {
+            getLimitRecoveryCandidates: () => Effect.succeed([candidate]),
+            hasRunInterruptRequest: () => Effect.sync(() => refreshes.length > 0),
+          },
+        );
+        expect(refreshes).toEqual(["refresh"]);
+        expect(commands).toEqual([]);
+        expect(result.command).toBeNull();
+      }),
+    );
+  });
+
   it.effect("switches CMA and resumes immediately even without a provider reset timestamp", () => {
     const commands: string[] = [];
     return withPool(
@@ -324,9 +354,7 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       },
       Effect.gen(function* () {
         const resolution = yield* resolve({ ...candidate, usageLimitResetAt: null });
-        expect(commands).toEqual([]);
-        assert(typeof resolution.poolDispatch === "object");
-        expect(yield* resolution.poolDispatch.activate).toBe(true);
+        expect(commands).toEqual(["switch 2", "unpin"]);
         expect(resolution.command).toMatchObject({
           type: "message.dispatch",
           commandId: "limit-failover:thread:limited:run:limited",
@@ -441,8 +469,6 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
         type: "message.dispatch",
         text: "Continue where you left off. (Switched account after hitting usage limit.)",
       });
-      assert(typeof failedAgain.poolDispatch === "object");
-      expect(yield* failedAgain.poolDispatch.activate).toBe(true);
       expect(commands).toEqual(["switch 2", "unpin"]);
       expect(refreshes).toEqual(["refresh", "refresh", "refresh"]);
     });
@@ -531,6 +557,31 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
       Effect.gen(function* () {
         const changed = { ...candidate, latestRunModel: "previous-model" };
         expect((yield* resolve(changed)).command).toEqual(limitRecoveryCommand(changed, true, now));
+        const hook = yield* Failover.UsageLimitFailoverHook;
+        const requestId = CommandId.make("explicit");
+        const pending = {
+          ...changed,
+          limitRecovery: {
+            runId: candidate.latestRunId!,
+            autoResume: true,
+            resetAt: iso(12_000),
+            requestId,
+          },
+        };
+        const check = (time: number) =>
+          hook.resolveCommand(
+            pending,
+            { autoResumeLimitedThreads: false, snoozeLimitedThreads: false },
+            time,
+            limitRecoveryCommand,
+            projections(pending),
+          );
+        expect((yield* check(12_000)).command).toBeNull();
+        expect((yield* check(30_000)).command).toMatchObject({
+          type: "message.dispatch",
+          usageLimitRecoveryRequestId: requestId,
+        });
+        expect((yield* check(12_000)).earliestWakeAt).toBe(30_000);
       }),
     ),
   );
@@ -632,10 +683,15 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
           )?.type,
         ).toBe("message.dispatch");
         const thread = { ...candidate, snoozedUntil: DateTime.makeUnsafe(5_000) };
-        expect(yield* resolve(thread)).toEqual({
-          command: limitRecoveryCommand(thread, true, now),
-          earliestWakeAt: 5_000,
-        });
+        const beforeWake = yield* resolve(thread);
+        const arm =
+          beforeWake.command?.type === "thread.metadata.update"
+            ? beforeWake.command.limitRecovery
+            : null;
+        const atWake = {
+          ...thread,
+          limitRecovery: arm ? { ...arm, autoResume: arm.autoResume === true } : null,
+        };
         const hook = yield* Failover.UsageLimitFailoverHook;
         const attempt = (candidate: Candidate) =>
           hook.resolveCommand(
@@ -643,10 +699,12 @@ it.layer(NodeServices.layer)("usage limit failover", (it) => {
             { autoResumeLimitedThreads: true, snoozeLimitedThreads: false },
             5_000,
             limitRecoveryCommand,
+            projections(candidate),
           );
         const earlier = yield* attempt(candidate);
-        const next = yield* attempt(thread);
+        const next = yield* attempt(atWake);
         expect(next.command?.type).toBe("message.dispatch");
+        expect(beforeWake).toEqual({ command: null, earliestWakeAt: 5_000 });
         expect(next.command?.commandId).not.toBe(earlier.command?.commandId);
         expect((yield* attempt(thread)).command?.commandId).toBe(next.command?.commandId);
         expect(

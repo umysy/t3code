@@ -76,7 +76,13 @@ const makeSweep = Effect.gen(function* () {
         thread.limitRecovery?.autoResume === true || nowMs - recoveryAnchor <= MAX_OVERDUE_ARM_MS;
       const { command, earliestWakeAt, poolDispatch } =
         failoverHook && canFailOver && !thread.refusedContinuationOfRunId
-          ? yield* failoverHook.resolveCommand(thread, preferences, nowMs, limitRecoveryCommand)
+          ? yield* failoverHook.resolveCommand(
+              thread,
+              preferences,
+              nowMs,
+              limitRecoveryCommand,
+              projections,
+            )
           : {
               command: limitRecoveryCommand(
                 thread,

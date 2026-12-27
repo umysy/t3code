@@ -6,10 +6,7 @@ import { AccountPoolRpcError } from "@t3tools/contracts/fork/accountPool";
 import { CommandId, MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-} from "@t3tools/contracts/orchestrationV2";
+import { type OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { type ServerProvider } from "@t3tools/contracts/server";
 import { type ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -17,17 +14,22 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
-import type { ProjectionLimitRecoveryCandidate } from "../../orchestration-v2/ProjectionStore.ts";
+import type {
+  ProjectionLimitRecoveryCandidate,
+  ProjectionStoreV2Shape,
+  ProjectionStoreV2Error,
+} from "../../orchestration-v2/ProjectionStore.ts";
 import type { limitRecoveryCommand } from "../../orchestration-v2/usageLimitRecovery.ts";
 import { windowLimitsModel } from "@t3tools/shared/usageLimits";
 import { DEFAULT_TIMEOUT } from "../../processRunner.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { UsageLimitSourceExtension, UsageLimitSources } from "../../usage/UsageLimitSources.ts";
+import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import {
   antigravityModelBucketMatches,
   QUOTA_READING_FRESH_MS,
@@ -38,34 +40,20 @@ import type { AccountPoolEntry } from "./accountPoolSelection.ts";
 const codex = ProviderDriverKind.make("codex");
 const antigravity = ProviderDriverKind.make("antigravity");
 
-type PoolDispatch =
-  | "switch"
-  | "pool-reset"
-  | "pool-ready"
-  | { readonly activate: Effect.Effect<boolean> };
-export class PoolRecoveryDispatch extends Context.Reference<PoolDispatch | undefined>(
-  "t3/fork/accountPool/PoolRecoveryDispatch",
-  { defaultValue: () => undefined },
-) {}
-
-export const activatePoolRoute = Effect.fn("UsageLimitFailoverHook.activatePoolRoute")(function* (
-  messageId: MessageId,
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
-) {
-  const route = yield* PoolRecoveryDispatch;
-  if (typeof route !== "object") return;
-  if (!events.some((event) => event.type === "message.updated" && event.payload.id === messageId))
-    return;
-  if (!(yield* route.activate))
-    return yield* Effect.fail("The account route is no longer available.");
-});
+export class PoolRecoveryDispatch extends Context.Reference<
+  "switch" | "pool-reset" | "pool-ready" | undefined
+>("t3/fork/accountPool/PoolRecoveryDispatch", { defaultValue: () => undefined }) {}
 
 export type PoolCandidate = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
+type RecoveryReads = Pick<
+  ProjectionStoreV2Shape,
+  "getLimitRecoveryCandidates" | "hasRunInterruptRequest"
+>;
 
 interface CommandResolution {
   readonly command: OrchestrationV2Command | null;
   readonly earliestWakeAt?: number;
-  readonly poolDispatch?: PoolDispatch;
+  readonly poolDispatch?: "switch" | "pool-reset" | "pool-ready";
 }
 
 interface RecoveryPreferences {
@@ -83,7 +71,8 @@ export class UsageLimitFailoverHook extends Context.Service<
       preferences: RecoveryPreferences,
       nowMs: number,
       limitRecovery: typeof limitRecoveryCommand,
-    ) => Effect.Effect<CommandResolution>;
+      projections: RecoveryReads,
+    ) => Effect.Effect<CommandResolution, ProjectionStoreV2Error>;
     readonly getAccounts: (driverKind: ProviderDriverKind) => Effect.Effect<AccountPoolEntry[]>;
     readonly pool: AccountPoolService["Service"];
   }
@@ -161,7 +150,6 @@ const instanceEntry = (provider: ServerProvider, model?: string): AccountPoolEnt
 const make = Effect.gen(function* () {
   const registry = yield* ProviderRegistry;
   const sources = yield* UsageLimitSources;
-  const extension = Option.getOrUndefined(yield* Effect.serviceOption(UsageLimitSourceExtension));
   const mode = Option.getOrUndefined(yield* Effect.serviceOption(CmaMode));
   const pool = yield* AccountPoolService;
   const path = yield* Path.Path;
@@ -216,10 +204,7 @@ const make = Effect.gen(function* () {
 
   const restoredAt = new Map<AccountPoolEntry["key"], number>();
   // In memory only: a restart at worst re-reads quota or retries the same account once more.
-  const checkedSlots = new Map<
-    RunId,
-    { slot: number; requestId: CommandId | undefined; failed?: boolean }
-  >();
+  const checkedSlots = new Map<RunId, { slot: number; requestId: CommandId | undefined }>();
 
   const observesRestoration = (
     stream: Stream.Stream<
@@ -323,7 +308,8 @@ const make = Effect.gen(function* () {
     preferences: RecoveryPreferences,
     nowMs: number,
     limitRecovery: typeof limitRecoveryCommand,
-  ): Effect.fn.Return<CommandResolution> {
+    projections: RecoveryReads,
+  ): Effect.fn.Return<CommandResolution, ProjectionStoreV2Error> {
     const fallback = (candidate = thread) =>
       limitRecovery(
         candidate,
@@ -335,7 +321,11 @@ const make = Effect.gen(function* () {
     const snoozedUntil =
       thread.snoozedUntil == null ? undefined : DateTime.toEpochMillis(thread.snoozedUntil);
     if (snoozedUntil !== undefined && snoozedUntil > nowMs) {
-      const arm = thread.limitRecovery?.runId === thread.latestRunId ? null : fallback();
+      const arm =
+        thread.limitRecovery?.runId !== thread.latestRunId &&
+        snoozedUntil >= Date.parse(thread.usageLimitResetAt ?? "")
+          ? fallback()
+          : null;
       return {
         command: arm?.type === "thread.metadata.update" ? arm : null,
         earliestWakeAt: snoozedUntil,
@@ -359,8 +349,23 @@ const make = Effect.gen(function* () {
     if (
       modelSelection.model !== thread.latestRunModel ||
       modelSelection.instanceId !== thread.providerInstanceId
-    )
+    ) {
+      const resetAt = thread.usageLimitResetAt;
+      if (
+        recovery?.runId === latestRunId &&
+        recovery.autoResume &&
+        resetAt &&
+        Date.parse(recovery.resetAt) < Date.parse(resetAt)
+      ) {
+        const reset = Date.parse(resetAt);
+        if (nowMs < reset) return { command: null, earliestWakeAt: reset };
+        return {
+          command: fallback({ ...thread, limitRecovery: { ...recovery, resetAt } }),
+          poolDispatch: "pool-reset",
+        };
+      }
       return { command: fallback() };
+    }
     const requestId = recovery?.runId === latestRunId ? recovery.requestId : undefined;
     if (
       thread.poolUnavailable &&
@@ -399,23 +404,18 @@ const make = Effect.gen(function* () {
     const slot = checks.filter((at) => at <= nowMs).at(-1) ?? anchor;
     const previous = checkedSlots.get(latestRunId);
     const firstLook = previous?.slot !== slot || previous.requestId !== requestId;
-    if (!firstLook && (thread.poolUnavailable || previous.failed)) return wait;
+    if (thread.poolUnavailable && !firstLook) return wait;
     let providers = yield* registry.getProviders;
     let current = providers.find((p) => p.instanceId === modelSelection.instanceId);
     if (!current) return wait;
     const driverKind = current.driver;
-    let snapshots = driverKind === codex ? yield* sources.current : [];
     if (firstLook && nowMs >= anchor) {
       checkedSlots.set(latestRunId, { slot, requestId });
       // Bound the in-memory deduplication history. Eviction only costs one extra quota read.
       if (checkedSlots.size > 1024) checkedSlots.delete(checkedSlots.keys().next().value!);
-      if (usesCmaHome(current) && extension) {
-        // Publishing a speculative refresh would trigger proactive CMA rotation before Stop is checked.
-        const refreshed = yield* extension
-          .read(snapshots, true)
-          .pipe(Effect.timeoutOption(DEFAULT_TIMEOUT));
-        if (Option.isNone(refreshed)) return wait;
-        snapshots = refreshed.value;
+      if (usesCmaHome(current)) {
+        if (!(yield* sources.refreshFresh.pipe(Effect.timeout(DEFAULT_TIMEOUT), Effect.isSuccess)))
+          return wait;
       } else if (armed !== undefined || slot !== anchor) {
         yield* registry
           .refreshUsageLimits(current.instanceId, { fresh: true })
@@ -425,6 +425,7 @@ const make = Effect.gen(function* () {
         if (!current) return wait;
       }
     }
+    const snapshots = driverKind === codex ? yield* sources.current : [];
     if (usesCmaHome(current) && snapshots.some((s) => s.kind === "cma" && s.error !== undefined))
       return wait;
     const cma = cmaEntries(snapshots, modelSelection.model, nowMs);
@@ -496,29 +497,44 @@ const make = Effect.gen(function* () {
       ...cma.map((account) => (currentUsesCma ? account : { ...account, enabled: false })),
     ];
     const input = { driverKind, accounts, modelSlug: modelSelection.model };
-    const failure = {
-      ...input,
-      ...(currentRecovered ? {} : { currentAccountKey }),
-      failureRunId: latestRunId,
-      ...(thread.continuationOfRunId === undefined
-        ? {}
-        : { continuationOfRunId: thread.continuationOfRunId }),
-    };
-    const account = resume
-      ? yield* pool.previewFailover(failure).pipe(Effect.orElseSucceed(() => undefined))
-      : undefined;
-    if (account) {
-      // Recheck pins, exclusions and the failure cycle without authorizing a different route.
-      const activate = pool.tryFailover({ ...failure, expectedAccountKey: account.key }).pipe(
-        Effect.map((result) => result.action === "switched"),
-        Effect.orElseSucceed(() => false),
-        Effect.tap((ok) =>
-          Effect.sync(() => {
-            if (!ok) checkedSlots.set(latestRunId, { slot, requestId, failed: true });
-          }),
-        ),
-        Effect.uninterruptible,
-      );
+    if (resume) {
+      const [current] = yield* projections.getLimitRecoveryCandidates({
+        threadId: thread.id,
+        includePoolFailover: true,
+        now: yield* DateTime.now,
+        autoResume: preferences.autoResumeLimitedThreads,
+        snooze: preferences.snoozeLimitedThreads,
+      });
+      if (
+        !Equal.equals(current, thread) ||
+        (requestId === undefined &&
+          (yield* projections.hasRunInterruptRequest(thread.id, latestRunId)))
+      )
+        return { command: null };
+    }
+    const result = !resume
+      ? { _tag: "None" as const }
+      : yield* pool
+          .tryFailover({
+            ...input,
+            ...(currentRecovered ? {} : { currentAccountKey }),
+            failureRunId: latestRunId,
+            ...(thread.continuationOfRunId === undefined
+              ? {}
+              : { continuationOfRunId: thread.continuationOfRunId }),
+          })
+          .pipe(
+            Effect.tapError((cause) =>
+              Effect.logInfo("orchestration-v2.account-pool.failover-unavailable", {
+                threadId: thread.id,
+                cause,
+              }),
+            ),
+            Effect.option,
+          );
+
+    if (result._tag === "Some" && result.value.action === "switched") {
+      const { account } = result.value;
       const lastSnooze =
         snoozedUntil ??
         (thread.lastSnoozeWakeAt == null
@@ -541,7 +557,7 @@ const make = Effect.gen(function* () {
         ...(target === undefined ? {} : { instanceId: target.instanceId }),
       });
       return {
-        poolDispatch: { activate },
+        poolDispatch: "switch",
         command: {
           type: "message.dispatch",
           commandId: CommandId.make(identity),

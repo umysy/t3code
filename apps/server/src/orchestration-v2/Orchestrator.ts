@@ -1,7 +1,4 @@
-import {
-  activatePoolRoute,
-  PoolRecoveryDispatch,
-} from "../fork/accountPool/usageLimitFailoverHook.ts";
+import { PoolRecoveryDispatch } from "../fork/accountPool/usageLimitFailoverHook.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -8916,8 +8913,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
-      const immediateSwitch =
-        typeof poolDispatch === "object" || poolDispatch === "switch" || poolReady;
+      const immediateSwitch = poolDispatch === "switch" || poolReady;
       const snoozed =
         projection.thread.snoozedUntil != null &&
         DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now);
@@ -8941,6 +8937,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : !recovery?.autoResume ||
             recovery.requestId !== command.usageLimitRecoveryRequestId ||
             recovery.runId !== run.id ||
+            (poolDispatch === "pool-reset" &&
+              projection.thread.modelSelection.model !== run.modelSelection.model &&
+              !(
+                Date.parse(
+                  usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems) ?? "",
+                ) <= DateTime.toEpochMillis(now)
+              )) ||
             (poolDispatch !== "pool-reset" &&
               recovery.resetAt !==
                 usageLimitRecoveryResetAt(run, projection.runs, projection.turnItems)) ||
@@ -9227,7 +9230,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    // Fork hook: an account switch owns only the destination instance.
+    let modelSelection =
+      command.modelSelection &&
+      command.usageLimitContinuationOfRunId !== undefined &&
+      (yield* PoolRecoveryDispatch) === "switch"
+        ? { ...projection.thread.modelSelection, instanceId: command.modelSelection.instanceId }
+        : (command.modelSelection ?? projection.thread.modelSelection);
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -20169,13 +20178,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         sequence: resultSequence,
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
-    }
-    // fork hook: run only after the locked decision accepted this delivery, outside the database transaction.
-    if (
-      command.type === "message.dispatch" &&
-      command.usageLimitContinuationOfRunId !== undefined
-    ) {
-      yield* activatePoolRoute(command.messageId, plan.events).pipe(mapDispatchError(command));
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
