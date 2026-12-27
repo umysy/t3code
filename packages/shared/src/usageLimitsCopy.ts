@@ -106,7 +106,8 @@ export function resetCreditChoices(
 ): ReadonlyArray<ResetCreditChoice> {
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
-  if (credits.options && credits.options.length > 0) {
+  // CLI Proxy accepts an explicit credit just like an instance. CMA only redeems the next one.
+  if (credits.options && ("instanceId" in input || credits.options.length > 0)) {
     if ("sourceId" in input && String(input.sourceId) === "cma") {
       const summaries = credits.options.map((option) => {
         const expires = expiresIn(option.expiresAt);
