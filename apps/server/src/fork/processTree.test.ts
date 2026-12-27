@@ -13,6 +13,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import {
+  WindowsSpawnTree,
   assignWindowsProcessToJob,
   closeWindowsJobBroker,
   killWindowsProcessTreeSync,
@@ -42,6 +43,26 @@ const killIfAlive = (pid: number): boolean => {
 };
 
 describe("fork Windows process tree cleanup", () => {
+  it("retains an unassigned tree until the fallback actually succeeds", () => {
+    const scanned: number[] = [];
+    const make = () => new WindowsSpawnTree(({ pid }) => scanned.push(pid));
+    const tree = make();
+    expect(tree.stop()).toBe(false);
+    expect(tree.needsFallback).toBe(true);
+    tree.fallbackFinished(false);
+    tree.exited(10, () => {});
+    tree.exited(10, () => {});
+    expect(scanned).toEqual([10]);
+
+    for (const killed of [true, false]) {
+      const pending = make();
+      expect(pending.stop()).toBe(false);
+      pending.exited(killed ? 20 : 30, () => {});
+      pending.fallbackFinished(killed);
+    }
+    expect(scanned).toEqual([10, 30]);
+  });
+
   it("parses valid descendant PIDs while excluding parent and self", () => {
     expect(
       parseWindowsChildPids(

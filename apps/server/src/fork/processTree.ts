@@ -229,6 +229,13 @@ export class WindowsSpawnTree {
   readonly #startedAt = systemTime();
   #assigned = false;
   #finished = false;
+  #pending = false;
+  #afterExit: (() => void) | undefined;
+  readonly #reap: typeof reapWindowsDirectChildren;
+
+  constructor(reap = reapWindowsDirectChildren) {
+    this.#reap = reap;
+  }
 
   attach(pid: number) {
     this.#assigned = assignWindowsProcessToJob(this.#jobId, pid);
@@ -239,15 +246,36 @@ export class WindowsSpawnTree {
   }
 
   stop() {
-    if (this.#finished) return true;
+    if (this.#finished || this.#pending) return true;
+    if (!this.#assigned) {
+      this.#pending = true;
+      return false;
+    }
     this.#finished = true;
-    if (this.#assigned) terminateWindowsJob(this.#jobId);
-    return this.#assigned;
+    terminateWindowsJob(this.#jobId);
+    return true;
+  }
+
+  fallbackFinished(killed: boolean) {
+    this.#pending = false;
+    if (killed) this.#finished = true;
+    this.#afterExit?.();
+    this.#afterExit = undefined;
   }
 
   exited(pid: number, kill: (pid: number) => void) {
-    if (!this.stop()) {
-      reapWindowsDirectChildren({ pid, startedAt: this.#startedAt, endedAt: systemTime() }, kill);
+    if (this.#assigned) {
+      this.stop();
+      return;
     }
+    if (this.#finished) return;
+    const endedAt = systemTime();
+    const finish = () => {
+      if (this.#finished) return;
+      this.#finished = true;
+      this.#reap({ pid, startedAt: this.#startedAt, endedAt }, kill);
+    };
+    if (this.#pending) this.#afterExit = finish;
+    else finish();
   }
 }

@@ -187,7 +187,7 @@ class WorkerChild
     if (this.killsTree) {
       // A kill before the spawn acknowledgement is fulfilled once the PID is available.
       if (this.pid !== undefined && !this.tree?.stop())
-        this.worker.pool.killTree(this.pid, () => {});
+        this.worker.pool.killTree(this.pid, (killed) => this.tree?.fallbackFinished(killed));
     } else this.worker.post({ type: "kill", id: this.id, signal });
     return true;
   }
@@ -361,11 +361,18 @@ class SpawnWorker {
       }
       // The worker owned the only handle, so try to end the whole tree before reporting the exit.
       const finish = () => {
+        if (child.pid !== undefined)
+          child.tree?.exited(child.pid, (pid) => this.pool.killTree(pid, () => {}));
         child.exit(null, "SIGKILL");
         child.abandon();
       };
       if (child.pid === undefined || child.tree?.stop()) finish();
-      else this.pool.killTree(child.pid, finish);
+      else {
+        this.pool.killTree(child.pid, (killed) => {
+          child.tree?.fallbackFinished(killed);
+          finish();
+        });
+      }
     }
     this.children.clear();
   }
@@ -409,7 +416,7 @@ class SpawnWorkerPool {
     return worker.spawn(++this.#nextId, command, args, options);
   };
 
-  killTree(pid: number, done: () => void): void {
+  killTree(pid: number, done: (killed: boolean) => void): void {
     const killPid = () => {
       try {
         process.kill(pid, "SIGKILL");
@@ -417,7 +424,7 @@ class SpawnWorkerPool {
     };
     if (this.platform !== "win32") {
       killPid();
-      done();
+      done(false);
       return;
     }
     let settled = false;
@@ -426,7 +433,7 @@ class SpawnWorkerPool {
       settled = true;
       // As Effect's own kill does when taskkill fails, end at least the direct child.
       if (!killed) killPid();
-      done();
+      done(killed);
     };
     this.spawn(
       windowsSystem32Path(process.env, "taskkill.exe"),
@@ -472,7 +479,7 @@ class SpawnWorkerPool {
           !child.exited &&
           child.pid !== undefined &&
           this.platform === "win32" &&
-          !child.tree?.stop()
+          (child.tree?.needsFallback || !child.tree?.stop())
         ) {
           killWindowsProcessTreeSync(child.pid);
         }
