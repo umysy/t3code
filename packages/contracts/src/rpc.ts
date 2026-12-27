@@ -1,3 +1,4 @@
+import * as Factory from "./factory.ts";
 import * as Programs from "./programs.ts";
 import { ACCOUNT_POOL_WS_METHODS, accountPoolRpcs } from "./fork/accountPool.ts";
 import {
@@ -726,6 +727,7 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  factoryProgress: "factory.progress",
   programsSubscribe: "programs.subscribe",
   programsLog: "programs.log",
   programsKeep: "programs.keep",
@@ -2734,6 +2736,12 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsFactoryProgressRpc = Rpc.make(WS_METHODS.factoryProgress, {
+  payload: Factory.ProgressInput,
+  stream: true,
+  success: Factory.ProgressSnapshot,
+  error: EnvironmentAuthorizationError,
+});
 const WsProgramsSubscribeRpc = Rpc.make(WS_METHODS.programsSubscribe, {
   payload: Schema.Struct({}),
   stream: true,
@@ -2948,6 +2956,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsFactoryProgressRpc,
   WsProgramsSubscribeRpc,
   WsProgramsLogRpc,
   WsProgramsKeepRpc,

@@ -58,6 +58,7 @@
     "./previewAutomation": "./src/previewAutomation.ts",
     "./previewCapture": "./src/previewCapture.ts",
     "./fork/programFixtures": "./src/fork/programFixtures.ts",
+    "./factory": "./src/factory.ts",
     "./programs": "./src/programs.ts",
     "./project": "./src/project.ts",
     "./projectClone": "./src/projectClone.ts",

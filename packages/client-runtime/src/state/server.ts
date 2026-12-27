@@ -1792,6 +1792,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    factoryProgress: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:factory:progress",
+      tag: WS_METHODS.factoryProgress,
+      idleTtlMs: 0,
+    }),
     programsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:programs:live",
       tag: WS_METHODS.programsSubscribe,

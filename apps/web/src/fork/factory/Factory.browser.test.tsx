@@ -1,0 +1,324 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  commandFixture,
+  logFixture,
+  snapshotFixture,
+} from "@t3tools/contracts/fork/programFixtures";
+import type { ProgramSnapshot } from "@t3tools/contracts/programs";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+import { SidebarProvider } from "../../components/ui/sidebar";
+import { render } from "../../../test/render";
+import { FactoryView, watchDay } from "./FactoryPage";
+import { Programs, type Actions } from "./Programs";
+import type { Worker } from "./floor";
+
+const environmentId = EnvironmentId.make("local");
+const names = ["Atlas", "Paper Trail", "Field Notes", "Studio", "Orbit", "Northwind"];
+const groups = Array.from({ length: 30 }, (_, i) => ({
+  projectKey: String(i),
+  displayName: names[i] ?? "Workspace " + i,
+  memberProjectRefs: [
+    { environmentId, projectId: ProjectId.make(i ? "project-" + i : "factory-project") },
+  ],
+}));
+const workers: Worker[] = Array.from({ length: 100 }, (_, i) => ({
+  environmentId,
+  id: ThreadId.make("thread-" + i),
+  key: String(i),
+  parent: i === 1 ? "0" : null,
+  projectId: groups[Math.floor((i * 30) / 100)]!.memberProjectRefs[0]!.projectId,
+  title: [
+    "Review layout",
+    "Check tests",
+    "Build preview",
+    "Sync changes",
+    "Fix search",
+    "Audit logs",
+    "Ship update",
+    "Read docs",
+    "Export files",
+    "Run checks",
+  ][i % 10]!,
+  pose: (["ask", "work", "work", "done", "bad", "work", "sleep", "work", "done", "work"] as const)[
+    i % 10
+  ]!,
+  progress: i % 10 === 2 ? "3/5" : null,
+}));
+const keep = {
+  purpose: "Preview",
+  until: "2026-12-28T15:00:00.000Z",
+  by: "agent",
+  afterwards: "close",
+} as const;
+const actions = {
+  keep: vi.fn<Actions["keep"]>().mockResolvedValue({ ...keep, by: "user" }),
+  close: vi.fn<Actions["close"]>().mockResolvedValue({ kind: "closed" }),
+  log: vi.fn<Actions["log"]>().mockResolvedValue(logFixture),
+  decide: vi.fn<Actions["decide"]>().mockResolvedValue({ kind: "declined" }),
+  investigate: vi
+    .fn<Actions["investigate"]>()
+    .mockResolvedValue({ threadId: ThreadId.make("analysis") }),
+};
+const projects = new Map(
+  groups.map((group) => [group.memberProjectRefs[0]!.projectId, group.displayName]),
+);
+const threads = new Map([
+  [ThreadId.make("builder"), "Build preview"],
+  [ThreadId.make("reviewer"), "Review layout"],
+]);
+function panel(snapshot: ProgramSnapshot | "offline" = snapshotFixture) {
+  return <Programs {...{ snapshot, actions, environmentId, projects, threads }} />;
+}
+function view(count: number) {
+  return (
+    <SidebarProvider>
+      <FactoryView
+        groups={groups}
+        workers={workers.slice(0, count)}
+        machines={new Map([[environmentId, "Local"]])}
+      >
+        {panel({
+          ...snapshotFixture,
+          sampledAt: "2026-12-28T15:00:00.000Z",
+          programs: [
+            commandFixture,
+            ...["vite.exe", "python.exe", "codex.exe", "node.exe", "conhost.exe"].map(
+              (name, i) => ({
+                ...(i < 2 ? commandFixture : snapshotFixture.programs[1]!),
+                state: i < 2 ? ("in-use" as const) : ("protected" as const),
+                id: { ...commandFixture.id, pid: 4220 + i },
+                names: [name],
+                memoryBytes: [368, 146, 980, 182, 12][i]! * 1048576,
+                listening: i === 0,
+              }),
+            ),
+          ],
+          projects: groups.slice(0, 5).map((g, i) => ({
+            projectId: g.memberProjectRefs[0]!.projectId,
+            memoryBytes: 2 ** 27 * (5 - i),
+            cpuPercent: [13, 8.2, 4.7, 2, 0][i]!,
+            disk: {
+              bytes: 2 ** 30 * (i + 1),
+              measuredAt: snapshotFixture.sampledAt,
+              partial: i === 2,
+            },
+          })),
+        })}
+      </FactoryView>
+    </SidebarProvider>
+  );
+}
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+it("opens a worker by pointer and another by keyboard", async () => {
+  await using screen = await render(view(4));
+  await page.getByRole("button", { name: /Review layout/ }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/thread-0"));
+  const worker = page.getByRole("button", { name: /Build preview.*3\/5/ });
+  (worker.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/thread-2"));
+});
+it("keeps, closes, investigates, decides and accepts the exact proposal", async () => {
+  await using screen = await render(panel());
+  await button("Keep").click();
+  await page.getByRole("textbox").fill("Preview");
+  await page.getByRole("spinbutton").fill("25");
+  await page.getByRole("checkbox").click();
+  await button("Save").click();
+  expect(actions.keep).toHaveBeenCalledWith({
+    program: commandFixture.id,
+    purpose: "Preview",
+    minutes: 25,
+    afterwards: "close",
+  });
+  await button("Close").click();
+  await button("Close now").click();
+  expect(page.getByRole("status").element().textContent).toMatch(/Program closed/);
+  await button("Ask AI to investigate").click();
+  expect(actions.investigate).toHaveBeenCalledWith({ program: commandFixture.id });
+  for (const approve of [true, false]) {
+    await button(approve ? "Approve" : "Decline").click();
+    expect(actions.decide).toHaveBeenCalledWith({ request: "request", approve });
+  }
+  await button("View history").click();
+  await expect.element(page.getByText(/First seen/)).toBeVisible();
+  await screen.rerender(
+    panel({ ...snapshotFixture, programs: [{ ...commandFixture, state: "kept", keep }] }),
+  );
+  await button("Agree to close later").click();
+  expect(actions.keep).toHaveBeenLastCalledWith({
+    program: commandFixture.id,
+    purpose: keep.purpose,
+    agreeUntil: keep.until,
+  });
+  actions.close
+    .mockResolvedValueOnce({ kind: "incomplete", left: 2 })
+    .mockResolvedValueOnce({ kind: "refused", why: "in-use" });
+  await button("Close").click();
+  await button("Close now").click();
+  expect(page.getByRole("status").element().textContent).toMatch(/still running.*2/);
+  await button("Close").click();
+  await button("Close now").click();
+  expect(page.getByRole("status").element().textContent).toMatch(/Still in use/);
+});
+it("shows zero, unknown and partial sizes, and unfolds projects without programs", async () => {
+  const projectId = groups[0]!.memberProjectRefs[0]!.projectId;
+  await using screen = await render(
+    panel({
+      ...snapshotFixture,
+      projects: [
+        {
+          projectId,
+          cpuPercent: null,
+          memoryBytes: 0,
+          disk: { bytes: 1024, partial: true, measuredAt: snapshotFixture.sampledAt },
+        },
+      ],
+    }),
+  );
+  const table = screen.getByRole("table");
+  expect(table.element().textContent).toContain("Unknown");
+  expect(table.element().textContent).toContain("0 B");
+  expect(table.element().textContent).toContain("At least 1 KiB");
+  expect(table.element().textContent).not.toContain("Paper Trail");
+  await screen.getByRole("button", { name: /Projects without programs/ }).click();
+  expect(table.element().textContent).toContain("Paper Trail");
+});
+it("distinguishes missing coverage, empty snapshots and read-only programs", async () => {
+  await using screen = await render(panel("offline"));
+  await expect.element(page.getByText(/is offline/)).toBeVisible();
+  for (const [coverage, text] of [
+    ["starting", "Checking computer usage"],
+    ["failed", "Could not read"],
+    ["unsupported", "cannot report"],
+    ["ready", "No programs running"],
+  ] as const) {
+    await screen.rerender(panel({ ...snapshotFixture, coverage, programs: [], requests: [] }));
+    await expect.element(page.getByText(new RegExp(text))).toBeVisible();
+  }
+  await screen.rerender(
+    panel({
+      ...snapshotFixture,
+      programs: [{ ...commandFixture, state: "unknown" }, snapshotFixture.programs[1]!],
+    }),
+  );
+  await expect.element(button("Close")).toBeVisible();
+  await expect.element(button("Keep")).toBeVisible();
+  await expect.element(page.getByText(/Thread activity unknown/)).toBeVisible();
+});
+const crowded: ProgramSnapshot = {
+  ...snapshotFixture,
+  sampledAt: "2026-12-28T15:00:00.000Z",
+  programs: [
+    commandFixture,
+    {
+      ...commandFixture,
+      state: "in-use",
+      names: ["vite.exe"],
+      id: { ...commandFixture.id, pid: 4203 },
+    },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      ...snapshotFixture.programs[1]!,
+      names: [i === 59 ? "codex.exe" : "helper-" + i + ".exe"],
+      id: { ...commandFixture.id, pid: 5000 + i },
+      memoryBytes: (i + 1) * 1048576,
+    })),
+  ],
+};
+it("folds 60 protected programs by total memory, sorts details and holds the disclosure across samples", async () => {
+  await using screen = await render(panel(crowded));
+  const group = page.getByRole("button", { name: /Needed by agents/ });
+  expect(group.element().textContent).toContain("60");
+  expect(group.element().textContent).toContain("1.8 GiB");
+  expect(screen.container.textContent).not.toContain("helper-0.exe");
+  await group.click();
+  await screen.rerender(panel({ ...crowded, sampledAt: "2026-12-28T15:00:03.000Z" }));
+  const body = screen.container.textContent ?? "";
+  expect(body).toContain("helper-0.exe");
+  expect(body.indexOf("codex.exe")).toBeLessThan(body.indexOf("helper-58.exe"));
+  await page.getByRole("button", { name: /codex.exe/ }).click();
+  expect(screen.getByRole("button", { name: "Close", exact: true }).elements()).toHaveLength(1);
+});
+it("asks once for an in-use command, lets users cancel, and directly closes an unkept non-listener", async () => {
+  actions.close.mockClear();
+  await using screen = await render(
+    panel({
+      ...snapshotFixture,
+      requests: [],
+      programs: [{ ...commandFixture, state: "in-use", listening: false }],
+    }),
+  );
+  await page.getByRole("button", { name: /In use/ }).click();
+  await page.getByRole("button", { name: /node.exe/ }).click();
+  await button("Close").click();
+  expect(actions.close).not.toHaveBeenCalled();
+  await button("Cancel").click();
+  await screen.rerender(
+    panel({
+      ...snapshotFixture,
+      requests: [],
+      programs: [{ ...commandFixture, state: "unknown", listening: null }],
+    }),
+  );
+  await button("Close").click();
+  expect(actions.close).toHaveBeenCalledTimes(1);
+});
+it("animates only the visible workers with two CSS frames", async () => {
+  await using screen = await render(view(100));
+  await vi.waitFor(() =>
+    expect(screen.container.querySelectorAll("[data-onscreen]").length).toBeGreaterThan(0),
+  );
+  const animated = screen.container
+    .getAnimations({ subtree: true })
+    .filter((a) => a instanceof CSSAnimation && a.animationName === "factory-type");
+  expect(animated.length).toBeGreaterThan(0);
+  expect(animated.length).toBeLessThan(60);
+});
+// oxlint-disable-next-line t3code/no-frame-waits-in-browser-tests -- The benchmark measures paint itself, after a committed frame.
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+it("paints 30 offices and 100 workers within a second in a warm view", async () => {
+  await using screen = await render(view(0));
+  const start = performance.mark("Factory start");
+  await screen.rerender(view(100));
+  await frame();
+  await frame();
+  const elapsed = performance.measure("Factory warm paint", start.name).duration;
+  expect(screen.container.querySelectorAll("canvas")).toHaveLength(100);
+  expect(screen.container.querySelectorAll("article")).toHaveLength(30);
+  if (import.meta.env.VITE_FACTORY_BENCH === "1") expect(elapsed).toBeLessThan(1000);
+});
+it("leaves desks still when hidden or motion is reduced", async () => {
+  const original = window.matchMedia;
+  const motion = original.call(window, "(prefers-reduced-motion: reduce)");
+  vi.spyOn(motion, "matches", "get").mockReturnValue(true);
+  vi.spyOn(window, "matchMedia").mockImplementation((q) =>
+    q.includes("reduced-motion") ? motion : original.call(window, q),
+  );
+  try {
+    await using screen = await render(view(4));
+    const paint = vi.spyOn(CanvasRenderingContext2D.prototype, "fillRect");
+    const schedule = vi.spyOn(window, "setTimeout");
+    const stop = watchDay(() => {});
+    expect(schedule).not.toHaveBeenCalled();
+    stop();
+    schedule.mockRestore();
+    await screen.rerender(view(4));
+    expect(paint).not.toHaveBeenCalled();
+    expect(screen.container.getAnimations({ subtree: true })).toHaveLength(0);
+    vi.mocked(window.matchMedia).mockRestore();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const hiddenSchedule = vi.spyOn(window, "setTimeout");
+    const stopHidden = watchDay(() => {});
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(hiddenSchedule).not.toHaveBeenCalled();
+    stopHidden();
+    hiddenSchedule.mockRestore();
+    await screen.rerender(view(4));
+    expect(paint).not.toHaveBeenCalled();
+    expect(screen.container.getAnimations({ subtree: true })).toHaveLength(0);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
