@@ -1,4 +1,3 @@
-import { whenListIsStill } from "../../fork/listStill";
 import { previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
@@ -4426,7 +4425,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (showingContent) recordThreadTiming(feedThreadKey, "visible");
   }, [feedThreadKey, showingContent]);
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stopWaitingForStill = useRef<(() => void) | null>(null); // fork hook
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
@@ -4458,7 +4456,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   useEffect(
     () => () => {
       if (landingFallback.current !== null) clearTimeout(landingFallback.current);
-      stopWaitingForStill.current?.();
       if (autoLoadSettleFrameRef.current !== null) {
         cancelAnimationFrame(autoLoadSettleFrameRef.current);
         autoLoadSettleFrameRef.current = null;
@@ -5429,14 +5426,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
               landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
-              // fork hook
-              stopWaitingForStill.current?.();
-              stopWaitingForStill.current = jumpsToOpenAnchor
-                ? null
-                : whenListIsStill(
-                    () => listRef.current?.getState(),
-                    () => setLandedListKey(feedThreadKey),
-                  );
             }}
             onLayout={handleMetricsChange}
             onMetricsChange={({ headerSize }) => {
