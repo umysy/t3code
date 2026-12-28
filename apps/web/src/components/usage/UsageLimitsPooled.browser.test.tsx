@@ -16,11 +16,16 @@ import { UsageLimitsPooled } from "./UsageLimitsPooled";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 
-function claude(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
+function provider(
+  driver: "claudeAgent" | "cursor",
+  instanceId: string,
+  usedPercent: number,
+  resetsAt: string,
+): ServerProvider {
   return {
     instanceId: ProviderInstanceId.make(instanceId),
-    driver: ProviderDriverKind.make("claudeAgent"),
-    displayName: "Claude",
+    driver: ProviderDriverKind.make(driver),
+    displayName: driver === "cursor" ? instanceId : "Claude",
     enabled: true,
     installed: true,
     version: null,
@@ -46,21 +51,8 @@ function claude(instanceId: string, usedPercent: number, resetsAt: string): Serv
   };
 }
 
-it.each([
-  ["default account resets first", "2026-01-03T00:00:00.000Z", "2026-01-07T00:00:00.000Z"],
-  ["second account resets first", "2026-01-07T00:00:00.000Z", "2026-01-03T00:00:00.000Z"],
-])("popover badges match the model picker when the %s", async (_, defaultReset, secondReset) => {
-  const providers = [
-    claude("claudeAgent", 88, defaultReset),
-    claude("claudeAgent_2", 0, secondReset),
-  ];
-  const entries = deriveProviderInstanceEntries(providers);
-  const [defaultBadge, secondBadge] = entries.map((entry) =>
-    resolveProviderInstanceInitials(entry, entries),
-  );
-  expect(defaultBadge).not.toBe(secondBadge);
-
-  await using screen = await render(
+function limits(providers: readonly ServerProvider[]) {
+  return render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <UsageLimitsPooled
         now={now}
@@ -75,6 +67,32 @@ it.each([
       />
     </RegistryContext.Provider>,
   );
+}
+
+it("shows a provider with an account matrix once", async () => {
+  await using screen = await limits([
+    provider("claudeAgent", "claudeAgent", 88, "2026-01-03T00:00:00.000Z"),
+    provider("claudeAgent", "claudeAgent_2", 0, "2026-01-07T00:00:00.000Z"),
+  ]);
+  await expect.element(screen.getByText("2 accounts")).toBeVisible();
+  expect(screen.getByText("Claude", { exact: true }).elements()).toHaveLength(1);
+});
+
+it.each([
+  ["default account resets first", "2026-01-03T00:00:00.000Z", "2026-01-07T00:00:00.000Z"],
+  ["second account resets first", "2026-01-07T00:00:00.000Z", "2026-01-03T00:00:00.000Z"],
+])("popover badges match the model picker when the %s", async (_, defaultReset, secondReset) => {
+  const providers = [
+    provider("cursor", "cursor", 88, defaultReset),
+    provider("cursor", "work", 0, secondReset),
+  ];
+  const entries = deriveProviderInstanceEntries(providers);
+  const [defaultBadge, secondBadge] = entries.map((entry) =>
+    resolveProviderInstanceInitials(entry, entries),
+  );
+  expect(defaultBadge).not.toBe(secondBadge);
+
+  await using screen = await limits(providers);
 
   const popoverBadge = async (segment: RegExp, left: string) => {
     await screen.getByRole("button", { name: segment }).first().hover();

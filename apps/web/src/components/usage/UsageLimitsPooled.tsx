@@ -873,7 +873,11 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const accounts = collectLimitAccounts(presentations);
   const matrixAccounts = accounts.filter((account) => usesAccountMatrix(account.driver));
-  const pools = collectLimitPools(accounts, now);
+  // fork hook: the account matrix replaces the pooled bars of the providers it covers.
+  const pools = collectLimitPools(
+    accounts.filter((account) => !usesAccountMatrix(account.driver)),
+    now,
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);

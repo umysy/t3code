@@ -21,7 +21,11 @@ export function useProviderLimits(selected: LimitPresentations, now: number) {
   const gt = useGT();
   const accounts = collectLimitAccounts(selected);
   const matrixAccounts = accounts.filter((account) => usesAccountMatrix(account.driver));
-  const pools = collectLimitPools(accounts, now);
+  // The account matrix replaces the pooled bars of the providers it covers.
+  const pools = collectLimitPools(
+    accounts.filter((account) => !usesAccountMatrix(account.driver)),
+    now,
+  );
   const groups = groupAccountsByProvider(matrixAccounts, now);
   const [selectedDriver, selectDriver] = useState<LimitAccount["driver"] | null>(null);
   const drivers = [
