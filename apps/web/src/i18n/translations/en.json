@@ -12785,7 +12785,7 @@
   "ab9fafe96517e0dd": "Owner unknown",
   "9b171f6e03fa9868": ["Left open for ", ["_gt_1"]],
   "2eba61fe82160331": ["Close ", ["_gt_1"], "? Anyone using it may be disconnected."],
-  "351fe2f7f7062a62": ["Close ", ["_gt_1"], "?"],
+  "c2967d9095e5d2df": "Close request",
   "b3b64259d6648e1d": "Decline",
   "9da8ae69d157fcbb": ["In use (", ["_gt_1"], ")"],
   "eb05bb5a123327a2": ["Needed by agents (", ["_gt_1"], ")"],

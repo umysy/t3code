@@ -13382,7 +13382,7 @@
   "ab9fafe96517e0dd": "Propriétaire inconnu",
   "9b171f6e03fa9868": ["Resté ouvert depuis ", ["_gt_1"]],
   "2eba61fe82160331": ["Fermer ", ["_gt_1"], " ? Les personnes qui l’utilisent pourraient être déconnectées."],
-  "351fe2f7f7062a62": ["Fermer ", ["_gt_1"], " ?"],
+  "c2967d9095e5d2df": "Demande de fermeture",
   "b3b64259d6648e1d": "Refuser",
   "9da8ae69d157fcbb": ["En cours d’utilisation (", ["_gt_1"], ")"],
   "eb05bb5a123327a2": ["Requis par les agents (", ["_gt_1"], ")"],

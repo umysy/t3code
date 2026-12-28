@@ -13577,7 +13577,7 @@
   "ab9fafe96517e0dd": "Herkunft unbekannt",
   "9b171f6e03fa9868": ["Seit ", ["_gt_1"], " offen gelassen"],
   "2eba61fe82160331": [["_gt_1"], " schließen? Wer es gerade nutzt, verliert möglicherweise die Verbindung."],
-  "351fe2f7f7062a62": [["_gt_1"], " schließen?"],
+  "c2967d9095e5d2df": "Anfrage zum Schließen",
   "b3b64259d6648e1d": "Ablehnen",
   "9da8ae69d157fcbb": ["In Verwendung (", ["_gt_1"], ")"],
   "eb05bb5a123327a2": ["Von Agenten benötigt (", ["_gt_1"], ")"],

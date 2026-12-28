@@ -1,6 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { useAtomSet } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -17,7 +17,7 @@ import { SidebarProvider } from "../../components/ui/sidebar";
 import { fakeTimers, render } from "../../../test/render";
 import { FactoryView, watchDay } from "./FactoryPage";
 import { serverEnvironment } from "../../state/server";
-import { Computers, LivePrograms, Programs, type Actions } from "./Programs";
+import { Computers, LivePrograms, Programs, waitingRequests, type Actions } from "./Programs";
 import type { Worker } from "@t3tools/client-runtime/state/factory";
 import { useWhileShown } from "./visibility";
 
@@ -67,6 +67,7 @@ const actions = {
     .fn<Actions["investigate"]>()
     .mockResolvedValue({ threadId: ThreadId.make("analysis") }),
 };
+const calm: ProgramSnapshot = { ...snapshotFixture, requests: [] };
 const renderLog: Parameters<typeof Programs>[0]["renderLog"] = (_, show) =>
   show(logFixture.entries);
 const projects = new Map(
@@ -161,6 +162,12 @@ it("shows a bounded remote name as plain text in requests and history despite a 
 });
 it("keeps, closes, investigates, decides and accepts the exact proposal", async () => {
   await using screen = await render(panel());
+  expect(button("Close").elements()).toHaveLength(0);
+  for (const approve of [true, false]) {
+    await button(approve ? "Approve" : "Decline").click();
+    expect(actions.decide).toHaveBeenCalledWith({ request: "request", approve });
+  }
+  await screen.rerender(panel(calm));
   await button("Keep").click();
   await page.getByRole("textbox").fill("Preview");
   await page.getByRole("spinbutton").fill("25");
@@ -179,15 +186,9 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   expect(page.getByRole("status").element().textContent).toMatch(/Program closed/);
   await button("Ask AI to investigate").click();
   expect(actions.investigate).toHaveBeenCalledWith({ program: commandFixture.id });
-  for (const approve of [true, false]) {
-    await button(approve ? "Approve" : "Decline").click();
-    expect(actions.decide).toHaveBeenCalledWith({ request: "request", approve });
-  }
   await button("View history").click();
   await expect.element(page.getByText(/First seen/)).toBeVisible();
-  await screen.rerender(
-    panel({ ...snapshotFixture, programs: [{ ...commandFixture, state: "kept", keep }] }),
-  );
+  await screen.rerender(panel({ ...calm, programs: [{ ...commandFixture, state: "kept", keep }] }));
   await button("Agree to close later").click();
   expect(actions.keep).toHaveBeenLastCalledWith({
     program: commandFixture.id,
@@ -204,8 +205,47 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   await button("Close now").click();
   expect(page.getByRole("status").element().textContent).toMatch(/Still in use/);
 });
+it("puts a program somebody asks to close first, once, even while its thread works", async () => {
+  const busy = { ...commandFixture, state: "in-use" as const };
+  const left = { ...commandFixture, id: { ...commandFixture.id, pid: 4999 }, names: ["left.exe"] };
+  await using screen = await render(
+    panel({
+      ...snapshotFixture,
+      programs: [left, busy],
+      requests: [
+        snapshotFixture.requests[0]!,
+        { ...snapshotFixture.requests[0]!, id: "second", reason: "Port is taken" },
+      ],
+    }),
+  );
+  const text = screen.container.textContent ?? "";
+  expect(text.indexOf("Port is taken")).toBeLessThan(text.indexOf("left.exe"));
+  expect(button("Approve").elements()).toHaveLength(2);
+  expect(button("View history").elements()).toHaveLength(2);
+  expect(page.getByRole("button", { name: /In use/ }).elements()).toHaveLength(0);
+});
+it("counts what waits on every computer that can be read", async () => {
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockImplementation(({ environmentId: id }) =>
+      Atom.make(
+        id === "Broken"
+          ? AsyncResult.failure<ProgramSnapshot>(Cause.die(new Error("lost")))
+          : AsyncResult.success(id === "Calm" ? calm : snapshotFixture),
+      ),
+    );
+  const ids = ["One", "Two", "Calm", "Broken"].map((id) => EnvironmentId.make(id));
+  const Count = () => <output>{useAtomValue(waitingRequests(ids))}</output>;
+  try {
+    await using screen = await render(<Count />);
+    expect(screen.container.querySelector("output")?.textContent).toBe("2");
+  } finally {
+    live.mockRestore();
+  }
+});
 it("withdraws actions and open confirmations when operate permission is lost", async () => {
-  const snapshot = { ...snapshotFixture, programs: [{ ...commandFixture, keep }] };
+  const other = { ...commandFixture, id: { ...commandFixture.id, pid: 4999 } };
+  const snapshot = { ...snapshotFixture, programs: [{ ...commandFixture, keep }, other] };
   const allowed = Atom.make(true);
   function Session() {
     const setAllowed = useAtomSet(allowed);
@@ -240,7 +280,7 @@ it("withdraws actions and open confirmations when operate permission is lost", a
       "Decline",
     ])
       expect(button(label).elements()).toHaveLength(0);
-    await expect.element(button("View history")).toBeVisible();
+    await expect.element(button("View history").first()).toBeVisible();
   } finally {
     live.mockRestore();
     for (const permission of permissions) permission.mockRestore();
@@ -332,7 +372,7 @@ it("distinguishes missing coverage, empty snapshots and read-only programs", asy
   }
   await screen.rerender(
     panel({
-      ...snapshotFixture,
+      ...calm,
       programs: [{ ...commandFixture, state: "unknown" }, snapshotFixture.programs[1]!],
     }),
   );
@@ -341,7 +381,7 @@ it("distinguishes missing coverage, empty snapshots and read-only programs", asy
   await expect.element(page.getByText(/Thread activity unknown/)).toBeVisible();
 });
 const crowded: ProgramSnapshot = {
-  ...snapshotFixture,
+  ...calm,
   sampledAt: "2026-12-28T15:00:00.000Z",
   programs: [
     commandFixture,
@@ -513,7 +553,7 @@ it("stops listening while hidden and keeps what is open", async () => {
   }
 });
 it("lets go of an answer that the list has moved past", async () => {
-  await using _screen = await render(panel());
+  await using _screen = await render(panel(calm));
   await button("Close").first().click();
   const close = button("Close now").element() as HTMLElement;
   using _timers = fakeTimers();
@@ -603,7 +643,7 @@ it("routes commands and investigation history to the selected computer despite i
   );
   const live = vi
     .spyOn(serverEnvironment, "programsLive")
-    .mockReturnValue(Atom.make(AsyncResult.success(snapshotFixture)));
+    .mockReturnValue(Atom.make(AsyncResult.success(calm)));
   const close = vi
     .spyOn(serverEnvironment.programsClose, "run")
     .mockReturnValue(Effect.succeed({ kind: "closed" }));

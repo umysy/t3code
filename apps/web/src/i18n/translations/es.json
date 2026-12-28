@@ -13319,7 +13319,7 @@
   "ab9fafe96517e0dd": "Propietario desconocido",
   "9b171f6e03fa9868": ["Abierto desde hace ", ["_gt_1"]],
   "2eba61fe82160331": ["¿Cerrar ", ["_gt_1"], "? Quien lo esté usando podría desconectarse."],
-  "351fe2f7f7062a62": ["¿Cerrar ", ["_gt_1"], "?"],
+  "c2967d9095e5d2df": "Solicitud de cierre",
   "b3b64259d6648e1d": "Rechazar",
   "9da8ae69d157fcbb": ["En uso (", ["_gt_1"], ")"],
   "eb05bb5a123327a2": ["Necesarios para los agentes (", ["_gt_1"], ")"],

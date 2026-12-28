@@ -32,7 +32,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { offices, toWorker, type Group, type Worker } from "@t3tools/client-runtime/state/factory";
 import { paint } from "./sprites";
-import { Computers } from "./Programs";
+import { Computers, waitingRequests } from "./Programs";
 import { subscribeVisibility, visible } from "./visibility";
 
 let observer: IntersectionObserver | undefined;
@@ -143,6 +143,7 @@ export function FactoryView({
   workers,
   machines,
   notice,
+  requests = 0,
   showCounts = true,
   liveProgress = false,
   children,
@@ -151,6 +152,8 @@ export function FactoryView({
   workers: readonly Worker[];
   machines: ReadonlyMap<EnvironmentId, string>;
   notice?: ReactNode;
+  /** Requests to close a program, which wait for the user like a thread that asks. */
+  requests?: number;
   showCounts?: boolean;
   liveProgress?: boolean;
   children?: ReactNode;
@@ -185,7 +188,7 @@ export function FactoryView({
     sleep: gt`Idle`,
   };
   const working = workers.filter((w) => w.pose === "work").length;
-  const waiting = workers.filter((w) => w.pose === "ask").length;
+  const waiting = workers.filter((w) => w.pose === "ask").length + requests;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
@@ -322,6 +325,10 @@ export function FactoryPage() {
   const midnight = useSyncExternalStore(watchDay, localMidnight);
   const shown = useSyncExternalStore(subscribeVisibility, visible);
 
+  const requests = useAtomValue(
+    waitingRequests(shown ? enabled.map((e) => e.environmentId).filter((id) => live.has(id)) : []),
+  );
+
   const workers: Worker[] = [];
   for (const thread of threads) {
     if (!live.has(thread.environmentId)) continue;
@@ -336,6 +343,7 @@ export function FactoryPage() {
   return (
     <FactoryView
       liveProgress={shown}
+      requests={requests}
       groups={groups.filter((g) => g.memberProjectRefs.some((r) => live.has(r.environmentId)))}
       workers={workers}
       machines={machines}

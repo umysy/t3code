@@ -119,13 +119,13 @@ export function threadLink(
 export function useProgramCopy() {
   const gt = useGT(),
     locale = useLocale();
-  const date = (s: string) =>
+  const date = (s: string, seconds = true) =>
     new Date(s).toLocaleString(locale, {
       month: "short",
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
+      ...(seconds ? { second: "2-digit" } : {}),
     });
   const unknown = gt`Unknown`;
   const names = (p: Program) => programNames(p.names).join(", ") || unknown;
@@ -165,7 +165,7 @@ export function useProgramCopy() {
     }
   }
   function terms(k: ProgramKeep) {
-    const deadline = date(k.until);
+    const deadline = date(k.until, false);
     return (
       <>
         {k.purpose} ·{" "}

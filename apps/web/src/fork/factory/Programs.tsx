@@ -115,6 +115,7 @@ function SubscribedPrograms(props: PanelProps & { block?: Block }) {
 type Run = (name: string, job: () => Promise<ReactNode>) => Promise<void>;
 type RowProps = PanelProps & {
   p: Program;
+  requests: readonly ProgramRequest[];
   compact: boolean;
   expanded: boolean;
   editing: boolean;
@@ -132,6 +133,7 @@ type RowProps = PanelProps & {
 // by value so a new sample alone does not render every open row.
 const ProgramRow = memo(function ProgramRow({
   p,
+  requests,
   compact,
   expanded,
   editing,
@@ -154,7 +156,7 @@ const ProgramRow = memo(function ProgramRow({
     locale = useLocale(),
     resolve = useMessages();
   const { names, states, terms, outcome, unknown } = useProgramCopy();
-  const { keep, close: closeProgram, investigate } = actions;
+  const { keep, close: closeProgram, investigate, decide } = actions;
   const id = keyOf(p.id),
     name = names(p),
     owner = p.owner,
@@ -232,13 +234,16 @@ const ProgramRow = memo(function ProgramRow({
           ) : (
             <>
               {label}
-              {duration && " · " + duration}
+              {duration && p.state !== "kept" && " · " + duration}
             </>
           )}
         </time>
         {p.listening && <> · {gt`Listening`}</>}
       </p>
       {k && <p>{terms(k)}</p>}
+      {requests.map((r) => (
+        <CloseRequest key={r.id} {...{ r, name, threads, environmentId, run, decide }} />
+      ))}
       {!quiet(p) && (
         <div className="flex flex-wrap gap-1.5 text-foreground">
           {keep && proposal && (
@@ -261,7 +266,7 @@ const ProgramRow = memo(function ProgramRow({
               <T>Keep</T>
             </Button>
           )}
-          {closeProgram && (
+          {closeProgram && !requests.length && (
             <Button
               variant="outline"
               size="compact"
@@ -292,7 +297,7 @@ const ProgramRow = memo(function ProgramRow({
           )}
         </div>
       )}
-      {!quiet(p) && closeProgram && confirm && (
+      {!quiet(p) && closeProgram && confirm && !requests.length && (
         <div className="space-y-2 rounded-lg bg-muted/50 p-2 text-foreground">
           <p>{gt`Close ${name}? Anyone using it may be disconnected.`}</p>
           <div className="flex gap-2">
@@ -337,40 +342,29 @@ const ProgramRow = memo(function ProgramRow({
     </div>
   );
 }, Equal.equals);
-const Request = memo(function Request({
+/** Stands in the row of its program, where approving it takes the place of closing. */
+function CloseRequest({
   r,
-  target,
-  projects,
+  name,
   threads,
   environmentId,
   run,
   decide,
-}: Context & {
+}: Pick<PanelProps, "threads" | "environmentId"> & {
   r: ProgramRequest;
-  target: Program;
+  name: string;
   run: Run;
   decide: Actions["decide"] | undefined;
 }) {
   const gt = useGT();
-  const { names, outcome } = useProgramCopy();
-  const thread = (id: ThreadId) => threadLink(environmentId, threads, id);
-  const name = names(target);
-  const requestedThread = target.owner.kind === "command" ? target.owner.threadId : null;
+  const { outcome } = useProgramCopy();
   return (
-    <div className="space-y-1.5 py-2">
-      <p className="font-medium">
-        {requestedThread && <>{thread(requestedThread)} · </>}
-        {gt`Close ${name}?`}{" "}
-        <span className="text-muted-foreground">
-          {" "}
-          ·{" "}
-          {target.owner.kind === "command" &&
-            (projects.get(target.owner.projectId) ?? target.owner.projectId)}
-        </span>
+    <div className="space-y-1.5 rounded-lg bg-muted/50 p-2 text-foreground">
+      <p>
+        <span className="font-medium text-warning-foreground">{gt`Close request`}</span> ·{" "}
+        {threadLink(environmentId, threads, r.requestedBy, r.remote)}
       </p>
-      <p className="text-muted-foreground">
-        {threadLink(environmentId, threads, r.requestedBy, r.remote)} · {r.reason}
-      </p>
+      <p className="text-muted-foreground">{r.reason}</p>
       {decide && (
         <div className="flex gap-2">
           {[true, false].map((approve) => (
@@ -389,7 +383,7 @@ const Request = memo(function Request({
       )}
     </div>
   );
-}, Equal.equals);
+}
 export function Programs({
   environmentId,
   projects,
@@ -444,7 +438,16 @@ export function Programs({
     return <Unavailable status={typeof snapshot === "string" ? snapshot : snapshot.coverage} />;
   }
   const programs = snapshot.programs;
-  const { main, folded } = programGroups(programs);
+  const groups = programGroups(programs);
+  const asked = new Map<string, ProgramRequest[]>();
+  for (const r of snapshot.requests) {
+    const id = keyOf(r.program);
+    if (requested(r, programs)) asked.set(id, [...(asked.get(id) ?? []), r]);
+  }
+  const isAsked = (p: Program) => asked.has(keyOf(p.id));
+  // What waits for the user comes first, also when its own thread still works.
+  const main = [...programs.filter(isAsked), ...groups.main.filter((p) => !isAsked(p))];
+  const folded = { ...groups.folded, active: groups.folded.active.filter((p) => !isAsked(p)) };
   const sampled = Date.parse(snapshot.sampledAt);
   function programRow(p: Program, compact: boolean) {
     const id = keyOf(p.id);
@@ -454,6 +457,7 @@ export function Programs({
         key={id}
         {...{
           p,
+          requests: asked.get(id) ?? [],
           compact,
           actions,
           projects,
@@ -490,17 +494,6 @@ export function Programs({
         )}
         <div className="max-h-[52dvh] overflow-y-auto">
           <fieldset className="min-w-0 divide-y text-xs wrap-anywhere" disabled={busy}>
-            {snapshot.requests.map((r) => {
-              const target = requested(r, programs);
-              if (!target) return null;
-              return (
-                <Request
-                  key={r.id}
-                  {...{ r, target, projects, threads, environmentId, run }}
-                  decide={actions.decide}
-                />
-              );
-            })}
             {snapshot.unreadSessions > 0 && (
               <p
                 role="status"
@@ -569,6 +562,19 @@ function needs(snapshot: ProgramSnapshot) {
   const soon = snapshot.programs.filter((p) => p.state === "closing-soon").length;
   return { requests, left, soon, waiting: requests + left + soon > 0 };
 }
+
+/** How many requests wait for the user on all computers. */
+export const waitingRequests = Atom.family((ids: readonly EnvironmentId[]) =>
+  Atom.make((get) => {
+    let count = 0;
+    for (const environmentId of ids) {
+      const sample = get(serverEnvironment.programsLive({ environmentId, input: {} }));
+      if (sample._tag === "Success" && sample.value.coverage === "ready")
+        count += needs(sample.value).requests;
+    }
+    return count;
+  }).pipe(Atom.setIdleTTL(0)),
+);
 
 // Subscribe only until each computer supplies its first readable sample.
 // Subsequent samples update that computer alone.
