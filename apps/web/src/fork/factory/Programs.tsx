@@ -369,7 +369,7 @@ const Request = memo(function Request({
         </span>
       </p>
       <p className="text-muted-foreground">
-        {thread(r.requestedBy)} · {r.reason}
+        {threadLink(environmentId, threads, r.requestedBy, r.remote)} · {r.reason}
       </p>
       {decide && (
         <div className="flex gap-2">

@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
@@ -44,10 +45,22 @@ export const ProgramOwner = Schema.Union([
 ]);
 export type ProgramOwner = typeof ProgramOwner.Type;
 
+/** Optional on the existing wire shapes so older clients can skip it. */
+const Remote = Schema.optionalKey(
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    label: Schema.String,
+    title: Schema.String,
+  }),
+);
+
 /** What was said about how long a program is needed, and what may happen to it afterwards. */
 export const ProgramKeep = Schema.Struct({
   purpose: Purpose,
   until: IsoDateTime,
+  remote: Schema.optionalKey(
+    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId, minutes: NonNegativeInt }),
+  ),
   by: Schema.Literals(["user", "agent"]),
   /** `close` lets T3 close it by itself. From an agent it is a proposal, which the page puts to the user. */
   afterwards: Schema.Literals(["close", "ask"]),
@@ -109,6 +122,7 @@ export const ProgramRequest = Schema.Struct({
   program: ProgramId,
   names: Schema.Array(TrimmedNonEmptyString),
   requestedBy: ThreadId,
+  remote: Remote,
   reason: Purpose,
   at: IsoDateTime,
   expiresAt: IsoDateTime,
@@ -129,7 +143,7 @@ export type ProgramSnapshot = typeof ProgramSnapshot.Type;
 /** Who did it, set by the server from the connection or the tool call, never by the caller. */
 export const ProgramActor = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user") }),
-  Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId }),
+  Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId, remote: Remote }),
   Schema.Struct({ kind: Schema.Literal("t3") }),
 ]);
 export type ProgramActor = typeof ProgramActor.Type;

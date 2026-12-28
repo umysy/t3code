@@ -30,10 +30,10 @@ const makeTitles = Effect.gen(function* () {
     }
     if ("programs" in result) {
       for (const p of result.projects) projectIds.add(p.projectId);
-      for (const r of result.requests) threadIds.add(r.requestedBy);
+      for (const r of result.requests) if (!r.remote) threadIds.add(r.requestedBy);
     } else {
       for (const { actor, action } of result.entries) {
-        if (actor.kind === "agent") threadIds.add(actor.threadId);
+        if (actor.kind === "agent" && !actor.remote) threadIds.add(actor.threadId);
         if (action.kind === "investigation" && action.threadId) threadIds.add(action.threadId);
       }
     }

@@ -1,3 +1,5 @@
+import { LINK_CLIENT_NAME_PREFIX } from "../../peer/PeerLinks.ts";
+import type { McpClientCaller } from "../../mcp/McpInvocationContext.ts";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -13,9 +15,25 @@ export function connectionActor(session: Pick<AuthenticatedSession, "subject" | 
 }
 export function toolActor(scope: {
   readonly thread: { readonly threadId: ThreadId } | undefined;
-  readonly client: { readonly linked?: boolean | undefined } | undefined;
+  readonly client: Partial<Pick<McpClientCaller, "linked" | "label" | "senderThread">> | undefined;
 }) {
-  return scope.thread && !scope.client?.linked
-    ? { kind: "agent" as const, threadId: scope.thread.threadId }
-    : null;
+  if (scope.client?.linked) {
+    const sender = scope.client.senderThread;
+    if (!sender) return null;
+    const { environmentId, threadId, title } = sender;
+    const name = scope.client.label ?? "";
+    const label = name.startsWith(LINK_CLIENT_NAME_PREFIX)
+      ? name.slice(LINK_CLIENT_NAME_PREFIX.length)
+      : name;
+    return {
+      kind: "agent" as const,
+      threadId,
+      remote: {
+        environmentId,
+        label: label || environmentId,
+        title: Array.from(title.trim()).slice(0, 100).join(""),
+      },
+    };
+  }
+  return scope.thread ? { kind: "agent" as const, threadId: scope.thread.threadId } : null;
 }

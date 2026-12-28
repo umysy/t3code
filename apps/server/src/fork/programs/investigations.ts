@@ -64,7 +64,7 @@ export function investigations(
       return yield* outcome;
     }, Effect.uninterruptible);
     const explain = Effect.fn("Programs.explain")(function* (input: P.ProgramExplainInput) {
-      if (actor?.kind !== "agent") return yield* failure("not-allowed");
+      if (actor?.kind !== "agent" || actor.remote) return yield* failure("not-allowed");
       const p = (yield* read).investigations.get(actor.threadId);
       if (!p) return yield* failure("not-an-investigation");
       yield* record(p, {

@@ -135,6 +135,30 @@ it("opens a worker by pointer and another by keyboard", async () => {
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/thread-2"));
 });
+it("shows a bounded remote name as plain text in requests and history despite a local thread match", async () => {
+  const remote = {
+    environmentId: EnvironmentId.make("peer"),
+    label: "Laptop",
+    title: "<em>remote</em>" + "x".repeat(100),
+  };
+  const request = { ...snapshotFixture.requests[0]!, remote };
+  const entry = {
+    ...logFixture.entries[0]!,
+    actor: { kind: "agent" as const, threadId: request.requestedBy, remote },
+  };
+  await using _screen = await render(
+    <Programs
+      {...{ actions, environmentId, projects, threads }}
+      snapshot={{ ...snapshotFixture, requests: [request] }}
+      renderLog={(_, show) => show([entry])}
+    />,
+  );
+  await button("View history").click();
+  const titles = page.getByText(remote.title.slice(0, 100), { exact: true }).elements();
+  expect(titles).toHaveLength(2);
+  expect(page.getByText("Laptop", { exact: true }).elements()).toHaveLength(2);
+  for (const title of titles) expect(title.closest("a")).toBeNull();
+});
 it("keeps, closes, investigates, decides and accepts the exact proposal", async () => {
   await using screen = await render(panel());
   await button("Keep").click();

@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProgramKeep, ProgramOwner } from "@t3tools/contracts/programs";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -92,6 +92,20 @@ describe("who may close", () => {
     expect(decideClose(agent, facts({ thread: "busy" }), now)).toBe("close");
     expect(decideClose(other, facts(), now)).toBe("ask");
     expect(decideClose(agent, facts({ thread: "unknown" }), now)).toEqual({ refused: "unknown" });
+  });
+
+  it("only asks for a linked thread, regardless of work or keep status", () => {
+    const linked = {
+      ...agent,
+      remote: { environmentId: EnvironmentId.make("away"), label: "Desk", title: "Build" },
+    };
+    for (const thread of threads) {
+      expect(decideClose(linked, facts({ thread }), now)).toBe("ask");
+      expect(decideClose(linked, facts({ thread, keep: keep(5) }), now)).toBe("ask");
+    }
+    expect(decideClose(linked, facts({ owner: unresolved }), now)).toEqual({
+      refused: "protected",
+    });
   });
 
   it("holds what the user keeps against every agent and T3, whatever the thread does", () => {

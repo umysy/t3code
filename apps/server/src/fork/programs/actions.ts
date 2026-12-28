@@ -40,14 +40,34 @@ export function actions(
           !(Date.parse(f.keep.until) > now)
         )
           return yield* failure("not-allowed");
-        value = { ...f.keep, by: "user" };
-      } else
+        value = { purpose: f.keep.purpose, until: f.keep.until, afterwards: "close", by: "user" };
+      } else {
+        // An identical retry after a lost reply must not push the deadline back.
+        if (
+          who.kind === "agent" &&
+          who.remote &&
+          f.keep?.remote?.minutes === input.minutes &&
+          Date.parse(f.keep.until) > now &&
+          f.keep.purpose === input.purpose &&
+          f.keep.afterwards === input.afterwards
+        )
+          return f.keep;
         value = {
           purpose: input.purpose,
           afterwards: input.afterwards,
           until: iso(now + input.minutes * 60000),
           by: who.kind,
+          ...(who.kind === "agent" && who.remote
+            ? {
+                remote: {
+                  environmentId: who.remote.environmentId,
+                  threadId: who.threadId,
+                  minutes: input.minutes,
+                },
+              }
+            : {}),
         };
+      }
       yield* record(p, {
         entry: { ...details(p, who, now), action: { kind: "kept", keep: value } },
       });
@@ -85,7 +105,10 @@ export function actions(
             action: { kind: "request-declined", request: request.id },
           },
           removeRequest: request.id,
-          declined: { id: requestKey(request.program, request.requestedBy), until: now + 3600000 },
+          declined: {
+            id: requestKey(request.program, request.requestedBy, request.remote),
+            until: now + 3600000,
+          },
         }),
       );
       return { kind: "declined" };

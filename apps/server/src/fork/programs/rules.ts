@@ -4,6 +4,7 @@ import type {
   ProgramCloseResult,
   ProgramKeep,
   ProgramOwner,
+  ProgramRequest,
   ProgramState,
 } from "@t3tools/contracts/programs";
 
@@ -59,6 +60,7 @@ export type CloseDecision =
 export function decideClose(actor: ProgramActor, facts: ProgramFacts, now: number): CloseDecision {
   if (facts.owner.kind !== "command") return { refused: "protected" };
   if (actor.kind === "user") return "close";
+  if (actor.kind === "agent" && actor.remote) return "ask";
   if (keptByUser(facts, now)) return { refused: "kept-by-user" };
   if (facts.thread === "unknown") return { refused: "unknown" };
   // An agent ends its own programs mostly while it works.
@@ -67,11 +69,25 @@ export function decideClose(actor: ProgramActor, facts: ProgramFacts, now: numbe
   return at !== null && at <= now ? "close" : { refused: "in-use" };
 }
 
-/** An agent speaks for its own programs, and never over what the user said. */
+export function requestedBy(
+  request: ProgramRequest,
+  agent: Extract<ProgramActor, { kind: "agent" }>,
+) {
+  return (
+    request.requestedBy === agent.threadId &&
+    request.remote?.environmentId === agent.remote?.environmentId
+  );
+}
+
+/** The program's own thread speaks first, a linked agent only where nobody spoke, the user over all. */
 export function mayKeep(actor: ProgramActor, facts: ProgramFacts, now: number): boolean {
   if (facts.owner.kind !== "command" || actor.kind === "t3") return false;
   if (actor.kind === "user") return true;
-  return actor.threadId === facts.owner.threadId && !keptByUser(facts, now);
+  if (keptByUser(facts, now)) return false;
+  if (!actor.remote) return actor.threadId === facts.owner.threadId;
+  if (!keepHolds(facts.keep, now)) return true;
+  const { remote } = facts.keep;
+  return remote?.environmentId === actor.remote.environmentId && remote.threadId === actor.threadId;
 }
 
 /**

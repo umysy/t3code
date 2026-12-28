@@ -28,7 +28,7 @@ export const ProgramToolkit = Toolkit.make(
   Tool.make("t3_program_list", {
     ...read,
     description:
-      "Check what your thread left running. Close finished commands and register anything that must stay. Linked computers are read-only.",
+      "Check what your thread left running. Close finished commands and register anything that must stay. Also reads a linked computer.",
     parameters: Schema.Struct(target),
     success: Answer,
   })
@@ -46,14 +46,18 @@ export const ProgramToolkit = Toolkit.make(
     ...shared,
     description:
       "Register a command your thread still needs, with a purpose and deadline. Automatic closing requires user agreement.",
-    parameters: P.ProgramKeepDurationInput,
+    parameters: Schema.Struct({ ...P.ProgramKeepDurationInput.fields, ...target }),
     success: Answer,
   }).annotate(Tool.Destructive, false),
   Tool.make("t3_program_close", {
     ...shared,
     description:
-      "Close commands you started when finished. Closing another thread's command requires user approval.",
-    parameters: Schema.Struct({ program: P.ProgramId, reason: P.ProgramRequest.fields.reason }),
+      "Close commands you started when finished. Closing another thread's command, or one on a linked computer, requires user approval.",
+    parameters: Schema.Struct({
+      ...target,
+      program: P.ProgramId,
+      reason: P.ProgramRequest.fields.reason,
+    }),
     success: Answer,
   }).annotate(Tool.Destructive, true),
   Tool.make("t3_program_explain", {

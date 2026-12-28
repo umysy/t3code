@@ -35,6 +35,12 @@ const failed = "Could not read programs from T3 Code. Check the server and retry
 const clean = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 const title = (names: Readonly<Record<string, string>>, id: string) =>
   Object.hasOwn(names, id) ? (names[id] ?? id) : id;
+/** A linked computer's thread is named by what it sent, never looked up here. */
+const agent = (
+  names: Readonly<Record<string, string>>,
+  id: string,
+  remote: P.ProgramRequest["remote"],
+) => (remote ? remote.label + " · " + (remote.title || id) : title(names, id));
 const groups = {
   "closing-soon": "Closing soon",
   "left-open": "Left open",
@@ -80,7 +86,7 @@ function list(s: Snapshot, all: boolean) {
             "   " +
             r.names.join(", ") +
             "   " +
-            title(s.threadNames, r.requestedBy) +
+            agent(s.threadNames, r.requestedBy, r.remote) +
             " asks to close: " +
             r.reason,
         ),
@@ -229,7 +235,7 @@ const read = Effect.fn("cli.program.read")(function* (client: Client, flags: Fla
   const lines = entries.map((e) => {
     const who =
       e.actor.kind === "agent"
-        ? "agent " + title(result.threadNames, e.actor.threadId)
+        ? "agent " + agent(result.threadNames, e.actor.threadId, e.actor.remote)
         : e.actor.kind;
     return clean(
       [

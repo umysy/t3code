@@ -12,12 +12,13 @@ import { ProgramToolkit } from "../toolkit.ts";
 import { toolActor } from "../actors.ts";
 import { time, size, names, quote, keepText, closeText, actionText } from "../wording.ts";
 export { closeText } from "../wording.ts";
+import { requestedBy } from "../rules.ts";
 import { key } from "../ports.ts";
 
 const advice = {
   "not-found": "Program gone. Refresh t3_program_list.",
   unsupported: "This server cannot inspect programs.",
-  "not-allowed": "Use your own local thread and respect user keeps. Only the user can approve.",
+  "not-allowed": "Respect existing keeps. Only the user can approve.",
   "request-declined": "The user declined this request. Leave the program running.",
   "request-over": "Request over. Check t3_program_log.",
   "not-an-investigation": "Only the investigating thread can report a finding.",
@@ -31,7 +32,7 @@ export const caller = Effect.gen(function* () {
   if (!actor)
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Use a local T3 thread to inspect or manage programs.",
+      message: "Use a T3 thread to manage programs.",
     });
   const service = yield* Programs.ProgramService;
   return { service, actor, actions: service.bind(actor) };
@@ -40,21 +41,20 @@ export const caller = Effect.gen(function* () {
 const options = { linkedCallers: { refused: "change programs on this machine" } } as const;
 const belongs = (p: P.Program, id: ThreadId | undefined) =>
   id !== undefined && p.owner.kind !== "unresolved" && p.owner.threadId === id;
-export function list(snapshot: P.ProgramSnapshot, id: ThreadId | undefined) {
+export function list(snapshot: P.ProgramSnapshot, actor: ReturnType<typeof toolActor>) {
+  const id = actor?.remote ? undefined : actor?.threadId;
   const mine = snapshot.programs.filter((p) => belongs(p, id));
   const others = snapshot.programs.filter((p) => !belongs(p, id));
   const programs = [...mine, ...others].slice(0, 12);
-  const ids = new Set(programs.map((p) => key(p.id)));
-  const requests = snapshot.requests
-    .filter((r) => ids.has(key(r.program)) && r.requestedBy === id)
-    .slice(0, 4);
+
+  const requests = snapshot.requests.filter((r) => actor && requestedBy(r, actor)).slice(0, 4);
   const lines = programs.map((p) => {
     const own = belongs(p, id);
     const who = own ? "Yours" : p.owner.kind === "command" ? p.owner.threadId : "Protected";
     const detail = own
       ? ` since ${time(p.startedAt)}, CPU ${p.cpuPercent === null ? "unknown" : p.cpuPercent.toFixed(1) + "%"}, listening ${p.listening ?? "unknown"}`
       : "";
-    return `${who} ${key(p.id)} ${names(p.names)} ${p.state} ${size(p.memoryBytes)}${detail}${own && p.keep ? " " + keepText(p.keep) : ""}`;
+    return `${who} ${key(p.id)} ${names(p.names)} ${p.state} ${size(p.memoryBytes)}${detail}${(own || actor?.remote) && p.keep ? " " + keepText(p.keep) : ""}`;
   });
   const text =
     snapshot.coverage === "ready"
@@ -64,11 +64,13 @@ export function list(snapshot: P.ProgramSnapshot, id: ThreadId | undefined) {
           ...requests.map(
             (r) => "Awaiting user decision for " + key(r.program) + " until " + time(r.expiresAt),
           ),
-          ...(id === undefined
-            ? []
-            : [
-                "Close finished commands with t3_program_close. Register needed ones with t3_program_keep.",
-              ]),
+          ...(actor?.remote
+            ? ["Use t3_program_keep for needed commands. t3_program_close asks the user here."]
+            : id === undefined
+              ? []
+              : [
+                  "Close finished commands with t3_program_close. Register needed ones with t3_program_keep.",
+                ]),
         ].join("\n")
       : `Coverage ${snapshot.coverage}. Programs unknown.`;
   return { text };
@@ -76,7 +78,17 @@ export function list(snapshot: P.ProgramSnapshot, id: ThreadId | undefined) {
 export function history(result: P.ProgramLogResult) {
   const entries = result.entries.slice(0, 8);
   const lines = entries.map((e) => {
-    const actor = e.actor.kind === "agent" ? e.actor.threadId : e.actor.kind;
+    const actor =
+      e.actor.kind === "agent"
+        ? e.actor.remote
+          ? quote(e.actor.remote.label) +
+            " · " +
+            quote(e.actor.remote.title) +
+            " (" +
+            quote(e.actor.threadId) +
+            ")"
+          : e.actor.threadId
+        : e.actor.kind;
     const owner = e.owner.kind === "command" ? e.owner.threadId : e.owner.kind;
     return `#${e.seq} ${time(e.at)} ${key(e.program)} ${names(e.names)} owner ${owner} ${size(e.memoryBytes)} - ${actor} ${actionText(e.action)}`;
   });
@@ -91,21 +103,22 @@ const reader = Effect.gen(function* () {
   const scope = yield* Invocation.McpInvocationContext;
   if (scope.client?.linked) {
     const { label } = yield* (yield* Environment.ServerEnvironment).getDescriptor;
+    const linkedActor = toolActor(scope);
     return {
+      actor: linkedActor,
       service: yield* Programs.ProgramService,
-      threadId: undefined,
-      prefix: `Computer ${quote(label)} (untrusted name). Read only.\n`,
+      prefix: `Computer ${quote(label)} (untrusted name).${linkedActor ? "" : " Read only."}\n`,
     };
   }
   const { service, actor } = yield* caller;
-  return { service, threadId: actor.threadId, prefix: "" };
+  return { service, actor, prefix: "" };
 });
 
 export const layer = Access.toLayer(ProgramToolkit, {
   t3_program_list: Access.reads(() =>
     Effect.gen(function* () {
-      const { service, threadId, prefix } = yield* reader;
-      return { text: prefix + list(yield* service.snapshot, threadId).text };
+      const { service, actor, prefix } = yield* reader;
+      return { text: prefix + list(yield* service.snapshot, actor).text };
     }),
   ),
   t3_program_log: Access.reads((input) =>
@@ -126,7 +139,7 @@ export const layer = Access.toLayer(ProgramToolkit, {
           ),
         ),
       ),
-    options,
+    { linkedCallers: "allowed" },
   ),
   t3_program_close: Access.writes(
     (input) =>
@@ -138,7 +151,7 @@ export const layer = Access.toLayer(ProgramToolkit, {
           ),
         ),
       ),
-    options,
+    { linkedCallers: "allowed" },
   ),
   t3_program_explain: Access.writes(
     (input) =>
@@ -165,20 +178,33 @@ const readFailure = (tool: string, error: OrchestratorMcpFailure) =>
       })
     : error;
 
+const unknownOutcome = new OrchestratorMcpFailure({
+  code: "orchestration_error",
+  message:
+    "Outcome unknown. Read t3_program_list or t3_program_log on that computer before retrying.",
+});
+const changesProgram = (name: string) => name === "t3_program_keep" || name === "t3_program_close";
+
 // Only the handshake is bounded by T3. Other toolkits can legitimately wait for minutes.
 export const withReadLimit = Layer.updateService(PeerForwarding.PeerForwarding, (peer) => ({
   ...peer,
   call: (scope, tool, target, params) =>
     peer.call(scope, tool, target, params).pipe(
-      Effect.mapError((error) => readFailure(tool.name, error)),
+      Effect.mapError((error) =>
+        changesProgram(tool.name) && error.message.includes("The call may still have run there.")
+          ? unknownOutcome
+          : readFailure(tool.name, error),
+      ),
       Effect.timeoutOrElse({
         duration: "30 seconds",
         orElse: () =>
           Effect.fail(
-            new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message: "That computer did not answer in 30 seconds. Try again later.",
-            }),
+            changesProgram(tool.name)
+              ? unknownOutcome
+              : new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "That computer did not answer in 30 seconds. Try again later.",
+                }),
           ),
       }),
     ),

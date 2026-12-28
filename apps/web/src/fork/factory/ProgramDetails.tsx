@@ -2,6 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   Program,
   ProgramAction,
+  ProgramRequest,
   ProgramKeep,
   ProgramDecideResult,
   ProgramId,
@@ -83,7 +84,24 @@ export function threadLink(
   environmentId: EnvironmentId,
   threads: ReadonlyMap<ThreadId, string>,
   id: ThreadId,
+  remote?: ProgramRequest["remote"],
 ) {
+  if (remote)
+    return (
+      <>
+        <bdi>
+          {Array.from(remote.label || remote.environmentId)
+            .slice(0, 100)
+            .join("")}
+        </bdi>{" "}
+        ·{" "}
+        <bdi>
+          {Array.from(remote.title.trim() || id)
+            .slice(0, 100)
+            .join("")}
+        </bdi>
+      </>
+    );
   const title = threads.get(id) ?? id;
   return (
     <bdi dir={textDirection(title)}>
@@ -250,7 +268,12 @@ export const History = memo(function History({
                     ? gt`You`
                     : entry.actor.kind === "t3"
                       ? "T3"
-                      : thread(entry.actor.threadId)}
+                      : threadLink(
+                          environmentId,
+                          threads,
+                          entry.actor.threadId,
+                          entry.actor.remote,
+                        )}
                 </p>
                 {describe(entry.action)}
               </li>

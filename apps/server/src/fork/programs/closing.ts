@@ -7,6 +7,7 @@ import { details, failure, iso, bounded } from "./operations.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   decideClose,
+  requestedBy,
   finished,
   nextRetry,
   exhausted,
@@ -15,7 +16,11 @@ import {
 } from "./rules.ts";
 import type { History, Batch } from "./history.ts";
 import type { Sampling } from "./sampling.ts";
-export const requestKey = (id: P.ProgramId, thread: ThreadId) => key(id) + ":" + thread;
+export const requestKey = (
+  id: P.ProgramId,
+  thread: ThreadId,
+  remote?: P.ProgramRequest["remote"],
+) => (remote ? JSON.stringify([key(id), remote.environmentId, thread]) : key(id) + ":" + thread);
 export function closing(
   store: Dependencies["store"],
   source: Dependencies["source"],
@@ -43,18 +48,17 @@ export function closing(
     else if (decision === "ask" && actor.kind === "agent") {
       const existing = [...records.requests.values()].find(
         (r) =>
-          key(r.program) === key(p.id) &&
-          r.requestedBy === actor.threadId &&
-          Date.parse(r.expiresAt) > now,
+          key(r.program) === key(p.id) && requestedBy(r, actor) && Date.parse(r.expiresAt) > now,
       );
       if (existing) return { kind: "asked", request: existing.id };
-      if ((records.declined.get(requestKey(p.id, actor.threadId)) ?? 0) > now)
+      if ((records.declined.get(requestKey(p.id, actor.threadId, actor.remote)) ?? 0) > now)
         return yield* failure("request-declined");
       asked = {
         id: SecureRandom.uuidV4Unsafe(),
         program: p.id,
         names: p.names,
         requestedBy: actor.threadId,
+        ...(actor.remote ? { remote: actor.remote } : {}),
         reason,
         at: iso(now),
         expiresAt: iso(now + 60 * 60000),
