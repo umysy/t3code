@@ -94,6 +94,7 @@ export function memoryStore(): ProgramStore {
         entries: entries
           .filter(
             (e) =>
+              (input.pid === undefined || input.pid === e.program.pid) &&
               (!input.program || key(input.program) === key(e.program)) &&
               (!input.projectId ||
                 (e.owner.kind !== "unresolved" && e.owner.projectId === input.projectId)) &&

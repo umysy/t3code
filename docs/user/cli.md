@@ -33,6 +33,15 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 | `t3 project`  | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                                                     |
 | `t3 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                           |
 
+## Factory programs (Windows)
+
+Run these commands on the computer running T3 Code. Use `--base-dir <path>` to select its profile.
+
+- `t3 program list` shows pending requests first, then programs by state, with their pid, name, project and thread, age, memory and listening status. Decide requests on the Factory page. Use `--all` to expand the summary of programs needed by agents.
+- `t3 program log [program] [--limit n] [--before seq]` shows the newest actions first (20 by default, 1–100 per page). For example, `t3 program log 4220 --limit 5` looks for a running program first, then searches the log. If several match, use a full id such as `4220@1798455600000`. Pass the last sequence number to `--before` for older entries.
+
+Add `--json` for one document on stdout. The list returns the full `ProgramSnapshot` including protected programs. The log returns a `ProgramLogResult` with an `entries` array. Both include `projectNames` and `threadNames` keyed by id where titles are available. Unknown measurements are `null`. A positive `unreadSessions` means the list is incomplete. A stopped server, unsupported platform or failed read prints an error to stderr and exits with status 1.
+
 ## Environments, auth, themes, and policy
 
 | Command          | Description                                                                                                                                                                           |

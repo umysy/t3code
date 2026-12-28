@@ -230,6 +230,7 @@ it.layer(NodeServices.layer)("program history", (it) => {
       yield* s.write({ entry: { ...entry, owner } });
       expect((yield* s.log({})).entries.map((e) => e.seq)).toEqual([3, 2, 1]);
       expect((yield* s.log({ projectId })).entries).toHaveLength(2);
+      expect((yield* s.log({ pid: other.pid })).entries.map((e) => e.program)).toEqual([other]);
       expect(
         (yield* s.log({ program: entry.program, projectId })).entries.map((e) => e.seq),
       ).toEqual([3]);

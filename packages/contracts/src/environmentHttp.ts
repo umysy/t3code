@@ -112,6 +112,7 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
+import { ProgramId, ProgramLogInput, ProgramLogResult, ProgramSnapshot } from "./programs.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -192,6 +193,7 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "client_session_revoke_failed",
   "connect_device_approve_failed",
   "connect_device_revoke_failed",
+  "program_log_failed",
   "project_snapshot_failed",
   "project_mutation_failed",
   "orchestration_snapshot_failed",
@@ -793,6 +795,30 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+const ProgramTitles = {
+  projectNames: Schema.Record(Schema.String, Schema.String),
+  threadNames: Schema.Record(Schema.String, Schema.String),
+};
+class EnvironmentProgramsHttpApi extends HttpApiGroup.make("programs")
+  .add(
+    HttpApiEndpoint.get("snapshot", "/api/programs", {
+      headers: OptionalBearerHeaders,
+      success: Schema.Struct({ ...ProgramSnapshot.fields, ...ProgramTitles }),
+      error: EnvironmentOrchestrationSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("log", "/api/programs/log", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        ...ProgramLogInput.fields,
+        pid: Schema.optionalKey(ProgramId.fields.pid),
+      }),
+      success: Schema.Struct({ ...ProgramLogResult.fields, ...ProgramTitles }),
+      error: EnvironmentOrchestrationSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 class EnvironmentProjectsHttpApi extends HttpApiGroup.make("projects")
   .add(
     HttpApiEndpoint.get("snapshot", "/api/projects", {
@@ -1227,6 +1253,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentPreviewHttpApi)
+  .add(EnvironmentProgramsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)

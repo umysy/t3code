@@ -287,6 +287,10 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Pr
       attempt(() => {
         const where: string[] = [];
         const args: (string | number)[] = [];
+        if (input.pid !== undefined) {
+          where.push("program GLOB ?");
+          args.push(input.pid + "@*");
+        }
         if (input.program) {
           where.push("program=?");
           args.push(key(input.program));

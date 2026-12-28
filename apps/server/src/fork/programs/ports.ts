@@ -57,7 +57,9 @@ export interface Change {
 export interface ProgramStore {
   readonly previous: Effect.Effect<readonly Entry[], P.ProgramError>;
   readonly read: Effect.Effect<Records, P.ProgramError>;
-  readonly log: (input: P.ProgramLogInput) => Effect.Effect<P.ProgramLogResult, P.ProgramError>;
+  readonly log: (
+    input: P.ProgramLogInput & { readonly pid?: number },
+  ) => Effect.Effect<P.ProgramLogResult, P.ProgramError>;
   readonly begin: (
     entry: Omit<Entry, "action">,
     reason: string,

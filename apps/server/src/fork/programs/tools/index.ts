@@ -10,6 +10,8 @@ import * as Access from "../../../mcp/McpToolAccess.ts";
 import * as Programs from "../ProgramService.ts";
 import { ProgramToolkit } from "../toolkit.ts";
 import { toolActor } from "../actors.ts";
+import { time, size, names, quote, keepText, closeText, actionText } from "../wording.ts";
+export { closeText } from "../wording.ts";
 import { key } from "../ports.ts";
 
 const advice = {
@@ -36,61 +38,6 @@ export const caller = Effect.gen(function* () {
 });
 
 const options = { linkedCallers: { refused: "change programs on this machine" } } as const;
-const time = (at: string) => at.replace("T", " ").replace(/\.\d+Z$/, " UTC");
-const size = (bytes: number | null) =>
-  bytes === null
-    ? "memory unknown"
-    : bytes >= 1073741824
-      ? (bytes / 1073741824).toFixed(1) + " GiB"
-      : (bytes / 1048576).toFixed(1) + " MiB";
-const quote = (s: string) => JSON.stringify(s.length > 100 ? s.slice(0, 99) + "..." : s);
-const names = (values: readonly string[]) => quote(values.slice(0, 3).join(", "));
-const keepText = (keep: P.ProgramKeep) =>
-  `Kept by ${keep.by} until ${time(keep.until)} for ${quote(keep.purpose)}. ${keep.afterwards === "ask" ? "Ask then." : keep.by === "agent" ? "Auto-close proposed. Wait for user agreement." : "Auto-close agreed."}`;
-export function closeText(result: P.ProgramCloseResult) {
-  switch (result.kind) {
-    case "closed":
-      return "Closed.";
-    case "already-ended":
-      return "Already ended.";
-    case "incomplete":
-      return (
-        (result.left === null ? "Outcome unknown." : result.left + " still running.") +
-        " Refresh t3_program_list before retrying."
-      );
-    case "asked":
-      return (
-        "Asked the user (" + result.request + "). Leave it running and wait for their decision."
-      );
-    case "refused":
-      return (
-        "Refused. " +
-        {
-          protected: "Protected program. Leave it to T3.",
-          "kept-by-user": "The user needs it. Wait for the keep to expire.",
-          "in-use": "Still in use. Wait for work to finish.",
-          unknown: "State unknown. Refresh t3_program_list later.",
-        }[result.why]
-      );
-  }
-}
-
-function actionText(action: P.ProgramAction) {
-  switch (action.kind) {
-    case "close":
-      return quote(action.reason) + " " + closeText(action.result);
-    case "kept":
-      return keepText(action.keep);
-    case "explained":
-      return "Cause " + quote(action.cause) + " Fix " + quote(action.fix);
-    case "investigation":
-      return action.threadId ? "Investigation " + action.threadId : "Investigation launch failed.";
-    case "request-declined":
-      return "Declined " + action.request;
-    default:
-      return action.kind;
-  }
-}
 const belongs = (p: P.Program, id: ThreadId | undefined) =>
   id !== undefined && p.owner.kind !== "unresolved" && p.owner.threadId === id;
 export function list(snapshot: P.ProgramSnapshot, id: ThreadId | undefined) {
