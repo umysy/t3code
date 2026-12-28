@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "@t3tools/shared/textDirection";
+import * as Atom from "effect/reactivity/Atom";
 import * as Equal from "effect/Equal";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { bytes, quiet, programGroups } from "@t3tools/client-runtime/state/factory";
@@ -23,13 +24,14 @@ import {
   formatCompactRelativeElapsed,
   relativeTimeElapsedMs,
 } from "@t3tools/client-runtime/relative-time";
-import { T, useGT, useLocale, useMessages } from "gt-react";
-import { memo, useState, type ReactNode } from "react";
+import { part, plural, T, useGT, useLocale, useMessages } from "gt-react";
+import { memo, useSyncExternalStore, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
+import { isUnknownRequestTag } from "@t3tools/client-runtime/state/server";
 import { Usage } from "./Usage";
-import { useWhileShown } from "./visibility";
+import { useWhileShown, subscribeVisibility, visible } from "./visibility";
 
 import {
   type HistoryTarget,
@@ -69,7 +71,7 @@ function LiveLog({
   const log = useWhileShown(serverEnvironment.programsLog({ environmentId, input: { program } }));
   return show(typeof log === "string" ? log : log.entries);
 }
-export function LivePrograms(props: Context) {
+export function LivePrograms(props: Context & { block?: Block }) {
   const { environmentId } = props;
   const canKeep = useAtomValue(serverEnvironment.programsKeep.permissionAtom(environmentId));
   const canClose = useAtomValue(serverEnvironment.programsClose.permissionAtom(environmentId));
@@ -100,11 +102,14 @@ export function LivePrograms(props: Context) {
 }
 const keyOf = (id: ProgramId) => id.pid + "-" + id.startTimeMs;
 type PanelProps = Context & { actions: Partial<Actions>; renderLog: LogReader };
-function SubscribedPrograms(props: PanelProps) {
+function SubscribedPrograms(props: PanelProps & { block?: Block }) {
   const snapshot = useWhileShown(
     serverEnvironment.programsLive({ environmentId: props.environmentId, input: {} }),
+    (cause) => (isUnknownRequestTag(cause) ? ("old" as const) : ("failed" as const)),
   );
-  return <Programs {...props} snapshot={snapshot} />;
+  const { block } = props;
+  if (!block) return <Programs {...props} snapshot={snapshot} />;
+  return <ComputerPanel {...props} block={block} snapshot={snapshot} />;
 }
 type Run = (name: string, job: () => Promise<ReactNode>) => Promise<void>;
 type RowProps = PanelProps & {
@@ -392,9 +397,10 @@ export function Programs({
   snapshot,
   actions,
   renderLog,
-}: PanelProps & { snapshot: ProgramSnapshot | "starting" | "failed" | "offline" }) {
+  embedded = false,
+  collapsed = false,
+}: PanelProps & { snapshot: Sample; embedded?: boolean; collapsed?: boolean }) {
   const gt = useGT();
-  const unknown = gt`Unknown`;
   const [confirm, setConfirm] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [opened, setOpened] = useState({ active: false, protected: false });
@@ -433,19 +439,9 @@ export function Programs({
     }
     setBusy(false);
   });
-  const status = typeof snapshot === "string" ? snapshot : snapshot.coverage;
+  if (collapsed) return null;
   if (typeof snapshot === "string" || snapshot.coverage !== "ready") {
-    return (
-      <p role="status" className="text-muted-foreground">
-        {status === "offline"
-          ? gt`This computer is offline.`
-          : status === "failed"
-            ? gt`Could not read computer usage.`
-            : status === "unsupported"
-              ? gt`This computer cannot report program usage.`
-              : gt`Checking computer usage…`}
-      </p>
-    );
+    return <Unavailable status={typeof snapshot === "string" ? snapshot : snapshot.coverage} />;
   }
   const programs = snapshot.programs;
   const { main, folded } = programGroups(programs);
@@ -482,9 +478,11 @@ export function Programs({
   return (
     <>
       <section className="space-y-2">
-        <h3 className="font-medium">
-          <T>Programs</T>
-        </h3>
+        {!embedded && (
+          <h3 className="font-medium">
+            <T>Programs</T>
+          </h3>
+        )}
         {message && (
           <p role="status" className="rounded-lg bg-muted p-2 text-xs wrap-anywhere">
             {message}
@@ -493,8 +491,8 @@ export function Programs({
         <div className="max-h-[52dvh] overflow-y-auto">
           <fieldset className="min-w-0 divide-y text-xs wrap-anywhere" disabled={busy}>
             {snapshot.requests.map((r) => {
-              const target = programs.find((p) => keyOf(p.id) === keyOf(r.program));
-              if (!target || quiet(target)) return null;
+              const target = requested(r, programs);
+              if (!target) return null;
               return (
                 <Request
                   key={r.id}
@@ -518,10 +516,7 @@ export function Programs({
             {(["active", "protected"] as const).map((group) => {
               const list = folded[group];
               if (!list.length) return null;
-              const sum = list.reduce((n, p) => n + (p.memoryBytes ?? 0), 0);
-              const partial =
-                snapshot.unreadSessions > 0 || list.some((p) => p.memoryBytes === null);
-              const size = bytes(sum, unknown);
+              const size = memoryLabel(list, snapshot.unreadSessions, gt);
               const count = list.length;
               return (
                 <div key={group}>
@@ -535,13 +530,7 @@ export function Programs({
                       {opened[group] ? "▾ " : "▸ "}
                       {group === "active" ? gt`In use (${count})` : gt`Needed by agents (${count})`}
                     </span>
-                    <span className="font-normal text-muted-foreground tabular-nums">
-                      {partial
-                        ? list.every((p) => p.memoryBytes === null)
-                          ? unknown
-                          : gt`At least ${size}`
-                        : size}
-                    </span>
+                    <span className="font-normal text-muted-foreground tabular-nums">{size}</span>
                   </button>
                   {opened[group] && list.map((p) => programRow(p, true))}
                 </div>
@@ -554,7 +543,227 @@ export function Programs({
           <History {...{ history, setHistory, renderLog, threads, environmentId }} />
         )}
       </section>
-      <Usage snapshot={snapshot} projects={projects} />
+      <Usage heading={!embedded} snapshot={snapshot} projects={projects} />
+    </>
+  );
+}
+
+type Sample = ProgramSnapshot | "starting" | "failed" | "offline" | "old";
+type Computer = Context & { name: string; connection: "live" | "offline" | "connecting" };
+type Block = {
+  name: string;
+  initial: boolean | undefined;
+  choice: boolean | undefined;
+  toggle: (open: boolean) => void;
+};
+
+/** The program of a request that is put to the user, if there still is one. */
+function requested(request: ProgramRequest, programs: readonly Program[]) {
+  const target = programs.find((p) => keyOf(p.id) === keyOf(request.program));
+  return target && !quiet(target) ? target : null;
+}
+
+function needs(snapshot: ProgramSnapshot) {
+  const requests = snapshot.requests.filter((r) => requested(r, snapshot.programs)).length;
+  const left = snapshot.programs.filter((p) => p.state === "left-open").length;
+  const soon = snapshot.programs.filter((p) => p.state === "closing-soon").length;
+  return { requests, left, soon, waiting: requests + left + soon > 0 };
+}
+
+// Subscribe only until each computer supplies its first readable sample.
+// Subsequent samples update that computer alone.
+const firstSamples = Atom.family((ids: readonly EnvironmentId[]) =>
+  Atom.make((get) => {
+    const results = new Map<EnvironmentId, boolean>();
+    for (const environmentId of ids) {
+      const sample = get(serverEnvironment.programsLive({ environmentId, input: {} }));
+      if (sample._tag === "Success" && sample.value.coverage === "ready")
+        results.set(environmentId, needs(sample.value).waiting);
+    }
+    return results;
+  }).pipe(Atom.setIdleTTL(0)),
+);
+
+export function Computers({
+  computers,
+  primary,
+}: {
+  computers: Computer[];
+  primary: EnvironmentId | null;
+}) {
+  const [initial, setInitial] = useState(new Map<EnvironmentId, boolean>());
+  const [choices, setChoices] = useState(new Map<EnvironmentId, boolean>());
+  const shown = useSyncExternalStore(subscribeVisibility, visible);
+  const samples = useAtomValue(
+    firstSamples(
+      shown && computers.length > 1
+        ? computers
+            .filter((c) => c.connection === "live" && !initial.has(c.environmentId))
+            .map((c) => c.environmentId)
+        : [],
+    ),
+  );
+  if (samples.size) {
+    // Decided once for each computer, so that a later one never folds what is open.
+    const known = new Map([...initial, ...samples]);
+    if (primary && samples.has(primary) && ![...known.values()].some(Boolean))
+      known.set(primary, true);
+    setInitial(known);
+  }
+  const single = computers[0];
+  if (computers.length === 1 && single)
+    return single.connection === "live" ? (
+      <LivePrograms key={single.environmentId} {...single} />
+    ) : null;
+  return (
+    <div className="space-y-2.5">
+      {[...computers]
+        .sort(
+          (a, b) =>
+            Number(b.environmentId === primary) - Number(a.environmentId === primary) ||
+            a.name.localeCompare(b.name),
+        )
+        .map(({ name, connection, ...context }) => {
+          const id = context.environmentId;
+          return (
+            <section key={id} className="overflow-hidden rounded-lg border">
+              {connection === "live" ? (
+                <LivePrograms
+                  {...context}
+                  block={{
+                    name,
+                    initial: initial.get(id),
+                    choice: choices.get(id),
+                    toggle: (value) => setChoices((prev) => new Map(prev).set(id, value)),
+                  }}
+                />
+              ) : (
+                <Unavailable name={name} status={connection} />
+              )}
+            </section>
+          );
+        })}
+    </div>
+  );
+}
+
+function Unavailable({
+  status,
+  name,
+}: {
+  status: ProgramSnapshot["coverage"] | "offline" | "connecting" | "old";
+  name?: string;
+}) {
+  const gt = useGT();
+  const disconnected = status === "offline" || status === "connecting";
+  const description = disconnected
+    ? name === undefined
+      ? gt`This computer is offline.`
+      : gt`Its programs appear once it is connected.`
+    : status === "old"
+      ? gt`Update T3 on this computer to see its programs.`
+      : status === "failed"
+        ? gt`Could not read computer usage.`
+        : status === "unsupported"
+          ? gt`This computer cannot report program usage.`
+          : gt`Checking computer usage…`;
+  if (name === undefined)
+    return (
+      <p role="status" className="text-muted-foreground">
+        {description}
+      </p>
+    );
+  return (
+    <div role="status" className="py-2.5 ps-8 pe-3 text-xs text-muted-foreground">
+      <div className="mb-0.5 flex items-baseline justify-between gap-2">
+        <bdi className="truncate text-sm font-semibold text-foreground">{name}</bdi>
+        {disconnected && (
+          <span>
+            {status === "offline"
+              ? gt`Offline`
+              : gt({ context: "computer connection in Factory" })`Connecting…`}
+          </span>
+        )}
+      </div>
+      {description}
+    </div>
+  );
+}
+
+function memoryLabel(list: readonly Program[], unread: number, gt: ReturnType<typeof useGT>) {
+  const unknown = gt`Unknown`;
+  const partial = unread > 0 || list.some((p) => p.memoryBytes === null);
+  if (partial && list.every((p) => p.memoryBytes === null)) return unknown;
+  const size = bytes(
+    list.reduce((n, p) => n + (p.memoryBytes ?? 0), 0),
+    unknown,
+  );
+  return partial ? gt`At least ${size}` : size;
+}
+
+function ComputerPanel({
+  block,
+  snapshot,
+  ...props
+}: PanelProps & { block: Block; snapshot: Sample }) {
+  const gt = useGT();
+  if (typeof snapshot === "string" || snapshot.coverage !== "ready")
+    return (
+      <Unavailable
+        name={block.name}
+        status={typeof snapshot === "string" ? snapshot : snapshot.coverage}
+      />
+    );
+  const { requests, left, soon, waiting } = needs(snapshot);
+  const open = block.choice ?? block.initial ?? waiting;
+  const count = snapshot.programs.length;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => block.toggle(!open)}
+        className="grid w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-x-1.5 gap-y-0.5 px-3 py-2.5 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <span aria-hidden>{open ? "▾" : "▸"}</span>
+        <bdi className="truncate font-semibold">{block.name}</bdi>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {memoryLabel(snapshot.programs, snapshot.unreadSessions, gt)}
+        </span>
+        <span className="col-span-2 col-start-2 text-xs text-muted-foreground">
+          {requests > 0 && (
+            <span className="font-medium text-warning-foreground">{gt`${{ requests }} waiting for your decision`}</span>
+          )}
+          {left > 0 && (
+            <>
+              {requests > 0 && " · "}
+              <span className="font-medium text-foreground">{gt`${{ left }} left open`}</span>
+            </>
+          )}
+          {soon > 0 && (
+            <>
+              {requests + left > 0 && " · "}
+              {gt`${{ soon }} closing soon`}
+            </>
+          )}
+          {snapshot.unreadSessions > 0 ? (
+            <>
+              {waiting && " · "}
+              {gt`Sessions that could not be read: ${snapshot.unreadSessions}`}
+            </>
+          ) : (
+            !waiting && (
+              <>
+                {gt`Nothing needs you`} ·{" "}
+                {gt`${plural({ count }, { one: part`${{ count }} program`, other: part`${{ count }} programs` })}`}
+              </>
+            )
+          )}
+        </span>
+      </button>
+      <div hidden={!open} className="space-y-2 border-t px-3 pb-2">
+        <Programs {...props} embedded collapsed={!open} snapshot={snapshot} />
+      </div>
     </>
   );
 }

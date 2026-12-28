@@ -1,3 +1,5 @@
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import { useAtomSet } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -15,7 +17,7 @@ import { SidebarProvider } from "../../components/ui/sidebar";
 import { fakeTimers, render } from "../../../test/render";
 import { FactoryView, watchDay } from "./FactoryPage";
 import { serverEnvironment } from "../../state/server";
-import { LivePrograms, Programs, type Actions } from "./Programs";
+import { Computers, LivePrograms, Programs, type Actions } from "./Programs";
 import type { Worker } from "@t3tools/client-runtime/state/factory";
 import { useWhileShown } from "./visibility";
 
@@ -496,4 +498,216 @@ it("lets go of an answer that the list has moved past", async () => {
   await expect.element(answer).toBeVisible();
   vi.advanceTimersByTime(15_000);
   await expect.element(answer).not.toBeInTheDocument();
+});
+
+const computer = (name: string) => ({
+  name,
+  environmentId: EnvironmentId.make(name),
+  connection: "live" as const,
+  threads,
+  projects,
+});
+it("keeps one computer plain and isolates offline, outdated and failed computers", async () => {
+  const local = computer("Zulu");
+  const idle = computer("Workstation");
+  const quiet = Atom.make(AsyncResult.success({ ...snapshotFixture, requests: [], programs: [] }));
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockImplementation(({ environmentId: id }) => {
+      if (id === idle.environmentId) return quiet;
+      if (id === "Old")
+        return Atom.make(
+          AsyncResult.failure<ProgramSnapshot>(
+            Cause.die(new Error("Unknown request tag: programsSubscribe")),
+          ),
+        );
+      if (id === "Broken")
+        return Atom.make(AsyncResult.failure<ProgramSnapshot>(Cause.die(new Error("read failed"))));
+      return Atom.make(AsyncResult.success(snapshotFixture));
+    });
+  try {
+    await using screen = await render(
+      <Computers primary={local.environmentId} computers={[local]} />,
+    );
+    await expect.element(page.getByText("Programs", { exact: true })).toBeVisible();
+    expect(page.getByText("Zulu").elements()).toHaveLength(0);
+    await screen.rerender(
+      <Computers
+        primary={idle.environmentId}
+        computers={[
+          computer("Old"),
+          idle,
+          { ...computer("Away"), connection: "offline" },
+          local,
+          computer("Broken"),
+          { ...computer("Starting"), connection: "connecting" },
+        ]}
+      />,
+    );
+    await expect.element(page.getByText(/Update T3 on this computer/)).toBeVisible();
+    await expect.element(page.getByText(/Could not read computer usage/)).toBeVisible();
+    await expect.element(page.getByText("Offline", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Connecting…", { exact: true })).toBeVisible();
+    expect(
+      [...screen.container.querySelectorAll("section.border bdi.truncate")].map(
+        (x) => x.textContent,
+      ),
+    ).toEqual(["Workstation", "Away", "Broken", "Old", "Starting", "Zulu"]);
+    await expect
+      .element(page.getByRole("button", { name: /Workstation/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(page.getByRole("button", { name: /Zulu/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByText("Finished testing", { exact: false })).toBeVisible();
+    expect(page.getByText("Programs", { exact: true }).elements()).toHaveLength(0);
+  } finally {
+    live.mockRestore();
+  }
+});
+
+it("routes commands and investigation history to the selected computer despite identical program IDs", async () => {
+  const local = computer("Local"),
+    remote = computer("Remote");
+  const allowed = Atom.make(true),
+    denied = Atom.make(false);
+  const permissions = [serverEnvironment.programsClose, serverEnvironment.programsInvestigate].map(
+    (command) =>
+      vi
+        .spyOn(command, "permissionAtom")
+        .mockImplementation((id) => (id === remote.environmentId ? allowed : denied)),
+  );
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockReturnValue(Atom.make(AsyncResult.success(snapshotFixture)));
+  const close = vi
+    .spyOn(serverEnvironment.programsClose, "run")
+    .mockReturnValue(Effect.succeed({ kind: "closed" }));
+  const investigate = vi
+    .spyOn(serverEnvironment.programsInvestigate, "run")
+    .mockReturnValue(Effect.succeed({ threadId: ThreadId.make("analysis") }));
+  const log = vi
+    .spyOn(serverEnvironment, "programsLog")
+    .mockReturnValue(Atom.make(AsyncResult.success(logFixture)));
+  try {
+    await using screen = await render(
+      <Computers primary={local.environmentId} computers={[remote, local]} />,
+    );
+    await button("Close").click();
+    await button("Close now").click();
+    await expect.element(page.getByText(/Program closed/)).toBeVisible();
+    expect(close.mock.calls[0]?.[1]).toEqual({
+      environmentId: remote.environmentId,
+      input: { program: commandFixture.id },
+    });
+    expect(
+      page
+        .getByText(/Program closed/)
+        .element()
+        .closest("section.border")?.textContent,
+    ).toContain("Remote");
+    await button("Ask AI to investigate").click();
+    await expect.element(page.getByText(/First seen/)).toBeVisible();
+    const target = { environmentId: remote.environmentId, input: { program: commandFixture.id } };
+    expect(investigate.mock.calls[0]?.[1]).toEqual(target);
+    expect(log).toHaveBeenCalledWith(target);
+    expect(screen.container.querySelector('a[href*="Remote"][href*="builder"]')).toBeTruthy();
+  } finally {
+    for (const spy of [...permissions, live, close, investigate, log]) spy.mockRestore();
+  }
+});
+
+it("keeps folded headers live, preserves choices and releases both streams on hide and unmount", async () => {
+  const local = computer("Local"),
+    remote = computer("Remote");
+  const quiet: ProgramSnapshot = {
+    ...snapshotFixture,
+    requests: [],
+    programs: [snapshotFixture.programs[1]!],
+  };
+  const sample = Atom.make<ProgramSnapshot>(quiet);
+  const listening = new Set<string>();
+  const stream = (id: string) =>
+    Atom.make((get) => {
+      listening.add(id);
+      get.addFinalizer(() => {
+        listening.delete(id);
+      });
+      return AsyncResult.success(id === "Remote" ? get(sample) : quiet);
+    }).pipe(Atom.setIdleTTL(0));
+  const a = stream("Local"),
+    b = stream("Remote");
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockImplementation(({ environmentId: id }) => (id === "Local" ? a : b));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  function Session() {
+    const set = useAtomSet(sample);
+    return (
+      <>
+        <button onClick={() => set(snapshotFixture)}>Request</button>
+        <Computers primary={local.environmentId} computers={[remote, local]} />
+      </>
+    );
+  }
+  try {
+    {
+      await using screen = await render(<Session />);
+      const header = page.getByRole("button", { name: /Remote/ });
+      await expect
+        .element(page.getByRole("button", { name: /Local/ }))
+        .toHaveAttribute("aria-expanded", "true");
+      await expect.element(header).toHaveAttribute("aria-expanded", "false");
+      await header.click();
+      await userEvent.keyboard("{Enter}");
+      live.mockClear();
+      await screen.getByRole("button", { name: "Request", exact: true }).click();
+      await vi.waitFor(() =>
+        expect(header.element().textContent).toContain("1 waiting for your decision"),
+      );
+      await expect.element(header).toHaveAttribute("aria-expanded", "false");
+      expect(live.mock.calls.some(([target]) => target.environmentId === local.environmentId)).toBe(
+        false,
+      );
+      expect(listening.size).toBe(2);
+      for (const away of [true, false]) {
+        hidden.mockReturnValue(away);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.waitFor(() => expect(listening.size).toBe(away ? 0 : 2));
+      }
+      await expect.element(header).toHaveAttribute("aria-expanded", "false");
+    }
+    await vi.waitFor(() => expect(listening.size).toBe(0));
+  } finally {
+    hidden.mockRestore();
+    live.mockRestore();
+  }
+});
+
+it("leaves the open computer open when a later one needs the user", async () => {
+  const local = computer("Local"),
+    late = computer("Late");
+  const quietly = Atom.make(
+    AsyncResult.success({ ...snapshotFixture, requests: [], programs: [] }),
+  );
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockImplementation(({ environmentId: id }) =>
+      id === "Local" ? quietly : Atom.make(AsyncResult.success(snapshotFixture)),
+    );
+  const at = (connection: "live" | "offline") => (
+    <Computers primary={local.environmentId} computers={[local, { ...late, connection }]} />
+  );
+  try {
+    await using screen = await render(at("offline"));
+    const header = page.getByRole("button", { name: /Local/ });
+    await expect.element(header).toHaveAttribute("aria-expanded", "true");
+    await screen.rerender(at("live"));
+    await expect
+      .element(page.getByRole("button", { name: /^\W*Late/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(header).toHaveAttribute("aria-expanded", "true");
+  } finally {
+    live.mockRestore();
+  }
 });

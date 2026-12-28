@@ -41,7 +41,9 @@ const UsageRow = memo(function UsageRow({
 export function Usage({
   snapshot,
   projects,
+  heading = true,
 }: {
+  heading?: boolean;
   snapshot: ProgramSnapshot;
   projects: ReadonlyMap<ProjectId, string>;
 }) {
@@ -66,9 +68,11 @@ export function Usage({
   );
   return (
     <section onPointerEnter={() => setLocked(true)} onPointerLeave={() => setLocked(false)}>
-      <h3 className="mb-2 font-medium">
-        <T>Use of this computer</T>
-      </h3>
+      {heading && (
+        <h3 className="mb-2 font-medium">
+          <T>Use of this computer</T>
+        </h3>
+      )}
       <table className="w-full table-fixed text-right text-xs tabular-nums">
         <thead className="text-muted-foreground">
           <tr>

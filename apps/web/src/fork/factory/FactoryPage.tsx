@@ -32,7 +32,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { offices, toWorker, type Group, type Worker } from "@t3tools/client-runtime/state/factory";
 import { paint } from "./sprites";
-import { LivePrograms } from "./Programs";
+import { Computers } from "./Programs";
 import { subscribeVisibility, visible } from "./visibility";
 
 let observer: IntersectionObserver | undefined;
@@ -343,7 +343,7 @@ export function FactoryPage() {
       notice={
         !isReady ? (
           <T>Loading offices…</T>
-        ) : unavailable.length > 0 ? (
+        ) : enabled.length === 1 && unavailable.length > 0 ? (
           unavailable.map((e) => (
             <p className="mt-1 text-xs text-muted-foreground" key={e.environmentId}>
               {e.connection.phase === "connecting" || e.connection.phase === "connected"
@@ -354,18 +354,26 @@ export function FactoryPage() {
         ) : null
       }
     >
-      {primary && live.has(primary) ? (
-        <LivePrograms
-          key={primary}
-          environmentId={primary}
-          projects={
-            new Map(projects.filter((p) => p.environmentId === primary).map((p) => [p.id, p.title]))
-          }
-          threads={
-            new Map(threads.filter((t) => t.environmentId === primary).map((t) => [t.id, t.title]))
-          }
+      {enabled.length ? (
+        <Computers
+          primary={primary}
+          computers={enabled.map(({ environmentId, label, connection }) => ({
+            environmentId,
+            name: label,
+            connection: live.has(environmentId)
+              ? "live"
+              : connection.phase === "connecting" || connection.phase === "connected"
+                ? "connecting"
+                : "offline",
+            projects: new Map(
+              projects.filter((p) => p.environmentId === environmentId).map((p) => [p.id, p.title]),
+            ),
+            threads: new Map(
+              threads.filter((t) => t.environmentId === environmentId).map((t) => [t.id, t.title]),
+            ),
+          }))}
         />
-      ) : isReady && !primary ? (
+      ) : isReady ? (
         <T>No computer connected.</T>
       ) : null}
     </FactoryView>
