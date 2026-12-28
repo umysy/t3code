@@ -1,8 +1,12 @@
 import * as P from "@t3tools/contracts/programs";
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import * as Environment from "../../environment/ServerEnvironment.ts";
 import * as Invocation from "../../mcp/McpInvocationContext.ts";
 import * as Threads from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Programs from "./ProgramService.ts";
@@ -18,19 +22,22 @@ const shared = {
     Programs.ProgramService,
   ],
 };
+const read = { ...shared, dependencies: [...shared.dependencies, Environment.ServerEnvironment] };
+const target = { environmentId: OrchestratorMcpEnvironmentTarget };
 export const ProgramToolkit = Toolkit.make(
   Tool.make("t3_program_list", {
-    ...shared,
+    ...read,
     description:
-      "Check what your thread left running. Close finished commands and register anything that must stay.",
+      "Check what your thread left running. Close finished commands and register anything that must stay. Linked computers are read-only.",
+    parameters: Schema.Struct(target),
     success: Answer,
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false),
   Tool.make("t3_program_log", {
-    ...shared,
+    ...read,
     description: "Look up who started, kept or closed a program, why and with what result.",
-    parameters: P.ProgramLogInput,
+    parameters: Schema.Struct({ ...P.ProgramLogInput.fields, ...target }),
     success: Answer,
   })
     .annotate(Tool.Readonly, true)

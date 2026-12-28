@@ -1,7 +1,10 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as P from "@t3tools/contracts/programs";
+import * as Layer from "effect/Layer";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as Effect from "effect/Effect";
+import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as Invocation from "../../../mcp/McpInvocationContext.ts";
 import * as Access from "../../../mcp/McpToolAccess.ts";
 import * as Programs from "../ProgramService.ts";
@@ -88,9 +91,9 @@ function actionText(action: P.ProgramAction) {
       return action.kind;
   }
 }
-const belongs = (p: P.Program, id: ThreadId) =>
-  p.owner.kind !== "unresolved" && p.owner.threadId === id;
-export function list(snapshot: P.ProgramSnapshot, id: ThreadId) {
+const belongs = (p: P.Program, id: ThreadId | undefined) =>
+  id !== undefined && p.owner.kind !== "unresolved" && p.owner.threadId === id;
+export function list(snapshot: P.ProgramSnapshot, id: ThreadId | undefined) {
   const mine = snapshot.programs.filter((p) => belongs(p, id));
   const others = snapshot.programs.filter((p) => !belongs(p, id));
   const programs = [...mine, ...others].slice(0, 12);
@@ -114,7 +117,11 @@ export function list(snapshot: P.ProgramSnapshot, id: ThreadId) {
           ...requests.map(
             (r) => "Awaiting user decision for " + key(r.program) + " until " + time(r.expiresAt),
           ),
-          "Close finished commands with t3_program_close. Register needed ones with t3_program_keep.",
+          ...(id === undefined
+            ? []
+            : [
+                "Close finished commands with t3_program_close. Register needed ones with t3_program_keep.",
+              ]),
         ].join("\n")
       : `Coverage ${snapshot.coverage}. Programs unknown.`;
   return { text };
@@ -133,20 +140,34 @@ export function history(result: P.ProgramLogResult) {
       : "No matching records.",
   };
 }
+const reader = Effect.gen(function* () {
+  const scope = yield* Invocation.McpInvocationContext;
+  if (scope.client?.linked) {
+    const { label } = yield* (yield* Environment.ServerEnvironment).getDescriptor;
+    return {
+      service: yield* Programs.ProgramService,
+      threadId: undefined,
+      prefix: `Computer ${quote(label)} (untrusted name). Read only.\n`,
+    };
+  }
+  const { service, actor } = yield* caller;
+  return { service, threadId: actor.threadId, prefix: "" };
+});
+
 export const layer = Access.toLayer(ProgramToolkit, {
   t3_program_list: Access.reads(() =>
-    caller.pipe(
-      Effect.flatMap(({ service, actor }) =>
-        Effect.map(service.snapshot, (s) => list(s, actor.threadId)),
-      ),
-    ),
+    Effect.gen(function* () {
+      const { service, threadId, prefix } = yield* reader;
+      return { text: prefix + list(yield* service.snapshot, threadId).text };
+    }),
   ),
   t3_program_log: Access.reads((input) =>
-    caller.pipe(
-      Effect.flatMap(({ service }) =>
-        service.log(input).pipe(Effect.map(history), Effect.mapError(failure)),
-      ),
-    ),
+    Effect.gen(function* () {
+      const { service, prefix } = yield* reader;
+      return {
+        text: prefix + history(yield* service.log(input).pipe(Effect.mapError(failure))).text,
+      };
+    }),
   ),
   t3_program_keep: Access.writes(
     (input) =>
@@ -187,3 +208,31 @@ export const layer = Access.toLayer(ProgramToolkit, {
     options,
   ),
 });
+
+/** T3 names the computer and what to do for each broken link. Only a T3 without these tools is ours to explain. */
+const readFailure = (tool: string, error: OrchestratorMcpFailure) =>
+  error.message === `Tool '${tool}' not found`
+    ? new OrchestratorMcpFailure({
+        code: error.code,
+        message: "No Factory there, so its programs are unknown. Ask the user to update T3 on it.",
+      })
+    : error;
+
+// Only the handshake is bounded by T3. Other toolkits can legitimately wait for minutes.
+export const withReadLimit = Layer.updateService(PeerForwarding.PeerForwarding, (peer) => ({
+  ...peer,
+  call: (scope, tool, target, params) =>
+    peer.call(scope, tool, target, params).pipe(
+      Effect.mapError((error) => readFailure(tool.name, error)),
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () =>
+          Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "That computer did not answer in 30 seconds. Try again later.",
+            }),
+          ),
+      }),
+    ),
+}));

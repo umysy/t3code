@@ -1784,7 +1784,9 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
-  servedToolkitRegistration(ProgramToolkit, ProgramHandlers.layer),
+  servedToolkitRegistration(ProgramToolkit, ProgramHandlers.layer).pipe(
+    ProgramHandlers.withReadLimit,
+  ),
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
