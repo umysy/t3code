@@ -57,6 +57,7 @@ export type T3McpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "programs"
   | "widget-set"
   | "widget-list"
   | "widget-delete"
@@ -452,6 +453,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  t3_program_cli: tool(["Manage", "Managing", "Managed", "agent programs"], "programs"),
+  t3_program_list: tool(["List", "Listing", "Listed", "agent programs"], "programs"),
+  t3_program_log: tool(["Read", "Reading", "Read", "program history"], "programs"),
+  t3_program_keep: tool(["Keep", "Keeping", "Kept", "a program"], "programs"),
+  t3_program_close: tool(["Request", "Requesting", "Requested", "program closure"], "programs"),
+  t3_program_explain: tool(["Explain", "Explaining", "Explained", "a program"], "programs"),
   t3_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
   t3_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
   t3_widget_delete: tool(

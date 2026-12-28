@@ -25,7 +25,30 @@ it.effect("records a shortage, its end and the ten-minute peak without stopping 
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(AgentScope, {
         ...scope,
-        windowsJobs: () => [{ agent: "claude", threadId: "thread", rootPid: 10, pids: [10, 11] }],
+        windowsJobs: () => [
+          {
+            agent: "codex",
+            threadId: undefined,
+            rootPid: 20,
+            unit: "unreadable",
+            sessionId: null,
+            shared: true,
+            roots: [20],
+            shells: Effect.succeed(null),
+            pids: null,
+          },
+          {
+            agent: "claude",
+            threadId: "thread",
+            rootPid: 10,
+            unit: "test",
+            sessionId: null,
+            shared: false,
+            roots: [10],
+            shells: Effect.succeed(null),
+            pids: [10, 11],
+          },
+        ],
       }),
       Effect.provideService(WindowsMemory, {
         system: () => reading,

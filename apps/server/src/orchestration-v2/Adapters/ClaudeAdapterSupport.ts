@@ -177,6 +177,7 @@ export type ClaudeAgentSdkQueryOptions = Omit<
 } & ClaudeAgentSdkThreadIdentity;
 
 export interface ClaudeAgentSdkQueryOpenInput {
+  readonly backgroundCommands?: import("../../fork/BackgroundCommands.ts").BackgroundCommands;
   readonly forgetMcpTimeouts?: () => void;
   readonly retryMcpInBackground?: (name: string) => boolean;
   readonly mcpSession?: McpProviderSessionConfig | undefined;

@@ -1,0 +1,17 @@
+@keyframes factory-type {
+  to {
+    transform: translateX(-100%);
+  }
+}
+[data-factory-desk] {
+  content-visibility: auto;
+  contain-intrinsic-size: 64px 72px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-factory-visible="true"] [data-factory-desk][data-moving="true"][data-onscreen] canvas {
+    animation: factory-type 850ms steps(2, end) infinite paused;
+  }
+  [data-factory-visible="true"] [data-factory-desk][data-pose="ask"] canvas {
+    animation-duration: 1.7s;
+  }
+}

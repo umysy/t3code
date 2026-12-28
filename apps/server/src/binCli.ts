@@ -27,6 +27,7 @@ import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
+import type { programCommand } from "./cli/program.ts";
 import type { projectCommand } from "./cli/project.ts";
 import type { serveCommand, startCommand } from "./cli/serverCommand.ts";
 import { sharedServerCommandFlags } from "./cli/serverFlags.ts";
@@ -130,6 +131,7 @@ type LoadedCliSubcommand =
   | typeof environmentCommand
   | typeof mcpCommand
   | typeof browserCommand
+  | typeof programCommand
   | typeof projectCommand
   | typeof threadCommand
   | typeof feedbackCommand
@@ -224,6 +226,11 @@ function makeSubcommandEntries(
       name: "browser",
       description: "Open pages in T3's browser and set it up on this host.",
       load: () => import("./cli/browser.ts").then((m) => m.browserCommand),
+    },
+    {
+      name: "program",
+      description: "List programs left by agents and read their log.",
+      load: () => import("./cli/program.ts").then((m) => m.programCommand),
     },
     {
       name: "project",

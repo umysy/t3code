@@ -10,6 +10,29 @@ export interface AgentProcess {
   readonly registeredAt: number;
 }
 
+export interface WindowsShell {
+  readonly pid: number;
+  readonly startTimeMs: number;
+  readonly nativeThread: string | null;
+  readonly threadId: string | null;
+}
+export type WindowsShellReader = (
+  pids: readonly number[],
+) => Effect.Effect<readonly WindowsShell[] | null>;
+export interface WindowsAgentJob {
+  readonly agent: string;
+  readonly threadId: string | undefined;
+  readonly rootPid: number;
+  readonly unit: string;
+  readonly sessionId: string | null;
+  readonly shared: boolean;
+  readonly roots: readonly number[];
+  /** Null means the whole job could not be read. */
+  readonly pids: readonly number[] | null;
+  /** Marker candidates only. The source must prove which are commands. */
+  readonly shells: Effect.Effect<readonly WindowsShell[] | null>;
+}
+
 export interface AgentScopeShape {
   /** On macOS the native monitor can only identify an agent tree by its live root PID. */
   readonly processes?: {
@@ -49,13 +72,12 @@ export interface AgentScopeShape {
   readonly hold: (unit: string, pid: number) => Effect.Effect<void>;
   /** Windows only: the processes in the unit's job, including workers whose shell has exited. */
   readonly windowsJobPids?: (unit: string) => ReadonlyArray<number>;
-  /** Windows only: every held agent with the processes in its job. */
-  readonly windowsJobs?: () => ReadonlyArray<{
-    readonly agent: string;
-    readonly threadId: string | undefined;
-    readonly rootPid: number;
-    readonly pids: ReadonlyArray<number>;
-  }>;
+  readonly registerShellReader?: (
+    unit: string,
+    sessionId: string,
+    read: WindowsShellReader,
+  ) => void;
+  readonly windowsJobs?: () => readonly WindowsAgentJob[];
   /**
    * SIGKILLs every process in the thread's own scope, which works even while
    * the kernel throttles them. Shared scopes serve other threads and are never

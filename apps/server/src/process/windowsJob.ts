@@ -69,6 +69,20 @@ const callWithBuffers = (funcName: string, handle: bigint, buffers: ReadonlyArra
   return written.map((bytes) => Buffer.from(bytes));
 };
 
+/** A standalone recovery command has no server job registry to consult. */
+export function outsideWindowsJob() {
+  const { DataType, load } = loadFfi();
+  const member = Buffer.alloc(4, 255);
+  const ok = load({
+    library: KERNEL32,
+    funcName: "IsProcessInJob",
+    retType: DataType.I32,
+    paramsType: [DataType.BigInt, DataType.BigInt, DataType.U8Array],
+    paramsValue: [-1n, 0n, member],
+  });
+  return ok !== 0 && member.readInt32LE() === 0;
+}
+
 const openProcess = (pid: number) =>
   call(
     "OpenProcess",
@@ -193,10 +207,10 @@ const jobPids = (job: bigint) => {
       capacity = assigned;
       continue;
     }
-    if (ok === 0 || count > capacity) break;
+    if (ok === 0 || count !== assigned || count > capacity) break;
     return Array.from({ length: count }, (_, i) => Number(buffer.readBigUInt64LE(8 + i * 8)));
   }
-  return [];
+  return null;
 };
 
 /**
@@ -237,7 +251,7 @@ export interface WindowsKillJob {
   /** Closes the job handle without TerminateJobObject (relies on KILL_ON_JOB_CLOSE). */
   readonly release: () => void;
   /** Processes in the job now, or none once it has been stopped. */
-  readonly pids: () => ReadonlyArray<number>;
+  readonly pids: () => ReadonlyArray<number> | null;
   /** Peak commit-charge memory and process counts before the job is closed. */
   readonly metrics: () => WindowsJobMetrics | undefined;
 }

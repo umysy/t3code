@@ -949,6 +949,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             },
           } as never;
           const verified = yield* serverAuth.authenticateWebSocketUpgrade(request, "rpc");
+          const { ticket } = yield* serverAuth.issueWebSocketTicket(verified, { use: "rpc" });
+          const upgraded = yield* serverAuth.authenticateWebSocketUpgrade(
+            {
+              url: "/ws?clientDeviceType=desktop&wsTicket=" + Redacted.value(ticket),
+              cookies: {},
+              headers: { host: "192.168.1.50:3773" },
+            } as never,
+            "rpc",
+          );
+          expect([verified.sessionDeviceType, upgraded.sessionDeviceType]).toEqual(["bot", "bot"]);
           expect(verified.sessionId).toBe(bearer.sessionId);
           expect((yield* serverAuth.authenticateHttpRequest(request)).sessionId).toBe(
             bearer.sessionId,

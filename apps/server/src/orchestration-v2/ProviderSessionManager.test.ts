@@ -1,3 +1,7 @@
+import { commandFixture } from "@t3tools/contracts/fork/programFixtures";
+import * as Programs from "../fork/programs/ProgramService.ts";
+import { memorySource, memoryStore } from "../fork/programs/memory.ts";
+import { key as programKey } from "../fork/programs/ports.ts";
 import * as CmaMode from "../fork/cma/cmaMode.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as NetAddress from "effect/net/NetAddress";
@@ -697,6 +701,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
 });
 
 function layerTest(input: {
+  readonly programGuard?: Programs.ProgramService["Service"]["guardIdle"];
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
@@ -871,6 +876,7 @@ function layerTest(input: {
     ThreadCommandExecutor.layer,
     AgentPullRequestEnds.layer,
     ProviderSessionManager.layerWithOptions({
+      ...(input.programGuard ? { programGuard: input.programGuard } : {}),
       ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
       ...(input.maxIdlePinMs === undefined ? {} : { maxIdlePinMs: input.maxIdlePinMs }),
     }).pipe(
@@ -3561,6 +3567,83 @@ it.effect(
         assert.equal(yield* archivesOfChild, 1);
         assert.equal(yield* archivesOfChild, 0);
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, unloads })), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "keeps a Factory program through five hours, grace and due while unloading its shared peer",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const memory = memorySource([]);
+      const service = yield* Programs.make({
+        source: memory.source,
+        store: memoryStore(),
+        thread: () => Effect.succeed({ state: "idle" }),
+        investigate: () => Effect.die("unused"),
+      });
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const projectId = ProjectId.make("factory");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const start = Effect.fn("test.start")(function* (nativeThreadId: string) {
+          const threadId = ThreadId.make(nativeThreadId);
+          yield* eventSink.write({
+            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, projectId, now })],
+          });
+          const runtime = yield* manager.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+          });
+          const providerThread = makeProviderThread({
+            idAllocator,
+            threadId,
+            providerSessionId,
+            now,
+            nativeThreadId,
+          });
+          yield* runtime.resumeThread({ providerThread });
+          yield* manager.holdForTurnStart(
+            { providerSessionId, providerThreadId: providerThread.id, runOrdinal: 1 },
+            Effect.void,
+          );
+          return threadId;
+        });
+        const threadId = yield* start("builder");
+        yield* start("reviewer");
+        memory.programs.set(programKey(commandFixture.id), {
+          ...commandFixture,
+          owner: { kind: "command", threadId, projectId, agent: "codex" },
+          sessionId: providerSessionId,
+        });
+        yield* service
+          .bind({ kind: "user" })
+          .keep({ program: commandFixture.id, purpose: "Keep", minutes: 301, afterwards: "close" });
+        yield* TestClock.adjust("5 hours");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["reviewer"]);
+        yield* TestClock.adjust("10 minutes");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        yield* TestClock.adjust("5 minutes");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["reviewer"]);
+        yield* service.refresh();
+        assert.equal(memory.programs.size, 0);
+        yield* TestClock.adjust("5 minutes");
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, programGuard: service.guardIdle, idleTimeoutMs: 300000 }),
+        ),
+        Effect.scoped,
+      );
     }),
 );
 

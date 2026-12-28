@@ -217,9 +217,14 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
       limits: McpInvocationContext.clientModeCeiling(scope.client),
     } satisfies Caller;
   }
-  const caller = yield* threads
-    .getThreadShell(scope.thread.threadId)
-    .pipe(Effect.mapError(unavailable));
+  return { scope, threads, ...(yield* readThreadCaller(threads, scope.thread.threadId)) };
+});
+
+export const readThreadCaller = Effect.fn("mcp.readThreadCaller")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">,
+  threadId: ThreadId,
+) {
+  const caller = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
   if (caller === null || caller.deletedAt !== null) {
     return yield* new OrchestratorMcpFailure({
       code: "thread_not_found",
@@ -227,11 +232,9 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
     });
   }
   return {
-    scope,
-    threads,
     caller,
     limits: { runtimeMode: caller.runtimeMode, interactionMode: caller.interactionMode },
-  } satisfies Caller;
+  };
 });
 
 // A peer link's approved access, not the caller's own modes, refused a target running above it.

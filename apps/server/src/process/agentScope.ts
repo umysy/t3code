@@ -7,6 +7,7 @@ import {
   AgentScope,
   agentScopeCommand,
   type AgentScopeShape,
+  type WindowsShellReader,
   type AgentSystemdScope,
 } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -123,28 +124,37 @@ const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
-function makeWindows(): AgentScopeShape {
+export function makeWindows(createJob = windowsKillJob): AgentScopeShape {
+  const members = (job: WindowsKillJob) => {
+    try {
+      return job.pids();
+    } catch {
+      return null;
+    }
+  };
   interface Owner {
+    readonly shared: boolean;
+    reader?: { sessionId: string; read: WindowsShellReader };
     readonly agent: string;
     readonly threadId: string | undefined;
   }
   const jobs = new Map<
     string,
-    Owner & { readonly job: WindowsKillJob; readonly rootPid: number }
+    Owner & { readonly job: WindowsKillJob; readonly rootPid: number; readonly roots: Set<number> }
   >();
   // Terminals are wrapped but never held, so owners waiting for a job are capped.
   const waiting = new Map<string, Owner>();
   const hold = Effect.fn("AgentScope.windowsHold")(function* (unit: string, pid: number) {
     const existing = jobs.get(unit);
     if (existing) {
-      existing.job.add(pid);
+      if (existing.job.add(pid)) existing.roots.add(pid);
       return;
     }
-    const job = windowsKillJob(pid);
+    const job = createJob(pid);
     if (job !== undefined) {
-      const owner = waiting.get(unit) ?? { agent: unit, threadId: undefined };
+      const owner = waiting.get(unit) ?? { agent: unit, threadId: undefined, shared: true };
       waiting.delete(unit);
-      jobs.set(unit, { ...owner, job, rootPid: pid });
+      jobs.set(unit, { ...owner, job, rootPid: pid, roots: new Set([pid]) });
       return;
     }
     yield* Effect.logWarning("Failed to assign Windows agent process to job object", {
@@ -171,17 +181,40 @@ function makeWindows(): AgentScopeShape {
   });
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name, threadId }) =>
+    wrap: ({ command, args, name, threadId, shared }) =>
       Effect.sync(() => {
         const unit = unitName(name, "job");
-        waiting.set(unit, { agent: name, threadId });
+        waiting.set(unit, { agent: name, threadId, shared: shared === true });
         if (waiting.size > MAX_TRACKED_THREADS) waiting.delete(waiting.keys().next().value!);
         return { command, args, unit };
       }),
     hold,
-    windowsJobPids: (unit) => jobs.get(unit)?.job.pids() ?? [],
+    registerShellReader: (unit, sessionId, read) => {
+      const owner = jobs.get(unit) ?? waiting.get(unit);
+      if (owner) owner.reader = { sessionId, read };
+    },
+    windowsJobPids: (unit) => {
+      const entry = jobs.get(unit);
+      return entry ? (members(entry.job) ?? []) : [];
+    },
     windowsJobs: () =>
-      [...jobs.values()].map(({ job, ...owner }) => ({ ...owner, pids: job.pids() })),
+      [...jobs].map(([unit, { job, roots, reader, ...owner }]) => {
+        const pids = members(job);
+
+        return {
+          ...owner,
+          unit,
+          sessionId: reader?.sessionId ?? null,
+          roots: [...roots],
+          pids,
+          shells:
+            pids && reader
+              ? Effect.suspend(() => reader.read(pids.filter((pid) => !roots.has(pid)))).pipe(
+                  Effect.catchCause(() => Effect.succeed(null)),
+                )
+              : Effect.succeed(null),
+        };
+      }),
     stop: (unit, options) =>
       options?.stopDelay === undefined ? stop(unit) : Effect.delay(stop(unit), options.stopDelay),
   };

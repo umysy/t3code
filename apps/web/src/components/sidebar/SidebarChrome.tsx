@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  FactoryIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
@@ -360,6 +361,17 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Wrapped 2026`}
             onClick={handleWrappedClick}
           />
+          {/* Last, so that it moves up when an entry before it is hidden or gone. */}
+          {!hiddenEntries.includes("factory") ? (
+            <SidebarUtilityItem
+              icon={<FactoryIcon />}
+              label={gt`Factory`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/factory" });
+              }}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

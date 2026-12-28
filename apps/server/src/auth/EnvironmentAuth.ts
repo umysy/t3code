@@ -121,6 +121,7 @@ export const clientSessionLabel = (client: AuthClientMetadata | undefined): stri
     "T3 Code client");
 
 export interface AuthenticatedSession {
+  readonly sessionDeviceType?: AuthClientMetadata["deviceType"];
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
@@ -936,6 +937,7 @@ export const make = Effect.gen(function* () {
         sessionId: session.sessionId,
         subject: session.subject,
         method: session.method,
+        sessionDeviceType: session.client.deviceType,
         scopes: session.scopes,
         ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
@@ -1761,6 +1763,7 @@ export const make = Effect.gen(function* () {
             sessionId: session.sessionId,
             subject: session.subject,
             method: session.method,
+            sessionDeviceType: session.client.deviceType,
             scopes: session.scopes,
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }

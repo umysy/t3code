@@ -1,3 +1,5 @@
+import * as Programs from "../fork/programs/ProgramService.ts";
+import * as SessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -290,6 +292,22 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerGitWorkflow));
 
 const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerVcsStatusAndTasks));
+
+it.layer(layerRuntime)("Production program protection", (it) => {
+  it.effect("binds the same program guard to the production session manager", () =>
+    Effect.gen(function* () {
+      const programs = yield* Programs.ProgramService;
+      const manager = yield* SessionManager.ProviderSessionManagerV2;
+      expect(manager.programGuard).toBe(programs.guardIdle);
+      const user = { kind: "user" } as const;
+      expect((yield* programs.snapshot).coverage).not.toBe("off");
+      yield* programs.switchFactory(user, false);
+      expect((yield* programs.snapshot).coverage).toBe("off");
+      yield* programs.switchFactory(user, true);
+      expect((yield* programs.snapshot).coverage).not.toBe("off");
+    }),
+  );
+});
 
 const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
   Layer.provideMerge(layerRuntime),

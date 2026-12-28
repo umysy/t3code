@@ -1597,6 +1597,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "programs":
+      label = resolve(msg("Factory"));
+      break;
     case "widget-set": {
       const count = selected.length;
       label = done

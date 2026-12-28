@@ -185,6 +185,9 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import { factoryProgress } from "./fork/factory/index.ts";
+import * as Programs from "./fork/programs/ProgramService.ts";
+import { connectionActor } from "./fork/programs/actors.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -3473,6 +3476,9 @@ const layerWsRpc = (
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+        const programs = yield* Programs.ProgramService;
+        const programActor = connectionActor(currentSession);
+        const programActions = programs.bind(programActor, threadLaunch);
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -4077,6 +4083,16 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
+          [WS_METHODS.factoryProgress]: (input) =>
+            programs.progress(() => factoryProgress(sql, input)),
+          [WS_METHODS.programsSwitch]: ({ enabled }) =>
+            programs.switchFactory(programActor, enabled),
+          [WS_METHODS.programsSubscribe]: () => programs.subscribe,
+          [WS_METHODS.programsLog]: (input) => programs.log(input),
+          [WS_METHODS.programsKeep]: (input) => programActions.keep(input),
+          [WS_METHODS.programsClose]: (input) => programActions.close(input),
+          [WS_METHODS.programsDecide]: (input) => programActions.decide(input),
+          [WS_METHODS.programsInvestigate]: (input) => programActions.investigate(input),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(

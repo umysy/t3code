@@ -8,6 +8,8 @@ import * as Effect from "effect/Effect";
 
 import { assertFullAccess, type Caller } from "./threadAccess.ts";
 
+type LinkCaller = Pick<Caller, "caller"> & { readonly scope: Pick<Caller["scope"], "client"> };
+
 /**
  * Below full access, work a link starts here (all of it carries that session in `linkOrigin`)
  * may change only work from the same link: not the user's threads, projects or settings, nor
@@ -16,9 +18,7 @@ import { assertFullAccess, type Caller } from "./threadAccess.ts";
  */
 
 /** The link a caller acts for: its own session, or the link that started its thread. */
-export const callerLinkOrigin = (
-  caller: Pick<Caller, "scope" | "caller">,
-): OrchestrationV2LinkOrigin | undefined =>
+export const callerLinkOrigin = (caller: LinkCaller): OrchestrationV2LinkOrigin | undefined =>
   caller.caller?.linkOrigin ??
   (caller.scope.client?.linked === true
     ? {
@@ -29,7 +29,7 @@ export const callerLinkOrigin = (
     : undefined);
 
 /** The link that fences a caller, if any: one paired below full access. */
-export const fencingLinkOrigin = (caller: Pick<Caller, "scope" | "caller">) => {
+export const fencingLinkOrigin = (caller: LinkCaller) => {
   const origin = callerLinkOrigin(caller);
   return origin !== undefined && linkOriginIsFenced(origin) ? origin : undefined;
 };
@@ -55,7 +55,7 @@ export const assertSameLink = (
 };
 
 /** Fenced work never changes what the environment already has: projects, settings, scheduled runs. */
-export const assertNotLinked = (caller: Pick<Caller, "scope" | "caller">, what: string) => {
+export const assertNotLinked = (caller: LinkCaller, what: string) => {
   const origin = fencingLinkOrigin(caller);
   return origin === undefined
     ? Effect.void
