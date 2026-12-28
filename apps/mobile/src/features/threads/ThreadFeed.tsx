@@ -370,7 +370,7 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
+import { assetEnvironment, useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import {
   environmentSession,
@@ -705,6 +705,7 @@ function MessageImage(props: {
   readonly accessibilityLabel: string;
   readonly handoff?: SentImageHandoff;
   readonly thumbHash?: string | undefined; // fork hook
+  readonly knownSize?: { readonly width: number; readonly height: number } | undefined; // fork hook
   readonly onPress: () => void;
   readonly onLoad?: (size: { readonly width: number; readonly height: number }) => void;
   readonly onError?: () => void;
@@ -714,8 +715,12 @@ function MessageImage(props: {
   // Until it loads, assume a handed-off image is a photo larger than the bubble's caps.
   const size =
     loadedSize ??
+    props.knownSize ?? // fork hook
     (props.handoff ? { width: props.handoff.aspectRatio * 4096, height: 4096 } : null);
-  const contentFit = props.maxWidth === undefined ? "cover" : "contain";
+  // The frame has a known image's shape, but a ThumbHash only comes near it, so "contain" would
+  // leave gaps. expo-image ignores `placeholderContentFit` for a ThumbHash.
+  const fillsFrame = props.knownSize !== undefined && !props.handoff; // fork hook
+  const contentFit = props.maxWidth === undefined || fillsFrame ? "cover" : "contain";
   const displaySize =
     props.maxWidth !== undefined && size !== null
       ? resolveMarkdownImageDisplaySize({
@@ -783,7 +788,8 @@ function MessageAttachmentImage(props: {
   const previewSource = remoteAttachmentImageSource(props.environmentId, props.attachmentId, props);
   const { resource } = previewSource;
   const sourceIdentifier = filePreviewSourceIdentifier(previewSource);
-  const uri = useAssetUrl(props.environmentId, resource);
+  const assetUrl = useAssetUrlState(props.environmentId, resource); // fork hook
+  const uri = assetUrl._tag === "Success" ? assetUrl.url : null;
   const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
   const retriedImage = useRef(false);
   const { handoff } = props;
@@ -818,6 +824,7 @@ function MessageAttachmentImage(props: {
       <MessageImage
         key={props.attachmentId}
         thumbHash={props.thumbHash} // fork hook
+        knownSize={assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined} // fork hook
         source={source}
         className={props.className}
         maxWidth={props.maxWidth}
