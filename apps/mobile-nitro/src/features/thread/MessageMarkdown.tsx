@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AssetResource } from "@t3tools/contracts/assets";
+import type { AssetImageDimensions, AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
@@ -46,6 +46,7 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Image, Text, View } from "nitro-ui-renderer";
 import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
+import { ImagePreview, OverImagePreview } from "../../fork/ImagePreview.tsx"; // fork hook
 import { m, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import {
   copyText,
@@ -1262,7 +1263,7 @@ function MessageImage(props: {
   readonly threadRef: ScopedThreadRef;
   readonly mediaContext: MessageImageContext;
   readonly image: MarkdownImage;
-  readonly storedSize: { readonly width: number; readonly height: number } | undefined;
+  readonly storedSize: AssetImageDimensions | undefined;
   readonly gallery: MessageImageGallery;
   readonly onLinkPress: (url: string) => void;
 }) {
@@ -1380,7 +1381,7 @@ function EnvironmentMessageImage(props: {
   readonly svg: boolean;
   readonly title: string;
   readonly alt: string;
-  readonly storedSize: { readonly width: number; readonly height: number } | undefined;
+  readonly storedSize: AssetImageDimensions | undefined;
   readonly width: number;
   readonly gallery: MessageImageGallery;
   readonly navigation: Navigation;
@@ -1441,6 +1442,7 @@ function EnvironmentMessageImage(props: {
   }
 
   const size = displaySize(props.width, knownDimensions);
+  const thumbHash = props.storedSize?.thumbHash; // fork hook
   if (loader === null) {
     return (
       <View layout={IMAGE_BLOCK_LAYOUT}>
@@ -1448,7 +1450,9 @@ function EnvironmentMessageImage(props: {
           layout={{ ...size, alignItems: "center", justifyContent: "center" }}
           style={{ background: theme.codeBackground, cornerRadius: 10 }}
         >
-          <ActivityIndicator />
+          <ImagePreview thumbHash={thumbHash} cornerRadius={10}>
+            <ActivityIndicator />
+          </ImagePreview>
         </View>
         <ImageCaption alt={props.alt} />
       </View>
@@ -1472,15 +1476,20 @@ function EnvironmentMessageImage(props: {
           )
         }
       >
-        <Image
-          ref={(view: NativeView | null) => {
-            thumbnail.current = view;
-          }}
-          image={loader}
-          resizeMode="contain"
-          layout={size}
-          style={{ background: theme.codeBackground, cornerRadius: 10 }}
-        />
+        <OverImagePreview thumbHash={thumbHash} cornerRadius={10}>
+          <Image
+            ref={(view: NativeView | null) => {
+              thumbnail.current = view;
+            }}
+            image={loader}
+            resizeMode="contain"
+            layout={size}
+            style={{
+              background: thumbHash === undefined ? theme.codeBackground : undefined,
+              cornerRadius: 10,
+            }}
+          />
+        </OverImagePreview>
       </Pressable>
       <ImageCaption alt={props.alt} />
     </View>

@@ -148,6 +148,9 @@ export const SnapShotSource = Schema.Struct({
 });
 export type SnapShotSource = typeof SnapShotSource.Type;
 
+/** A blurred preview of an image, about 25 bytes in base64 (https://evanw.github.io/thumbhash/). */
+export const ImageThumbHash = Schema.String.check(Schema.isMaxLength(64)); // fork hook
+
 export const ChatImageAttachment = Schema.Struct({
   type: Schema.Literal("image"),
   id: ChatAttachmentId,
@@ -155,6 +158,8 @@ export const ChatImageAttachment = Schema.Struct({
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
   sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
   source: Schema.optional(SnapShotSource),
+  /** Set by the server when it takes the upload into a message. */
+  thumbHash: Schema.optional(ImageThumbHash), // fork hook
 });
 export type ChatImageAttachment = typeof ChatImageAttachment.Type;
 

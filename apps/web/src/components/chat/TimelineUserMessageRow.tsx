@@ -59,6 +59,7 @@ import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { withImagePreview } from "../../fork/imagePreview"; // fork hook
 import { useSavedImageUrls } from "../../fork/imageCache/useSavedImages"; // fork hook
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -1061,8 +1062,9 @@ function UserTimelineRow({
                   loneImage && "h-48 w-64 max-w-full",
                   collage && "h-full",
                 )}
+                style={withImagePreview(undefined, image.thumbHash)} // fork hook
               >
-                {image.name}
+                <span className={cn(image.thumbHash !== undefined && "sr-only")}>{image.name}</span>
               </div>
             )}
             {image.previewUrl && image.source?.kind === "snap-shot" ? (

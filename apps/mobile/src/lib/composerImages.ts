@@ -46,6 +46,8 @@ export interface DraftComposerImageAttachment extends Omit<UploadChatImageAttach
   readonly contentDigest?: string;
   readonly uploadedAttachmentId?: string;
   readonly uploadEnvironmentId?: EnvironmentId;
+  /** Only a sent image has one. Without this a draft would not count as an image attachment. */
+  readonly thumbHash?: undefined; // fork hook
 }
 
 class ComposerFileValidationError extends Schema.TaggedError<ComposerFileValidationError>()(

@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { withThumbHash } from "../fork/imagePreview/ImagePreview.ts"; // fork hook
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { HEADER_IMAGE_EXTENSIONS, readImageDimensionsFromHeader } from "./MediaFile.ts";
 
@@ -34,7 +35,9 @@ export const readViewedImageSize = Effect.fn("MessageMediaSizes.readViewedImageS
 ) {
   // The clients' own rule. It refuses network paths, which Windows would sign in to.
   const source = classifyMarkdownImageSource(viewedImageMarkdownSource(viewedPath), workspaceRoot);
-  return source._tag === "WorkspaceFile" ? yield* readHostImageSize(source.path) : null;
+  if (source._tag !== "WorkspaceFile") return null;
+  const size = yield* readHostImageSize(source.path);
+  return size === null ? null : yield* withThumbHash(source.path, size); // fork hook
 });
 
 /**
@@ -66,11 +69,17 @@ export const readMessageMediaSizes = Effect.fn("MessageMediaSizes.read")(functio
     files,
     (file) =>
       readHostImageSize(file.path).pipe(
-        Effect.map((size) => (size === null ? [] : [[file.key, size] as const])),
+        Effect.map((size) => (size === null ? [] : [{ ...file, size }])),
       ),
     { concurrency: 4 },
   );
-  const entries = read.flat();
+  // fork hook
+  const entries = yield* Effect.forEach(
+    read.flat(),
+    ({ key, path, size }) =>
+      withThumbHash(path, size).pipe(Effect.map((preview) => [key, preview] as const)),
+    { concurrency: "unbounded" },
+  );
   const sizes: OrchestrationV2MessageMediaSizes | undefined =
     entries.length === 0 ? undefined : Object.fromEntries(entries);
   return sizes;

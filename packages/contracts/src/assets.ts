@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 import {
+  ImageThumbHash,
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -89,6 +90,7 @@ export type AssetCreateUrlInput = typeof AssetCreateUrlInput.Type;
 export const AssetImageDimensions = Schema.Struct({
   width: NonNegativeInt.check(Schema.isGreaterThanOrEqualTo(1)),
   height: NonNegativeInt.check(Schema.isGreaterThanOrEqualTo(1)),
+  thumbHash: Schema.optional(ImageThumbHash), // fork hook
 });
 export type AssetImageDimensions = typeof AssetImageDimensions.Type;
 

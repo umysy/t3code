@@ -16,6 +16,7 @@ import {
   resolveAttachmentPath,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { attachmentWithThumbHash } from "../fork/imagePreview/ImagePreview.ts"; // fork hook
 import * as DocumentText from "../provider/DocumentText.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
@@ -159,7 +160,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             const extracted = yield* documents.ensure(claim.finalPath);
             if (extracted) claimedPaths.push(extracted);
           }
-          return normalized;
+          return yield* attachmentWithThumbHash(normalized, claim.currentPath); // fork hook
         }),
       { concurrency: 1 },
     ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));

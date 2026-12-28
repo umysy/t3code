@@ -17,6 +17,7 @@ import { useAssetUrlState } from "../../state/assets.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { ImagePreview, OverImagePreview } from "../../fork/ImagePreview.tsx"; // fork hook
 import { useAssetImageLoader } from "../../ui/assetImages.ts";
 import { colorWithAlpha, useTheme } from "../../ui/theme.ts";
 import { shareUrl } from "../../ui/uikit.ts";
@@ -123,29 +124,36 @@ export function AttachmentImage(props: {
         ? { width: Math.min(fit, 480), height: Math.round(Math.min(fit, 480) / 1.3) }
         : displaySize(fit, dimensions);
   const style = { background: props.background, cornerRadius: props.cornerRadius };
+  const thumbHash = "thumbHash" in attachment ? attachment.thumbHash : undefined; // fork hook
   if (url === null || loader === null) {
     return (
       <View layout={{ ...layout, alignItems: "center", justifyContent: "center" }} style={style}>
-        {state._tag === "Failure" ? null : <ActivityIndicator />}
+        {state._tag === "Failure" ? null : (
+          <ImagePreview thumbHash={thumbHash} cornerRadius={props.cornerRadius}>
+            <ActivityIndicator />
+          </ImagePreview>
+        )}
       </View>
     );
   }
   return (
     <MediaMenu url={url} media={{ name: attachment.name, mimeType: attachment.mimeType }}>
       <Pressable onPress={() => open(attachment, props.gallery, views)}>
-        <Image
-          ref={(view: NativeView | null) => {
-            if (view === null) return;
-            views.set(attachment.id, view);
-            return () => {
-              if (views.get(attachment.id) === view) views.delete(attachment.id);
-            };
-          }}
-          image={loader}
-          resizeMode="cover"
-          layout={{ ...layout, overflow: "hidden" }}
-          style={style}
-        />
+        <OverImagePreview thumbHash={thumbHash} cornerRadius={props.cornerRadius}>
+          <Image
+            ref={(view: NativeView | null) => {
+              if (view === null) return;
+              views.set(attachment.id, view);
+              return () => {
+                if (views.get(attachment.id) === view) views.delete(attachment.id);
+              };
+            }}
+            image={loader}
+            resizeMode="cover"
+            layout={{ ...layout, overflow: "hidden" }}
+            style={thumbHash === undefined ? style : { cornerRadius: props.cornerRadius }}
+          />
+        </OverImagePreview>
       </Pressable>
     </MediaMenu>
   );

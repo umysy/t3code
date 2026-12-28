@@ -32,6 +32,7 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
+import { withImagePreview } from "../../fork/imagePreview"; // fork hook
 import { useSavedImageUrl } from "../../fork/imageCache/useSavedImages"; // fork hook
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
@@ -250,6 +251,7 @@ export function ChatMarkdownImage(props: {
   /** The loading or unavailable frame's size, when it differs from the image's. */
   readonly frameStyle?: CSSProperties | undefined;
   readonly frameRef?: Ref<HTMLSpanElement> | undefined; // fork hook
+  readonly thumbHash?: string | undefined; // fork hook
   readonly imageProps?:
     | Omit<ComponentProps<"img">, "src" | "alt" | "className" | "style">
     | undefined;
@@ -340,7 +342,10 @@ export function ChatMarkdownImage(props: {
           CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
           "relative",
         )}
-        style={props.frameStyle ?? props.style}
+        style={withImagePreview(
+          props.frameStyle ?? props.style,
+          failed ? undefined : props.thumbHash,
+        )} // fork hook
         {...(failed
           ? { role: "alert" as const }
           : { role: "status" as const, "aria-label": gt`Loading image` })}
@@ -622,6 +627,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       style={style}
       frameStyle={frameStyle}
       frameRef={frameRef} // fork hook
+      thumbHash={props.knownSize?.thumbHash} // fork hook
       imageProps={props.imageProps}
       actionsSource={actionsSource}
       originalUrl={props.originalUrl}

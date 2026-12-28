@@ -32,6 +32,7 @@ import { attachmentStoragePaths, resolveAttachmentRelativePath } from "../attach
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as ServerConfig from "../config.ts";
+import { prepareUpload } from "../fork/imagePreview/ImagePreview.ts"; // fork hook
 import { inferImageExtension } from "../imageMime.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
@@ -316,6 +317,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     }
     const documents = yield* DocumentText.DocumentText;
     yield* documents.ensure(finalPath);
+    if (claims.type === "image") yield* prepareUpload(finalPath); // fork hook
     return { ok: true } satisfies StoreAttachmentUploadResult;
   }).pipe(
     Effect.scoped,

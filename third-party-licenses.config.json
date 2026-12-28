@@ -785,6 +785,15 @@
       }
     },
     {
+      "name": "thumbhash",
+      "version": "0.1.1",
+      "sourceUrl": "https://github.com/evanw/thumbhash",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2023 Evan Wallace"]
+      }
+    },
+    {
       "license": "MIT",
       "name": "khroma",
       "sourceUrl": "https://github.com/fabiospampinato/khroma",

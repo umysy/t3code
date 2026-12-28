@@ -3,6 +3,7 @@ import {
   resolveViewedImageAsset,
   type ViewedImage as ViewedImageEntry,
 } from "@t3tools/client-runtime/work-log/presentation";
+import type { AssetImageDimensions } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { fileBasename } from "@t3tools/shared/path";
@@ -10,6 +11,7 @@ import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Image, Text, View } from "nitro-ui-renderer";
 
+import { ImagePreview, OverImagePreview } from "../../fork/ImagePreview.tsx"; // fork hook
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
@@ -79,7 +81,7 @@ export function ViewedImage(props: {
   readonly environmentId: EnvironmentId;
   readonly asset: NonNullable<ReturnType<typeof resolveViewedImageAsset>>;
   readonly width: number;
-  readonly storedSize?: ImageDimensions | undefined;
+  readonly storedSize?: AssetImageDimensions | undefined;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -97,6 +99,7 @@ export function ViewedImage(props: {
       props.storedSize,
   );
   const frame = { layout: size, style: { background: theme.codeBackground, cornerRadius: 10 } };
+  const thumbHash = props.storedSize?.thumbHash; // fork hook
   if (state._tag !== "Success") {
     return (
       <View {...frame} layout={{ ...size, alignItems: "center", justifyContent: "center" }}>
@@ -105,20 +108,24 @@ export function ViewedImage(props: {
             {m(msg("Image unavailable"))}
           </Text>
         ) : (
-          <ActivityIndicator />
+          <ImagePreview thumbHash={thumbHash} cornerRadius={10}>
+            <ActivityIndicator />
+          </ImagePreview>
         )}
       </View>
     );
   }
   return (
-    <Image
-      image={
-        bitmap ?? svgImageLoaderFor(state.url + props.asset.srcFragment, SVG_THUMBNAIL_PIXEL_SIZE)
-      }
-      resizeMode="contain"
-      layout={size}
-      style={frame.style}
-    />
+    <OverImagePreview thumbHash={thumbHash} cornerRadius={10}>
+      <Image
+        image={
+          bitmap ?? svgImageLoaderFor(state.url + props.asset.srcFragment, SVG_THUMBNAIL_PIXEL_SIZE)
+        }
+        resizeMode="contain"
+        layout={size}
+        style={thumbHash === undefined ? frame.style : { cornerRadius: 10 }}
+      />
+    </OverImagePreview>
   );
 }
 

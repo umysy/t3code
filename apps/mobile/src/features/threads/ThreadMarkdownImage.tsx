@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { assetImageCacheKey } from "@t3tools/client-runtime/state/asset-image-cache-key";
-import type { AssetResource } from "@t3tools/contracts/assets";
+import type { AssetImageDimensions, AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -21,6 +21,7 @@ import { MediaActionsMenu } from "../../components/MediaActionsMenu";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { useMediaActions } from "../../state/mediaActions";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
+import { ImagePreview } from "../../fork/ImagePreview"; // fork hook
 import { useImageAssetUrlState } from "../../state/assets";
 import { WorkspaceMutationIdContext } from "./workspaceMutationIdContext";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
@@ -121,6 +122,7 @@ export function ThreadMarkdownImageView(props: {
   readonly unavailableDetail?: string | undefined;
   readonly alt: string | null;
   readonly knownSize?: { readonly width: number; readonly height: number } | undefined;
+  readonly thumbHash?: string | undefined; // fork hook
   readonly format?: "svg";
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
@@ -177,7 +179,7 @@ export function ThreadMarkdownImageView(props: {
             accessibilityHint={
               mediaActions.actions.length > 0 ? gt`Touch and hold for media actions` : undefined
             }
-            className="items-center justify-center rounded-[10px] bg-md-code-bg"
+            className="items-center justify-center overflow-hidden rounded-[10px] bg-md-code-bg"
             style={frameStyle}
           >
             {failed ? (
@@ -187,7 +189,9 @@ export function ThreadMarkdownImageView(props: {
                   : gt`Image unavailable`}
               </Text>
             ) : (
-              <AppActivityIndicator />
+              <ImagePreview thumbHash={props.thumbHash}>
+                <AppActivityIndicator />
+              </ImagePreview>
             )}
           </Pressable>
         </MediaActionsMenu>
@@ -222,6 +226,7 @@ export function ThreadMarkdownImageView(props: {
                   <ThreadMarkdownImageRequest
                     uri={props.uri}
                     cacheKey={props.cacheKey}
+                    thumbHash={props.thumbHash}
                     onLoad={(size) =>
                       // Only the first decode counts: later loads report the bitmap
                       // downsampled for the current frame (969 vs 970 wide), so keeping
@@ -267,6 +272,7 @@ function GalleryPresentationSource(props: {
 function ThreadMarkdownImageRequest(props: {
   readonly uri: string;
   readonly cacheKey: string | undefined;
+  readonly thumbHash: string | undefined; // fork hook
   readonly onLoad: (sourceSize: ImageSize) => void;
   readonly onError: () => void;
 }) {
@@ -286,7 +292,11 @@ function ThreadMarkdownImageRequest(props: {
         onError={props.onError}
         style={{ width: "100%", height: "100%", opacity: loaded ? 1 : 0 }}
       />
-      {loaded ? null : <ThreadMarkdownImageLoading />}
+      {loaded ? null : (
+        <ImagePreview thumbHash={props.thumbHash}>
+          <ThreadMarkdownImageLoading />
+        </ImagePreview>
+      )}
     </>
   );
 }
@@ -320,7 +330,7 @@ export function ThreadMarkdownImage(props: {
   >;
   readonly alt: string | null;
   /** The size its message recorded, used until the asset URL brings the file's own. */
-  readonly storedSize?: { readonly width: number; readonly height: number } | undefined;
+  readonly storedSize?: AssetImageDimensions | undefined;
   readonly srcFragment?: string;
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
@@ -369,6 +379,7 @@ export function ThreadMarkdownImage(props: {
       knownSize={
         (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.storedSize
       }
+      thumbHash={props.storedSize?.thumbHash} // fork hook
       format={
         (props.resource._tag === "media-file" || props.resource._tag === "draft-workspace-file") &&
         /\.svg$/i.test(props.resource.path)

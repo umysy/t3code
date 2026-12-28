@@ -1,3 +1,4 @@
+import { ImagePreview } from "../../fork/ImagePreview"; // fork hook
 import { ReplyCommitMark, previewTimings, recordThreadTiming } from "../../fork/threadOpenTiming";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
@@ -703,6 +704,7 @@ function MessageImage(props: {
   readonly height?: number;
   readonly accessibilityLabel: string;
   readonly handoff?: SentImageHandoff;
+  readonly thumbHash?: string | undefined; // fork hook
   readonly onPress: () => void;
   readonly onLoad?: (size: { readonly width: number; readonly height: number }) => void;
   readonly onError?: () => void;
@@ -745,7 +747,13 @@ function MessageImage(props: {
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
         contentFit={contentFit}
-        placeholder={props.handoff ? { uri: props.handoff.uri } : undefined}
+        placeholder={
+          props.handoff
+            ? { uri: props.handoff.uri }
+            : props.thumbHash === undefined
+              ? undefined
+              : { thumbhash: props.thumbHash } // fork hook
+        }
         placeholderContentFit={contentFit}
         onLoad={(event) => {
           if (props.maxWidth !== undefined) setSize(event.source);
@@ -766,6 +774,7 @@ function MessageAttachmentImage(props: {
   readonly maxWidth?: number;
   readonly height?: number;
   readonly handoff?: SentImageHandoff;
+  readonly thumbHash?: string | undefined; // fork hook
   readonly onImageLoad?: (image: SentImageHandoff) => void;
   readonly onPressPreview: (source: FilePreviewSource) => void;
 }) {
@@ -788,7 +797,7 @@ function MessageAttachmentImage(props: {
   if (source === null) {
     return (
       <View
-        className={`${props.className} items-center justify-center`}
+        className={`${props.className} items-center justify-center overflow-hidden`}
         style={
           props.maxWidth !== undefined
             ? { width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH), aspectRatio: 1.3 }
@@ -797,7 +806,9 @@ function MessageAttachmentImage(props: {
               : undefined
         }
       >
-        <AppActivityIndicator />
+        <ImagePreview thumbHash={props.thumbHash}>
+          <AppActivityIndicator />
+        </ImagePreview>
       </View>
     );
   }
@@ -806,6 +817,7 @@ function MessageAttachmentImage(props: {
     <PresentationSource identifier={sourceIdentifier}>
       <MessageImage
         key={props.attachmentId}
+        thumbHash={props.thumbHash} // fork hook
         source={source}
         className={props.className}
         maxWidth={props.maxWidth}
@@ -1128,6 +1140,7 @@ function UserMessageMedia(props: {
           attachmentId={attachment.id}
           name={attachment.name}
           mimeType={attachment.mimeType}
+          thumbHash={attachment.thumbHash} // fork hook
           {...imageProps(props.pendingAttachments.length + index)}
           {...handoffProps(sentImageHandoff(props.messageId, index))}
           onPressPreview={props.onPressPreview}
@@ -1309,6 +1322,7 @@ function MessageAttachmentList(props: {
         attachmentId={attachment.id}
         name={attachment.name}
         mimeType={attachment.mimeType}
+        thumbHash={attachment.thumbHash} // fork hook
         className="mt-1.5 aspect-[1.3] w-full rounded-[18px] bg-subtle-strong"
         onPressPreview={props.onPressPreview}
       />
@@ -3063,6 +3077,7 @@ function renderFeedEntry(
                             attachmentId={attachment.id}
                             name={attachment.name}
                             mimeType={attachment.mimeType}
+                            thumbHash={attachment.thumbHash} // fork hook
                             className={
                               inlineAttachmentIds.size
                                 ? "h-24 w-24 rounded-[14px] bg-user-bubble-foreground/15"

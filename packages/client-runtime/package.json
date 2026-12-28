@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./fork/imagePreview": "./src/fork/imagePreview.ts",
     "./fork/usageRefresh": "./src/fork/usageRefresh.ts",
     "./fork/accountPool": "./src/fork/accountPool.ts",
     "./fork/verificationCode": "./src/fork/verificationCode/index.ts",
@@ -349,6 +350,7 @@
     "jszip": "3.10.1",
     "lucide": "0.564.0",
     "three": "0.180.0",
+    "thumbhash": "0.1.1",
     "unbash": "^5.0.0"
   },
   "devDependencies": {
