@@ -11,7 +11,7 @@ import { windowsKillJob } from "../../../process/windowsJob.ts";
 import { shellReader } from "../evidence.ts";
 import { nativeWindows, type Native } from "./native.ts";
 import { windowsSource, sum } from "./source.ts";
-import { normalize, sizes, folderUsage } from "./disk.ts";
+import { normalize, measure, sizes, folderUsage } from "./disk.ts";
 
 const message = (child: NodeChildProcess.ChildProcess) =>
   new Promise<{ ready: number; exited: number }>((resolve, reject) => {
@@ -611,6 +611,40 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       expect(stops).toBe(1);
     }),
   );
+  it("goes on where it stopped, and counts every file once", async () => {
+    const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "programs-"));
+    try {
+      for (let i = 0; i < 20; i++) {
+        const folders = Array.from({ length: 50 }, (_, j) => NodePath.join(temp, "a" + i, "b" + j));
+        await Promise.all(
+          folders.map(async (folder) => {
+            await NodeFSP.mkdir(folder, { recursive: true });
+            await NodeFSP.writeFile(NodePath.join(folder, "file"), "1234567");
+          }),
+        );
+      }
+      const known: (number | null)[] = [];
+      let left: NonNullable<Parameters<typeof measure>[3]> = new Map();
+      for (let complete = false; !complete;) {
+        expect(known.length).toBeLessThan(100);
+        const task = measure(
+          [temp],
+          [temp],
+          (_, bytes, _partial, done) => {
+            known.push(bytes);
+            complete = done;
+            task.stop();
+          },
+          left,
+        );
+        left = new Map((await task.finished).map((rest) => [rest.root, rest]));
+      }
+      expect(known.length).toBeGreaterThan(1);
+      expect(known.at(-1)).toBe(20 * 50 * 7);
+    } finally {
+      await NodeFSP.rm(temp, { recursive: true, force: true });
+    }
+  });
   it("skips junctions and nested roots, records unreadable roots, and restores sizes", async () => {
     const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "programs-"));
     const root = NodePath.join(temp, "root"),

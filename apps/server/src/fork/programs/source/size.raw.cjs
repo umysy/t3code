@@ -13,14 +13,7 @@ const error = kernel.func("uint32_t GetLastError()");
 const reparse = 0x400;
 const directory = 16;
 const roots = new Set(workerData.roots);
-const queue = workerData.paths.map((root) => ({
-  root,
-  dirs: [root],
-  bytes: 0,
-  partial: false,
-  last: 0,
-  handle: null,
-}));
+const queue = workerData.tasks.map((task) => ({ ...task, last: 0, handle: null }));
 const record = Buffer.alloc(592);
 function safe(dir, root) {
   const parts = [];
@@ -39,6 +32,7 @@ function step(task) {
   if (task.handle === null) {
     const dir = task.dirs.pop();
     task.dir = dir;
+    task.before = { dirs: task.dirs.length, bytes: task.bytes };
     if (!safe(dir, task.root)) {
       if (dir === task.root) task.bytes = null;
       task.partial = true;
@@ -85,9 +79,15 @@ function turn() {
   if (queue.length) setImmediate(turn);
 }
 parentPort.on("message", () => {
-  for (const t of queue) if (t.handle !== null) close(t.handle);
+  // A folder that is half read is read again. All before it counts next time.
+  const rest = queue.map(({ root, dirs, bytes, partial, handle, dir, before }) => {
+    if (handle === null) return { root, dirs, bytes, partial };
+    close(handle);
+    return { root, dirs: [...dirs.slice(0, before.dirs), dir], bytes: before.bytes, partial };
+  });
   queue.length = 0;
-  parentPort.close();
+  // The main thread ends this one when it has the rest. Closing here could lose the message.
+  parentPort.postMessage({ rest });
 });
 if (!priority(current(), 0x10000)) priority(current(), -2);
 turn();

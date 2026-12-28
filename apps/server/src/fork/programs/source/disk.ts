@@ -13,26 +13,46 @@ const requireNative = NodeModule.createRequire(import.meta.url);
 type Disk = NonNullable<ProjectUse["disk"]>;
 const refresh = 24 * 3600_000;
 export const normalize = (path: string) => NodePath.resolve(path).toLowerCase();
+/** What is left of a folder when its measurement stops early. */
+interface Rest {
+  root: string;
+  dirs: string[];
+  bytes: number;
+  partial: boolean;
+}
 export function measure(
   paths: string[],
   roots: string[],
   report: (root: string, bytes: number | null, partial: boolean, done: boolean) => void,
+  left: ReadonlyMap<string, Rest> = new Map(),
 ) {
   const pending = new Set(paths);
+  const tasks = paths.map(
+    (root): Rest => left.get(root) ?? { root, dirs: [root], bytes: 0, partial: false },
+  );
+  let unfinished: Rest[] = [];
   const worker = new NodeWorkerThreads.Worker(rawAsset("fork/programs/source/size.raw.cjs"), {
     eval: true,
-    workerData: { module: requireNative.resolve("koffi"), paths, roots },
+    workerData: { module: requireNative.resolve("koffi"), tasks, roots },
   });
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node worker.
   const stop = () => worker.postMessage("stop");
-  worker.on("message", ({ root, bytes, partial, done }) => {
+  worker.on("message", ({ rest, root, bytes, partial, done }) => {
+    if (rest) {
+      unfinished = rest;
+      void worker.terminate();
+      return;
+    }
     if (!pending.has(root)) return;
     report(root, bytes, partial, done);
     if (done) pending.delete(root);
     if (!pending.size) stop();
   });
   worker.on("error", () => pending.clear());
-  return { stop, finished: new Promise<void>((resolve) => worker.once("exit", () => resolve())) };
+  return {
+    stop,
+    finished: new Promise<Rest[]>((resolve) => worker.once("exit", () => resolve(unfinished))),
+  };
 }
 
 export async function sizes(stateDir: string) {
@@ -64,6 +84,7 @@ export async function sizes(stateDir: string) {
   let running: ReturnType<typeof measure> | undefined;
   const retry = new Map<string, number>();
   const invalidated = new Set<string>();
+  const left = new Map<string, Rest>();
   let writes = Promise.resolve();
   function save() {
     const data = JSON.stringify({ key: JSON.stringify(roots), rows: [...cache] });
@@ -90,6 +111,7 @@ export async function sizes(stateDir: string) {
           cache.delete(root);
           progress.delete(root);
           retry.delete(root);
+          left.delete(root);
         }
         roots = next;
         save();
@@ -103,7 +125,7 @@ export async function sizes(stateDir: string) {
       if (!running && due.length) {
         invalidated.clear();
         for (const root of due) retry.set(root, now + 60000);
-        const task = measure(due, roots, (root, bytes, partial, done) => {
+        const report = (root: string, bytes: number | null, partial: boolean, done: boolean) => {
           if (running !== task || invalidated.has(root)) return;
           if (bytes === null) {
             cache.delete(root);
@@ -117,9 +139,12 @@ export async function sizes(stateDir: string) {
             cache.set(root, value);
             save();
           } else progress.set(root, value);
-        });
+        };
+        const task = measure(due, roots, report, left);
+        left.clear();
         running = task;
-        void task.finished.then(() => {
+        void task.finished.then((rest) => {
+          for (const task of rest) if (!invalidated.has(task.root)) left.set(task.root, task);
           if (running === task) {
             running = undefined;
             progress.clear();
