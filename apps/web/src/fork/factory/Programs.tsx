@@ -402,6 +402,11 @@ export function Programs({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<ReactNode>(null);
   const [history, setHistory] = useState<HistoryTarget | null>(null);
+  // What an action answered soon stops being true of the list below it.
+  const show = (answer: ReactNode) => {
+    setMessage(answer);
+    setTimeout(() => setMessage((now) => (now === answer ? null : now)), 15_000);
+  };
   const run = useStableCallback(async (name: string, job: () => Promise<ReactNode>) => {
     if (busy) return;
     setBusy(true);
@@ -409,14 +414,14 @@ export function Programs({
     try {
       const result = await job();
       if (result)
-        setMessage(
+        show(
           <>
             {name} · {result}
           </>,
         );
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
-      setMessage(
+      show(
         code === "request-over"
           ? gt`This request has expired or was already handled.`
           : code === "not-found"

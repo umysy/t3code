@@ -12,7 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { SidebarProvider } from "../../components/ui/sidebar";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { FactoryView, watchDay } from "./FactoryPage";
 import { serverEnvironment } from "../../state/server";
 import { LivePrograms, Programs, type Actions } from "./Programs";
@@ -485,4 +485,15 @@ it("stops listening while hidden and keeps what is open", async () => {
   } finally {
     hidden.mockRestore();
   }
+});
+it("lets go of an answer that the list has moved past", async () => {
+  await using _screen = await render(panel());
+  await button("Close").first().click();
+  const close = button("Close now").element() as HTMLElement;
+  using _timers = fakeTimers();
+  close.click();
+  const answer = page.getByRole("status");
+  await expect.element(answer).toBeVisible();
+  vi.advanceTimersByTime(15_000);
+  await expect.element(answer).not.toBeInTheDocument();
 });

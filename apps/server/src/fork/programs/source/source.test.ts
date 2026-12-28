@@ -11,7 +11,7 @@ import { windowsKillJob } from "../../../process/windowsJob.ts";
 import { shellReader } from "../evidence.ts";
 import { nativeWindows, type Native } from "./native.ts";
 import { windowsSource, sum } from "./source.ts";
-import { normalize, measure, sizes, folderUsage } from "./disk.ts";
+import { normalize, sizes, folderUsage } from "./disk.ts";
 
 const message = (child: NodeChildProcess.ChildProcess) =>
   new Promise<{ ready: number; exited: number }>((resolve, reject) => {
@@ -613,9 +613,10 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
   );
   it("goes on where it stopped, and counts every file once", async () => {
     const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "programs-"));
+    const root = NodePath.join(temp, "root");
     try {
       for (let i = 0; i < 20; i++) {
-        const folders = Array.from({ length: 50 }, (_, j) => NodePath.join(temp, "a" + i, "b" + j));
+        const folders = Array.from({ length: 50 }, (_, j) => NodePath.join(root, "a" + i, "b" + j));
         await Promise.all(
           folders.map(async (folder) => {
             await NodeFSP.mkdir(folder, { recursive: true });
@@ -623,24 +624,23 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
           }),
         );
       }
-      const known: (number | null)[] = [];
-      let left: NonNullable<Parameters<typeof measure>[3]> = new Map();
-      for (let complete = false; !complete;) {
-        expect(known.length).toBeLessThan(100);
-        const task = measure(
-          [temp],
-          [temp],
-          (_, bytes, _partial, done) => {
-            known.push(bytes);
-            complete = done;
-            task.stop();
-          },
-          left,
-        );
-        left = new Map((await task.finished).map((rest) => [rest.root, rest]));
+      const disk = await sizes(temp);
+      let visits = 0;
+      let known: ReturnType<ReturnType<typeof disk.update>> = null;
+      while (!known || known.partial) {
+        expect(++visits).toBeLessThan(200);
+        const now = 1800000000000;
+        const get = disk.update([root], now);
+        const running = disk.finished();
+        const stopped = Promise.all([disk.stop(), disk.stop()]);
+        // A page that comes back at once waits for what the last measurement knows.
+        disk.update([root], now);
+        expect(disk.finished()).toBe(running);
+        await stopped;
+        known = get(root);
       }
-      expect(known.length).toBeGreaterThan(1);
-      expect(known.at(-1)).toBe(20 * 50 * 7);
+      expect(visits).toBeGreaterThan(1);
+      expect(known.bytes).toBe(20 * 50 * 7);
     } finally {
       await NodeFSP.rm(temp, { recursive: true, force: true });
     }

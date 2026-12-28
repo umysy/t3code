@@ -20,7 +20,7 @@ interface Rest {
   bytes: number;
   partial: boolean;
 }
-export function measure(
+function measure(
   paths: string[],
   roots: string[],
   report: (root: string, bytes: number | null, partial: boolean, done: boolean) => void,
@@ -30,7 +30,7 @@ export function measure(
   const tasks = paths.map(
     (root): Rest => left.get(root) ?? { root, dirs: [root], bytes: 0, partial: false },
   );
-  let unfinished: Rest[] = [];
+  let unfinished: Rest[] | undefined;
   const worker = new NodeWorkerThreads.Worker(rawAsset("fork/programs/source/size.raw.cjs"), {
     eval: true,
     workerData: { module: requireNative.resolve("koffi"), tasks, roots },
@@ -39,7 +39,8 @@ export function measure(
   const stop = () => worker.postMessage("stop");
   worker.on("message", ({ rest, root, bytes, partial, done }) => {
     if (rest) {
-      unfinished = rest;
+      // Asked to stop twice, only the first answer holds what is left.
+      unfinished ??= rest;
       void worker.terminate();
       return;
     }
@@ -51,7 +52,9 @@ export function measure(
   worker.on("error", () => pending.clear());
   return {
     stop,
-    finished: new Promise<Rest[]>((resolve) => worker.once("exit", () => resolve(unfinished))),
+    finished: new Promise<Rest[]>((resolve) =>
+      worker.once("exit", () => resolve(unfinished ?? [])),
+    ),
   };
 }
 
@@ -126,7 +129,7 @@ export async function sizes(stateDir: string) {
         invalidated.clear();
         for (const root of due) retry.set(root, now + 60000);
         const report = (root: string, bytes: number | null, partial: boolean, done: boolean) => {
-          if (running !== task || invalidated.has(root)) return;
+          if (invalidated.has(root)) return;
           if (bytes === null) {
             cache.delete(root);
             progress.delete(root);
@@ -146,22 +149,17 @@ export async function sizes(stateDir: string) {
         running = task;
         void task.finished.then((rest) => {
           for (const task of rest) if (!invalidated.has(task.root)) left.set(task.root, task);
-          if (running === task) {
-            running = undefined;
-            progress.clear();
-          }
+          running = undefined;
         });
       }
       return (path: string) => cache.get(normalize(path)) ?? progress.get(normalize(path)) ?? null;
     },
     finished: () => running?.finished,
     async stop() {
-      const task = running;
-      running = undefined;
-      progress.clear();
       for (const root of roots) if (!cache.has(root)) retry.delete(root);
-      task?.stop();
-      await task?.finished;
+      // It stays the running one until its rest is known, so that the next goes on from there.
+      running?.stop();
+      await running?.finished;
       await writes;
     },
   };
