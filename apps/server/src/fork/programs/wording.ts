@@ -10,7 +10,8 @@ export const size = (bytes: number | null) =>
     : bytes >= 1073741824
       ? (bytes / 1073741824).toFixed(1) + " GiB"
       : (bytes / 1048576).toFixed(1) + " MiB";
-export const quote = (s: string) => JSON.stringify(s.length > 100 ? s.slice(0, 99) + "..." : s);
+export const quote = (s: string, max = 100) =>
+  JSON.stringify(s.length > max ? s.slice(0, max - 1) + "..." : s);
 export const names = (values: readonly string[]) =>
   quote(P.programNames(values).slice(0, 3).join(", "));
 export const keepText = (keep: P.ProgramKeep) =>
@@ -52,7 +53,7 @@ export function actionText(action: P.ProgramAction, listCommand?: string) {
     case "kept":
       return keepText(action.keep);
     case "explained":
-      return "Cause " + quote(action.cause) + " Fix " + quote(action.fix);
+      return "Cause " + quote(action.cause, 500) + " Fix " + quote(action.fix, 500);
     case "investigation":
       return action.threadId ? "Investigation " + action.threadId : "Investigation launch failed.";
     case "request-declined":
