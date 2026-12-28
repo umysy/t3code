@@ -172,7 +172,11 @@ it.effect("encodes all five answers through the in-process MCP server", () =>
     const { service, user } = yield* setup;
     yield* service.refresh();
     yield* user.investigate({ program });
-    const registration = registrationFor(service).pipe(
+    let off = false;
+    const registration = registrationFor({
+      ...service,
+      snapshot: Effect.map(service.snapshot, (s) => (off ? { ...s, coverage: "off" as const } : s)),
+    }).pipe(
       Layer.provide(
         Layer.succeed(Environment.ServerEnvironment, {
           getEnvironmentId: Effect.succeed(here.environmentId),
@@ -209,6 +213,17 @@ it.effect("encodes all five answers through the in-process MCP server", () =>
         expect(result.structuredContent, name + JSON.stringify(result.content)).toEqual({
           text: expect.stringContaining(expected),
         });
+        off = true;
+        const disabled = yield* server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext, scope(builder)),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        expect(disabled.structuredContent).toEqual({
+          text: "The factory is off on this computer. The user can turn it on on the Factory page.",
+        });
+        off = false;
         expect(result.content, name).toMatchObject([
           { type: "text", text: expect.stringContaining(expected) },
         ]);

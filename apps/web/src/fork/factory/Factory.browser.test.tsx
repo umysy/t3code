@@ -788,3 +788,98 @@ it("leaves the open computer open when a later one needs the user", async () => 
     live.mockRestore();
   }
 });
+
+it("shows the switch only for a connected, supported computer and hides usage when off", async () => {
+  const local = computer("Main"),
+    remote = computer("Remote");
+  const factory = {
+    enabled: false,
+    by: "user",
+    reason: "manual",
+    since: snapshotFixture.sampledAt,
+  } as const;
+  const off: ProgramSnapshot = {
+    ...snapshotFixture,
+    programs: [],
+    projects: [],
+    requests: [],
+    coverage: "off",
+    factory,
+  };
+  const allowed = vi
+    .spyOn(serverEnvironment.programsSwitch, "permissionAtom")
+    .mockReturnValue(Atom.make(true));
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockImplementation(({ environmentId: id }) =>
+      Atom.make(AsyncResult.success(id === local.environmentId ? off : snapshotFixture)),
+    );
+  const run = vi.spyOn(serverEnvironment.programsSwitch, "run").mockReturnValue(Effect.void);
+  try {
+    await using screen = await render(
+      <Computers
+        primary={local.environmentId}
+        computers={[local, { ...remote, connection: "offline" }]}
+      />,
+    );
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/T3 runs without the factory here/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("MiB");
+    expect(screen.container.querySelector("table")).toBeNull();
+    const toggle = page.getByRole("switch", { name: "Run the factory on this computer" });
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    expect(run.mock.calls[0]?.[1]).toEqual({
+      environmentId: local.environmentId,
+      input: { enabled: true },
+    });
+    await screen.rerender(<Computers primary={remote.environmentId} computers={[remote]} />);
+    expect(toggle.elements()).toHaveLength(0);
+  } finally {
+    live.mockRestore();
+    allowed.mockRestore();
+    run.mockRestore();
+  }
+});
+it("explains self-off and restores the switch when a change fails", async () => {
+  const factory = {
+    enabled: true,
+    by: "user",
+    since: snapshotFixture.sampledAt,
+    reason: "manual",
+  } as const;
+  let reject!: () => void;
+  const change = vi.fn(
+    () =>
+      new Promise<void>((_, fail) => {
+        reject = () => fail(new Error("offline"));
+      }),
+  );
+  const renderPanel = (snapshot: ProgramSnapshot) => (
+    <Programs
+      {...{ snapshot, environmentId, threads, projects, renderLog }}
+      actions={{ switchFactory: change }}
+    />
+  );
+  await using screen = await render(renderPanel({ ...snapshotFixture, factory }));
+  const toggle = page.getByRole("switch");
+  await expect.element(toggle).toHaveAttribute("aria-checked", "true");
+  await toggle.click();
+  await expect.element(toggle).toBeDisabled();
+  reject();
+  await expect.element(page.getByText(/Could not complete the action/)).toBeVisible();
+  await expect.element(toggle).toBeEnabled();
+  await expect.element(toggle).toHaveAttribute("aria-checked", "true");
+  await screen.rerender(
+    renderPanel({
+      ...snapshotFixture,
+      coverage: "off",
+      factory: { ...factory, enabled: false, by: "t3", reason: "sampling" },
+    }),
+  );
+  await expect.element(page.getByText("Turned itself off")).toBeVisible();
+  await expect
+    .element(page.getByText(/could not read programs for a minute.*\d+:\d+/))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("MiB");
+});

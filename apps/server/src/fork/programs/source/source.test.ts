@@ -7,7 +7,9 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { WindowsAgentJob } from "@t3tools/shared/AgentScope";
+import { recoveryUser } from "../http.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AgentScope, type WindowsAgentJob } from "@t3tools/shared/AgentScope";
 import { windowsKillJob } from "../../../process/windowsJob.ts";
 import { BackgroundCommands } from "../../BackgroundCommands.ts";
 import { shellReader } from "../evidence.ts";
@@ -206,6 +208,7 @@ async function setup() {
   );
   const cleanup = () => {
     release();
+    native.release();
     job.release();
   };
   try {
@@ -259,10 +262,22 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       const serverPort = address.port;
       const identify = (clientPort: number) =>
         run(f.source.caller({ clientPort, serverPort, ipv6: false }));
+      const recover = (clientPort: number) =>
+        run(
+          recoveryUser({ clientPort, serverPort, ipv6: false }).pipe(
+            Effect.provideService(AgentScope, {
+              ...AgentScope.defaultValue(),
+              windowsJobs: f.jobs,
+            }),
+            Effect.provide(NodeServices.layer),
+          ),
+        );
       const reply = message(outside);
       outside.send({ op: "connect", pid: serverPort });
       const port = (await reply).ready;
       expect(await identify(port)).toEqual({ kind: "user" });
+      expect(await recover(port)).toBe(true);
+      expect(await recover(0)).toBe(false);
       expect(await identify(0)).toEqual({ kind: "unknown", why: "process" });
       f.flags.fail = true;
       expect(await identify(port)).toEqual({ kind: "unknown", why: "sessions" });
@@ -270,6 +285,7 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       const connect = async (pid: number) =>
         identify(await f.send("forward", String(serverPort), pid));
       const marked = await f.send("start", "one");
+      expect(await recover(await f.send("forward", String(serverPort), marked))).toBe(false);
       expect(await connect(marked)).toEqual({ kind: "agent", threadId: "one" });
       expect(await connect(await f.send("cleared", "one"))).toEqual({
         kind: "unknown",

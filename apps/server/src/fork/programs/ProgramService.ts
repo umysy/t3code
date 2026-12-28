@@ -1,3 +1,7 @@
+import type { ProgressSnapshot } from "@t3tools/contracts/factory";
+import { ServerConfig } from "../../config.ts";
+import { supervise } from "./supervisor.ts";
+import { enableHooks } from "./evidence.ts";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
 import * as P from "@t3tools/contracts/programs";
@@ -12,7 +16,7 @@ import * as Projects from "../../orchestration-v2/ProjectStore.ts";
 import { makeTitles } from "./titles.ts";
 import * as Projection from "../../orchestration-v2/ProjectionStore.ts";
 import { closesAt, programState, finished, type ProgramFacts } from "./rules.ts";
-import { bounded, details, iso, t3, type Caller } from "./operations.ts";
+import { failure, bounded, details, iso, t3, type Caller } from "./operations.ts";
 import { sampling as createSampling, projectTotals } from "./sampling.ts";
 import { history } from "./history.ts";
 import { closing } from "./closing.ts";
@@ -78,7 +82,7 @@ export const make = Effect.fn("ProgramService.make")(function* (
     if (result.coverage !== "ready") {
       if ((yield* SubscriptionRef.get(live)).coverage !== result.coverage) {
         if (result.coverage === "failed")
-          yield* Effect.logError("Program sampling failed", result.cause);
+          yield* Effect.logWarning("Program sampling failed", result.cause);
         yield* SubscriptionRef.set(live, empty(result.coverage, now));
       }
       return;
@@ -195,7 +199,7 @@ export const make = Effect.fn("ProgramService.make")(function* (
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
         if ((yield* SubscriptionRef.get(live)).coverage !== "failed")
-          yield* Effect.logError("Program refresh failed", cause);
+          yield* Effect.logWarning("Program refresh failed", cause);
         idle.clear();
         episodes.clear();
         yield* SubscriptionRef.set(live, empty("failed", yield* Clock.currentTimeMillis));
@@ -274,7 +278,12 @@ export const make = Effect.fn("ProgramService.make")(function* (
     };
   });
   return {
-    threadTitle: names.threadTitle,
+    switchFactory: (
+      _actor: Caller | null,
+      _enabled: boolean,
+    ): Effect.Effect<void, P.ProgramError> => Effect.fail(failure("not-allowed")),
+    progress: (read: () => Stream.Stream<ProgressSnapshot>) => read(),
+    threadTitle: (id: ThreadId): Effect.Effect<string | undefined> => names.threadTitle(id),
     withTitles: <A extends P.ProgramSnapshot | P.ProgramLogResult>(value: A) =>
       names.titles(value).pipe(Effect.map((titles) => ({ ...value, ...titles }))),
     identify,
@@ -298,20 +307,31 @@ export class ProgramService extends Context.Service<
   ProgramService,
   Effect.Success<ReturnType<typeof make>>
 >()("t3/fork/programs/ProgramService") {}
+
+const open = Effect.gen(function* () {
+  const store = yield* Store.make;
+  yield* store.read;
+  yield* enableHooks;
+  return yield* make(
+    {
+      source: yield* Source.make,
+      store,
+      investigate: yield* Investigation.make,
+      thread: threadReader(yield* Projection.ProjectionStoreV2),
+    },
+    yield* makeTitles,
+  );
+}).pipe(Effect.provide(Layer.merge(Projects.layer, Projection.layer)));
+
 export const layer = Layer.effect(
   ProgramService,
   Effect.gen(function* () {
-    const service = yield* make(
-      {
-        source: yield* Source.make,
-        store: yield* Store.make,
-        investigate: yield* Investigation.make,
-        thread: threadReader(yield* Projection.ProjectionStoreV2),
-      },
-      yield* makeTitles,
+    const config = yield* ServerConfig;
+    return yield* supervise(
+      config.stateDir,
+      Effect.suspend(() =>
+        open.pipe(Effect.provideService(Layer.CurrentMemoMap, Layer.makeMemoMapUnsafe())),
+      ),
     );
-    yield* service.refresh();
-    yield* service.refresh().pipe(Effect.delay("5 seconds"), Effect.forever, Effect.forkScoped);
-    return service;
   }),
-).pipe(Layer.provide(Layer.merge(Projects.layer, Projection.layer)));
+);

@@ -1,6 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type * as P from "@t3tools/contracts/programs";
+import * as P from "@t3tools/contracts/programs";
 import * as Layer from "effect/Layer";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as Effect from "effect/Effect";
@@ -116,6 +116,15 @@ const reader = Effect.gen(function* () {
   return { service, actor, prefix: "" };
 });
 
+const whenRunning = Effect.fn("Programs.whenRunning")(
+  function* <A extends { text: string }, R>(work: Effect.Effect<A, OrchestratorMcpFailure, R>) {
+    const service = yield* Programs.ProgramService;
+    if ((yield* service.snapshot).coverage === "off") return { text: P.factoryOffMessage };
+    return yield* work;
+  },
+  Effect.catchDefect(() => Effect.fail(unknownOutcome)),
+);
+
 export const layer = Access.toLayer(ProgramToolkit, {
   t3_program_cli: Access.writesEnvironment(
     ({ command, origin, asUser }) =>
@@ -144,26 +153,32 @@ export const layer = Access.toLayer(ProgramToolkit, {
     { linkedCallers: "allowed" },
   ),
   t3_program_list: Access.reads(() =>
-    Effect.gen(function* () {
-      const { service, actor, prefix } = yield* reader;
-      return { text: prefix + list(yield* service.snapshot, actor).text };
-    }),
+    whenRunning(
+      Effect.gen(function* () {
+        const { service, actor, prefix } = yield* reader;
+        return { text: prefix + list(yield* service.snapshot, actor).text };
+      }),
+    ),
   ),
   t3_program_log: Access.reads((input) =>
-    Effect.gen(function* () {
-      const { service, prefix } = yield* reader;
-      return {
-        text: prefix + history(yield* service.log(input).pipe(Effect.mapError(failure))).text,
-      };
-    }),
+    whenRunning(
+      Effect.gen(function* () {
+        const { service, prefix } = yield* reader;
+        return {
+          text: prefix + history(yield* service.log(input).pipe(Effect.mapError(failure))).text,
+        };
+      }),
+    ),
   ),
   t3_program_keep: Access.writes(
     (input) =>
-      caller.pipe(
-        Effect.flatMap(({ actions }) =>
-          actions.keep(input).pipe(
-            Effect.map((k) => ({ text: keepText(k) })),
-            Effect.mapError(failure),
+      whenRunning(
+        caller.pipe(
+          Effect.flatMap(({ actions }) =>
+            actions.keep(input).pipe(
+              Effect.map((k) => ({ text: keepText(k) })),
+              Effect.mapError(failure),
+            ),
           ),
         ),
       ),
@@ -171,11 +186,13 @@ export const layer = Access.toLayer(ProgramToolkit, {
   ),
   t3_program_close: Access.writes(
     (input) =>
-      caller.pipe(
-        Effect.flatMap(({ actions }) =>
-          actions.close(input).pipe(
-            Effect.map((r) => ({ text: closeText(r) })),
-            Effect.mapError(failure),
+      whenRunning(
+        caller.pipe(
+          Effect.flatMap(({ actions }) =>
+            actions.close(input).pipe(
+              Effect.map((r) => ({ text: closeText(r) })),
+              Effect.mapError(failure),
+            ),
           ),
         ),
       ),
@@ -183,13 +200,15 @@ export const layer = Access.toLayer(ProgramToolkit, {
   ),
   t3_program_explain: Access.writes(
     (input) =>
-      caller.pipe(
-        Effect.flatMap(({ actions }) =>
-          actions.explain(input).pipe(
-            Effect.map(() => ({
-              text: "Cause and proposed fix recorded. Explain the options to the user and wait for approval.",
-            })),
-            Effect.mapError(failure),
+      whenRunning(
+        caller.pipe(
+          Effect.flatMap(({ actions }) =>
+            actions.explain(input).pipe(
+              Effect.map(() => ({
+                text: "Cause and proposed fix recorded. Explain the options to the user and wait for approval.",
+              })),
+              Effect.mapError(failure),
+            ),
           ),
         ),
       ),

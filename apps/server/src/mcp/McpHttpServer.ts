@@ -1786,6 +1786,9 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   servedToolkitRegistration(ProgramToolkit, ProgramHandlers.layer).pipe(
     ProgramHandlers.withReadLimit,
+    Layer.catchCause((cause) =>
+      Layer.effectDiscard(Effect.logError("Factory tools unavailable", cause)),
+    ),
   ),
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

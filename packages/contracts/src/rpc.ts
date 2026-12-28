@@ -730,6 +730,7 @@ export const WS_METHODS = {
   factoryProgress: "factory.progress",
   programsSubscribe: "programs.subscribe",
   programsLog: "programs.log",
+  programsSwitch: "programs.switch",
   programsKeep: "programs.keep",
   programsClose: "programs.close",
   programsDecide: "programs.decide",
@@ -2753,6 +2754,11 @@ const WsProgramsLogRpc = Rpc.make(WS_METHODS.programsLog, {
   success: Programs.ProgramLogResult,
   error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
 });
+const WsProgramsSwitchRpc = Rpc.make(WS_METHODS.programsSwitch, {
+  payload: Programs.FactorySwitch,
+  success: Schema.Void,
+  error: Schema.Union([Programs.ProgramError, EnvironmentAuthorizationError]),
+});
 const WsProgramsKeepRpc = Rpc.make(WS_METHODS.programsKeep, {
   payload: Programs.ProgramKeepInput,
   success: Programs.ProgramKeep,
@@ -2959,6 +2965,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFactoryProgressRpc,
   WsProgramsSubscribeRpc,
   WsProgramsLogRpc,
+  WsProgramsSwitchRpc,
   WsProgramsKeepRpc,
   WsProgramsCloseRpc,
   WsProgramsDecideRpc,

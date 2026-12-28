@@ -299,6 +299,12 @@ it.layer(layerRuntime)("Production program protection", (it) => {
       const programs = yield* Programs.ProgramService;
       const manager = yield* SessionManager.ProviderSessionManagerV2;
       expect(manager.programGuard).toBe(programs.guardIdle);
+      const user = { kind: "user" } as const;
+      expect((yield* programs.snapshot).coverage).not.toBe("off");
+      yield* programs.switchFactory(user, false);
+      expect((yield* programs.snapshot).coverage).toBe("off");
+      yield* programs.switchFactory(user, true);
+      expect((yield* programs.snapshot).coverage).not.toBe("off");
     }),
   );
 });

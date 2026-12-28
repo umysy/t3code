@@ -143,6 +143,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.factoryProgress]: "programs",
   [WS_METHODS.programsSubscribe]: "programs",
   [WS_METHODS.programsLog]: "programs",
+  [WS_METHODS.programsSwitch]: "programs",
   [WS_METHODS.programsKeep]: "programs",
   [WS_METHODS.programsClose]: "programs",
   [WS_METHODS.programsDecide]: "programs",

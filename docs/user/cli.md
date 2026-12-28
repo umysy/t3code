@@ -42,7 +42,11 @@ Run these commands on the computer running T3 Code. Use `--base-dir <path>` to s
 - `t3 program close 4220 [--reason text] [--yes]` asks before closing a listening, kept or in-use program. Enter `y` to confirm or pass `--yes` without a terminal. Declining exits with status 1. Agents must give `--reason`. They can close their own programs immediately. For another thread, a successful request exits with status 0 and the agent must wait for the user on the Factory page.
 - `t3 program keep 4220 --for 2h --purpose "Design review"` keeps a program for `30m`, `2h` or `1d`. T3 asks when the time is up. An agent can add `--close-after` to propose automatic closing. Only the user can agree on the Factory page.
 
-All four commands accept `--computer <name|id>`, for example `t3 program list --computer Workshop`. The local server matches the whole name without regard to case. If several match or none do, choose an id from the printed candidates. Omit the flag to work locally. With the flag, text starts with the computer name and id, and JSON includes `computer: { environmentId, label }`.
+Only a verified local user can run `t3 program off` or `t3 program on`. If T3 cannot start, run `t3 program off` in your own Windows terminal outside an agent job. It saves the setting directly. Turning it back on requires a running server. The Factory page also has a switch for each connected computer.
+
+Turning the factory off leaves programs running and preserves the log, keeps and requests. T3 stops inspecting programs and holding sessions for them. On restart, an expired keep with an agreed close gets the same fresh ten minutes of observed idle time as after a server restart. If T3 turns the factory off, the page shows when and why. It stays off until you turn it on.
+
+The four program commands above accept `--computer <name|id>`, for example `t3 program list --computer Workshop`. The local server matches the whole name without regard to case. If several match or none do, choose an id from the printed candidates. Omit the flag to work locally. With the flag, text starts with the computer name and id, and JSON includes `computer: { environmentId, label }`.
 
 A linked computer needs full access. The local server identifies the caller. An unknown caller can only read. An agent can keep a remote program, but closing always sends a request, even with `--yes`. A user closes directly after any required confirmation. The destination records the sending computer. If a reply is lost, check `t3 program list --computer <id>` there before retrying.
 

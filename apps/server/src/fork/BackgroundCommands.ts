@@ -36,9 +36,11 @@ export class BackgroundCommands {
       }
     | undefined;
 
+  private readonly enabled: () => boolean;
   private readonly now: () => number;
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, enabled: () => boolean = () => true) {
     this.now = now;
+    this.enabled = enabled;
   }
 
   bind(
@@ -90,6 +92,7 @@ export class BackgroundCommands {
 
   // The SDK can remove a task from the roster before submitting its notification.
   readonly onPrompt: HookCallback = (event) => {
+    if (!this.enabled() || !this.notices.length) return Promise.resolve({});
     const text =
       event.hook_event_name === "UserPromptSubmit"
         ? this.take(event.session_id, event.prompt)

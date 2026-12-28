@@ -209,7 +209,9 @@ export function makeWindows(createJob = windowsKillJob): AgentScopeShape {
           pids,
           shells:
             pids && reader
-              ? reader.read(pids.filter((pid) => !roots.has(pid)))
+              ? Effect.suspend(() => reader.read(pids.filter((pid) => !roots.has(pid)))).pipe(
+                  Effect.catchCause(() => Effect.succeed(null)),
+                )
               : Effect.succeed(null),
         };
       }),

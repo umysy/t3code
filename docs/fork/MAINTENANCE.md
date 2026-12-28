@@ -210,6 +210,8 @@ Rules that every change to the Factory keeps:
 - **A failure stays in its part.** Sampling, closing, history, folder sizes and investigations each have a file under `apps/server/src/fork/programs/`. When one fails, the others and T3 go on.
 - **Costs follow viewers.** Folder sizes are measured only while a page is open. A measurement that stops early goes on from there next time.
 
+The per-computer switch lives in `userdata/fork/factory.json`. Missing means on. Unreadable state, startup failure, twelve consecutive failed samples or two early crashes in a row under one running T3 disable it until the user restarts it. `factory-running.json` marks the first two minutes and names the parent process, because quitting T3 on Windows also ends the server without notice. `supervisor.ts` owns one scope per activation. Keep the RPC, local CLI and emergency offline write user-only. Older servers omit the optional snapshot field and show no switch.
+
 The programs and their log live in `userdata/fork/programs.sqlite`. Windows only; other systems answer `unsupported`.
 
 ## 4. Syncing an official release

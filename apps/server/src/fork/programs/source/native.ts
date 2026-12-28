@@ -4,9 +4,7 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
 const requireNative = NodeModule.createRequire(import.meta.url);
-const kernel = "programs-kernel";
-const nt = "programs-nt";
-const tcp = "programs-tcp";
+let instance = 0;
 
 export interface Proof {
   agent: "codex" | "claude";
@@ -32,10 +30,26 @@ const markers = {
   },
 };
 export function nativeWindows() {
-  const { load, open, DataType: D } = requireNative("ffi-rs") as typeof import("ffi-rs");
-  open({ library: kernel, path: "kernel32.dll" });
-  open({ library: nt, path: "ntdll.dll" });
-  open({ library: tcp, path: "iphlpapi.dll" });
+  const { load, open, close, DataType: D } = requireNative("ffi-rs") as typeof import("ffi-rs");
+  const id = ++instance;
+  const libraries: string[] = [];
+  const release = () => {
+    for (const library of libraries.splice(0)) close(library);
+  };
+  const libraryFor = (path: string) => {
+    const library = "programs-" + id + "-" + path;
+    try {
+      open({ library, path });
+      libraries.push(library);
+      return library;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
+  const kernel = libraryFor("kernel32.dll");
+  const nt = libraryFor("ntdll.dll");
+  const tcp = libraryFor("iphlpapi.dll");
   function call(library: string, funcName: string, ...args: (number | bigint | Buffer)[]) {
     return load({
       library,
@@ -233,6 +247,7 @@ export function nativeWindows() {
   }
   return {
     acquire,
+    release,
     peerPid,
     listeners: () => {
       try {

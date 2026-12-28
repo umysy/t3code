@@ -3477,7 +3477,8 @@ const layerWsRpc = (
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const programs = yield* Programs.ProgramService;
-        const programActions = programs.bind(connectionActor(currentSession), threadLaunch);
+        const programActor = connectionActor(currentSession);
+        const programActions = programs.bind(programActor, threadLaunch);
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -4082,7 +4083,10 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
-          [WS_METHODS.factoryProgress]: (input) => factoryProgress(sql, input),
+          [WS_METHODS.factoryProgress]: (input) =>
+            programs.progress(() => factoryProgress(sql, input)),
+          [WS_METHODS.programsSwitch]: ({ enabled }) =>
+            programs.switchFactory(programActor, enabled),
           [WS_METHODS.programsSubscribe]: () => programs.subscribe,
           [WS_METHODS.programsLog]: (input) => programs.log(input),
           [WS_METHODS.programsKeep]: (input) => programActions.keep(input),

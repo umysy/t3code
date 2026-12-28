@@ -380,10 +380,7 @@ export const open = Effect.fn("ProgramStore.open")(
     return connection.store;
   },
   Effect.catchCause((cause) =>
-    Effect.as(
-      Effect.logError("Cannot open program history. Closing is disabled.", cause),
-      disabled,
-    ),
+    Effect.as(Effect.logWarning("Cannot open program history.", cause), disabled),
   ),
 );
 

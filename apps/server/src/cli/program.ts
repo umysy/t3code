@@ -1,3 +1,6 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { factoryState } from "../fork/programs/factoryState.ts";
+import { outsideWindowsJob } from "../process/windowsJob.ts";
 import * as NodeReadlinePromises from "node:readline/promises";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { NonNegativeInt, PositiveInt } from "@t3tools/contracts/baseSchemas";
@@ -232,6 +235,7 @@ const common = {
   json: jsonFlag,
 };
 type Flags = { computer: Option.Option<string>; baseDir: Option.Option<string>; json: boolean } & (
+  | { kind: "switch"; enabled: boolean }
   | ManageFlags
   | { all: boolean }
   | { program: Option.Option<string>; before: Option.Option<number>; limit: number }
@@ -460,7 +464,21 @@ const connect = Effect.fn("cli.program.connect")(function* (
   };
 });
 const read = Effect.fn("cli.program.read")(function* (server: Server, flags: Flags) {
+  if ("kind" in flags && flags.kind === "switch") {
+    const answer = yield* server
+      .switchFactory({ headers: {}, payload: { enabled: flags.enabled } })
+      .pipe(Effect.mapError((cause) => new ReadError({ message: failed, cause })));
+    if (answer !== "ok")
+      return yield* new ReadError({
+        message:
+          answer === "denied"
+            ? userOnly
+            : "Could not change the factory setting. Check the Factory page.",
+      });
+    return yield* Console.log(flags.enabled ? "Factory on." : "Factory off.");
+  }
   const { s, client } = yield* connect(server, flags.computer);
+  if (s.coverage === "off") return yield* new ReadError({ message: P.factoryOffMessage });
   const { computer } = client;
   if (computer && !flags.json)
     yield* Console.log(clean("Computer " + computer.label + "  " + computer.environmentId));
@@ -517,6 +535,12 @@ const read = Effect.fn("cli.program.read")(function* (server: Server, flags: Fla
   yield* Console.log(lines.join("\n") || "No matching records.");
 });
 
+const userOnly =
+  "Only a verified local user can switch the factory. Agents cannot change this setting.";
+export const recoveryTerminal = Context.Reference<() => boolean>("t3/cli/RecoveryTerminal", {
+  defaultValue: () => () =>
+    Boolean(process.stdin.isTTY && process.stderr.isTTY && outsideWindowsJob()),
+});
 const run = Effect.fn("cli.program.run")(
   function* (flags: Flags) {
     const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
@@ -524,6 +548,29 @@ const run = Effect.fn("cli.program.run")(
       prepareDirectories: false,
     });
     const state = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
+    if (Option.isNone(state) && "kind" in flags && flags.kind === "switch" && !flags.enabled) {
+      const env = yield* HostProcess.Environment;
+      const verified = yield* Effect.sync(yield* recoveryTerminal).pipe(
+        Effect.catchCause(() => Effect.succeed(false)),
+      );
+      if (
+        (yield* HostProcess.Platform) !== "win32" ||
+        !verified ||
+        env.T3CODE_THREAD_ID ||
+        env.CODEX_THREAD_ID ||
+        env.CLAUDECODE
+      )
+        return yield* new ReadError({ message: userOnly });
+      const files = yield* factoryState(config.stateDir);
+      yield* files
+        .save(yield* files.manual(false))
+        .pipe(
+          Effect.mapError(
+            (cause) => new ReadError({ message: "Could not save the factory setting.", cause }),
+          ),
+        );
+      return yield* Console.log("Factory off.");
+    }
     if (Option.isNone(state))
       return yield* new ReadError({
         message: "T3 Code is not running. Start T3 Code, then retry.",
@@ -566,6 +613,19 @@ const run = Effect.fn("cli.program.run")(
 export const programCommand = Command.make("program").pipe(
   Command.withDescription("List, keep or close programs left by agents and read their log."),
   Command.withSubcommands([
+    ...(["on", "off"] as const).map((name) =>
+      Command.make(name, { baseDir: baseDirFlag }).pipe(
+        Command.withHandler(({ baseDir }) =>
+          run({
+            baseDir,
+            computer: Option.none(),
+            json: false,
+            kind: "switch",
+            enabled: name === "on",
+          }),
+        ),
+      ),
+    ),
     Command.make("close", {
       ...common,
       program: Argument.String("program"),

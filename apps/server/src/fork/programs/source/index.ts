@@ -27,13 +27,11 @@ export const make = Effect.gen(function* () {
   const db = yield* Effect.serviceOption(SqlClient.SqlClient);
   const config = yield* Effect.serviceOption(Config.ServerConfig);
   const projection = yield* Effect.serviceOption(Projection.ProjectionStoreV2);
-  const native = yield* Effect.sync(nativeWindows).pipe(
-    Effect.catchCause((cause) =>
-      Effect.as(Effect.logError("Native process inspection unavailable", cause), null),
-    ),
+  const native = yield* Effect.acquireRelease(Effect.sync(nativeWindows), (native) =>
+    Effect.sync(native.release),
   );
-  if (!native || Option.isNone(db) || Option.isNone(config) || Option.isNone(projection))
-    return { ...unsupported, sample: Effect.succeed({ coverage: "failed" } as const) };
+  if (Option.isNone(db) || Option.isNone(config) || Option.isNone(projection))
+    return yield* Effect.die("Factory dependencies unavailable");
   const store = yield* Projects.make.pipe(Effect.provideService(SqlClient.SqlClient, db.value));
   const folders = folderUsage(config.value.stateDir);
   const projects = Effect.fn("Programs.projects")(function* (ids: ThreadId[]) {

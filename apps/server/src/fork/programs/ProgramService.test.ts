@@ -212,7 +212,7 @@ describe("ProgramService", () => {
           Logger.layer(
             [
               Logger.make(({ logLevel, message }) => {
-                if (logLevel === "Error") logs.push(message);
+                if (logLevel === "Warn") logs.push(message);
               }),
             ],
             { mergeWithExisting: false },

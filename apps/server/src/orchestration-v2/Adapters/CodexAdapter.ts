@@ -1,4 +1,8 @@
-import { codexBackgroundThreads, shellReader } from "../../fork/programs/evidence.ts";
+import {
+  codexBackgroundThreads,
+  factoryActive,
+  registerReader,
+} from "../../fork/programs/evidence.ts";
 import { agreedInInvestigation } from "../../fork/programs/investigate/approval.ts";
 import { classifyCodexResponse, codexHasRotationBody } from "../../fork/cma/rotationFailure.ts";
 import { QUOTA_READING_FRESH_MS } from "@t3tools/shared/fork/usageAccountMatrix";
@@ -2504,14 +2508,10 @@ export const openCodexAppServerClient: (
   return {
     ...client,
     mapWindowsThreads: (threads: ReadonlyMap<string, ThreadId>) =>
-      agentScope.registerShellReader?.(
-        unit,
-        input.providerSessionId,
-        shellReader("CODEX_THREAD_ID", (native) => ({
-          nativeThread: native,
-          threadId: threads.get(native) ?? null,
-        })),
-      ),
+      registerReader(agentScope, unit, input.providerSessionId, "CODEX_THREAD_ID", (native) => ({
+        nativeThread: native,
+        threadId: threads.get(native) ?? null,
+      })),
     windowsShellThreads: Effect.gen(function* () {
       const binding = yield* WindowsProcessEnvironment.NativeBinding;
       if (binding === null) return [];
@@ -7784,7 +7784,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   }
                 : undefined;
             if (projectApproval !== undefined) {
-              if (agreedInInvestigation(context.input.appThread, projectApproval.tool)) {
+              if (
+                factoryActive(yield* AgentScope) &&
+                agreedInInvestigation(context.input.appThread, projectApproval.tool)
+              ) {
                 return acceptance;
               }
               const key = codexMcpToolApprovalKey(projectApproval);

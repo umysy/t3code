@@ -2205,6 +2205,12 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    programsSwitch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:programs:switch",
+      tag: WS_METHODS.programsSwitch,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     programsKeep: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:programs:keep",
       tag: WS_METHODS.programsKeep,

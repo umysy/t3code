@@ -69,6 +69,20 @@ const callWithBuffers = (funcName: string, handle: bigint, buffers: ReadonlyArra
   return written.map((bytes) => Buffer.from(bytes));
 };
 
+/** A standalone recovery command has no server job registry to consult. */
+export function outsideWindowsJob() {
+  const { DataType, load } = loadFfi();
+  const member = Buffer.alloc(4, 255);
+  const ok = load({
+    library: KERNEL32,
+    funcName: "IsProcessInJob",
+    retType: DataType.I32,
+    paramsType: [DataType.BigInt, DataType.BigInt, DataType.U8Array],
+    paramsValue: [-1n, 0n, member],
+  });
+  return ok !== 0 && member.readInt32LE() === 0;
+}
+
 const openProcess = (pid: number) =>
   call(
     "OpenProcess",

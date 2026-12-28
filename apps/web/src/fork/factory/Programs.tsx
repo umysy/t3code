@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/relative-time";
 import { part, plural, T, useGT, useLocale, useMessages } from "gt-react";
 import { memo, useSyncExternalStore, useState, type ReactNode } from "react";
+import { Switch } from "../../components/ui/switch";
 import { Button } from "../../components/ui/button";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -50,6 +51,7 @@ type Context = {
   threads: ReadonlyMap<ThreadId, string>;
 };
 export interface Actions {
+  switchFactory?: (enabled: boolean) => Promise<void>;
   keep: (input: ProgramKeepInput) => Promise<ProgramKeep>;
   close: (input: ProgramCloseInput) => Promise<ProgramDecideResult>;
   decide: (input: ProgramDecideInput) => Promise<ProgramDecideResult>;
@@ -74,6 +76,8 @@ function LiveLog({
 }
 export function LivePrograms(props: Context & { block?: Block }) {
   const { environmentId } = props;
+  const canSwitch = useAtomValue(serverEnvironment.programsSwitch.permissionAtom(environmentId));
+  const switchFactory = useAtomCommand(serverEnvironment.programsSwitch);
   const canKeep = useAtomValue(serverEnvironment.programsKeep.permissionAtom(environmentId));
   const canClose = useAtomValue(serverEnvironment.programsClose.permissionAtom(environmentId));
   const canDecide = useAtomValue(serverEnvironment.programsDecide.permissionAtom(environmentId));
@@ -88,6 +92,12 @@ export function LivePrograms(props: Context & { block?: Block }) {
     <SubscribedPrograms
       {...props}
       actions={{
+        ...(canSwitch
+          ? {
+              switchFactory: (enabled: boolean) =>
+                unwrap(switchFactory({ environmentId, input: { enabled } })),
+            }
+          : {}),
         ...(canKeep ? { keep: (input) => unwrap(keep({ environmentId, input })) } : {}),
         ...(canClose ? { close: (input) => unwrap(close({ environmentId, input })) } : {}),
         ...(canDecide ? { decide: (input) => unwrap(decide({ environmentId, input })) } : {}),
@@ -384,7 +394,24 @@ function CloseRequest({
     </div>
   );
 }
-export function Programs({
+type ProgramsProps = PanelProps & { snapshot: Sample; embedded?: boolean; collapsed?: boolean };
+export function Programs(props: ProgramsProps) {
+  const { snapshot, actions, embedded = false, collapsed } = props;
+  const off = typeof snapshot !== "string" && snapshot.coverage === "off";
+  return (
+    <>
+      {off ? (
+        !collapsed && <FactoryOff snapshot={snapshot} embedded={embedded} />
+      ) : (
+        <ProgramBody {...props} />
+      )}
+      {!collapsed && typeof snapshot !== "string" && (snapshot.factory || off) && (
+        <FactorySwitch enabled={!off} change={actions.switchFactory} />
+      )}
+    </>
+  );
+}
+function ProgramBody({
   environmentId,
   projects,
   threads,
@@ -393,7 +420,7 @@ export function Programs({
   renderLog,
   embedded = false,
   collapsed = false,
-}: PanelProps & { snapshot: Sample; embedded?: boolean; collapsed?: boolean }) {
+}: ProgramsProps) {
   const gt = useGT();
   const [confirm, setConfirm] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -434,9 +461,8 @@ export function Programs({
     setBusy(false);
   });
   if (collapsed) return null;
-  if (typeof snapshot === "string" || snapshot.coverage !== "ready") {
+  if (typeof snapshot === "string" || snapshot.coverage !== "ready")
     return <Unavailable status={typeof snapshot === "string" ? snapshot : snapshot.coverage} />;
-  }
   const programs = snapshot.programs;
   const groups = programGroups(programs);
   const asked = new Map<string, ProgramRequest[]>();
@@ -583,7 +609,10 @@ const firstSamples = Atom.family((ids: readonly EnvironmentId[]) =>
     const results = new Map<EnvironmentId, boolean>();
     for (const environmentId of ids) {
       const sample = get(serverEnvironment.programsLive({ environmentId, input: {} }));
-      if (sample._tag === "Success" && sample.value.coverage === "ready")
+      if (
+        sample._tag === "Success" &&
+        (sample.value.coverage === "ready" || sample.value.coverage === "off")
+      )
         results.set(environmentId, needs(sample.value).waiting);
     }
     return results;
@@ -675,9 +704,9 @@ function Unavailable({
           : gt`Checking computer usage…`;
   if (name === undefined)
     return (
-      <p role="status" className="text-muted-foreground">
+      <span role="status" className="text-muted-foreground">
         {description}
-      </p>
+      </span>
     );
   return (
     <div role="status" className="py-2.5 ps-8 pe-3 text-xs text-muted-foreground">
@@ -713,13 +742,17 @@ function ComputerPanel({
   ...props
 }: PanelProps & { block: Block; snapshot: Sample }) {
   const gt = useGT();
-  if (typeof snapshot === "string" || snapshot.coverage !== "ready")
+  if (
+    typeof snapshot === "string" ||
+    (snapshot.coverage !== "ready" && snapshot.coverage !== "off" && !snapshot.factory)
+  )
     return (
       <Unavailable
         name={block.name}
         status={typeof snapshot === "string" ? snapshot : snapshot.coverage}
       />
     );
+  const off = snapshot.coverage === "off";
   const { requests, left, soon, waiting } = needs(snapshot);
   const open = block.choice ?? block.initial ?? waiting;
   const count = snapshot.programs.length;
@@ -733,37 +766,47 @@ function ComputerPanel({
       >
         <span aria-hidden>{open ? "▾" : "▸"}</span>
         <bdi className="truncate font-semibold">{block.name}</bdi>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {memoryLabel(snapshot.programs, snapshot.unreadSessions, gt)}
-        </span>
+        {snapshot.coverage === "ready" && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {memoryLabel(snapshot.programs, snapshot.unreadSessions, gt)}
+          </span>
+        )}
         <span className="col-span-2 col-start-2 text-xs text-muted-foreground">
-          {requests > 0 && (
-            <span className="font-medium text-warning-foreground">{gt`${{ requests }} waiting for your decision`}</span>
-          )}
-          {left > 0 && (
-            <>
-              {requests > 0 && " · "}
-              <span className="font-medium text-foreground">{gt`${{ left }} left open`}</span>
-            </>
-          )}
-          {soon > 0 && (
-            <>
-              {requests + left > 0 && " · "}
-              {gt`${{ soon }} closing soon`}
-            </>
-          )}
-          {snapshot.unreadSessions > 0 ? (
-            <>
-              {waiting && " · "}
-              {gt`Sessions that could not be read: ${snapshot.unreadSessions}`}
-            </>
+          {off ? (
+            <OffLabel automatic={snapshot.factory?.by === "t3"} />
+          ) : snapshot.coverage !== "ready" ? (
+            <Unavailable status={snapshot.coverage} />
           ) : (
-            !waiting && (
-              <>
-                {gt`Nothing needs you`} ·{" "}
-                {gt`${plural({ count }, { one: part`${{ count }} program`, other: part`${{ count }} programs` })}`}
-              </>
-            )
+            <>
+              {requests > 0 && (
+                <span className="font-medium text-warning-foreground">{gt`${{ requests }} waiting for your decision`}</span>
+              )}
+              {left > 0 && (
+                <>
+                  {requests > 0 && " · "}
+                  <span className="font-medium text-foreground">{gt`${{ left }} left open`}</span>
+                </>
+              )}
+              {soon > 0 && (
+                <>
+                  {requests + left > 0 && " · "}
+                  {gt`${{ soon }} closing soon`}
+                </>
+              )}
+              {snapshot.unreadSessions > 0 ? (
+                <>
+                  {waiting && " · "}
+                  {gt`Sessions that could not be read: ${snapshot.unreadSessions}`}
+                </>
+              ) : (
+                !waiting && (
+                  <>
+                    {gt`Nothing needs you`} ·{" "}
+                    {gt`${plural({ count }, { one: part`${{ count }} program`, other: part`${{ count }} programs` })}`}
+                  </>
+                )
+              )}
+            </>
           )}
         </span>
       </button>
@@ -771,5 +814,81 @@ function ComputerPanel({
         <Programs {...props} embedded collapsed={!open} snapshot={snapshot} />
       </div>
     </>
+  );
+}
+
+function OffLabel({ automatic }: { automatic: boolean }) {
+  const gt = useGT();
+  return automatic ? (
+    <span className="font-medium text-warning-foreground">{gt`Turned itself off`}</span>
+  ) : (
+    gt({ context: "Factory on this computer" })`Off`
+  );
+}
+function FactoryOff({ snapshot, embedded }: { snapshot: ProgramSnapshot; embedded: boolean }) {
+  const gt = useGT();
+  const locale = useLocale();
+  const automatic = snapshot.factory?.by === "t3";
+  const time = new Date(snapshot.factory?.since ?? snapshot.sampledAt).toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const reason = snapshot.factory?.reason;
+  const message = !automatic
+    ? gt`T3 runs without the factory here. Agents cannot see or close programs.`
+    : reason === "sampling"
+      ? gt`It could not read programs for a minute, so T3 turned it off at ${time}.`
+      : reason === "crashes"
+        ? gt`T3 stopped twice just after the factory started, so it turned the factory off at ${time}.`
+        : reason === "state"
+          ? gt`T3 could not read the factory settings, so it turned the factory off at ${time}.`
+          : gt`The factory could not start, so T3 turned it off at ${time}.`;
+  return (
+    <div className="space-y-2 pt-2 text-xs text-muted-foreground">
+      {!embedded && <OffLabel automatic={automatic} />}
+      <p>{message}</p>
+    </div>
+  );
+}
+function FactorySwitch({
+  enabled,
+  change,
+}: {
+  enabled: boolean;
+  change: Actions["switchFactory"];
+}) {
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!change) return null;
+  const label = gt`Run the factory on this computer`;
+  return (
+    <div className="space-y-2 border-t pt-2 text-xs text-foreground">
+      {failed && (
+        <p
+          role="status"
+          className="rounded-lg bg-muted p-2 text-xs wrap-anywhere"
+        >{gt`Could not complete the action. Check the connection and try again.`}</p>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        {label}
+        <Switch
+          aria-label={label}
+          checked={enabled}
+          disabled={pending}
+          onCheckedChange={async (value) => {
+            setPending(true);
+            setFailed(false);
+            try {
+              await change(value);
+            } catch {
+              setFailed(true);
+            } finally {
+              setPending(false);
+            }
+          }}
+        />
+      </div>
+    </div>
   );
 }

@@ -113,6 +113,7 @@ import {
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
 import {
+  FactorySwitch,
   ProgramCliInput,
   ProgramCliReply,
   ProgramCliLog,
@@ -818,6 +819,14 @@ class EnvironmentProgramsHttpApi extends HttpApiGroup.make("programs")
     HttpApiEndpoint.get("snapshot", "/api/programs", {
       headers: OptionalBearerHeaders,
       success: Schema.Struct({ ...ProgramSnapshot.fields, ...ProgramTitles }),
+      error: EnvironmentOrchestrationSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("switchFactory", "/api/programs/switch", {
+      headers: OptionalBearerHeaders,
+      payload: FactorySwitch,
+      success: Schema.Literals(["ok", "denied", "failed"]),
       error: EnvironmentOrchestrationSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

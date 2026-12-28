@@ -22,48 +22,52 @@ export function sessionGuard(
     sessionId: string,
     threadId: ThreadId | undefined,
     release: Effect.Effect<A, E, R>,
+    reserve: (check: Effect.Effect<boolean>) => Effect.Effect<boolean> = (check) => check,
   ) =>
     Effect.acquireUseRelease(
-      locked(
-        Effect.gen(function* () {
-          if (releasing.has(sessionId)) return false;
-          const relevant = (p: Observation) =>
-            p.sessionId === sessionId &&
-            (!threadId || p.owner.kind !== "command" || p.owner.threadId === threadId);
-          const fallback = Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            return sampling.lastSeen.some(
-              (p) =>
-                relevant(p) && (closing.has(key(p.id)) || promised(promises().get(key(p.id)), now)),
-            );
-          });
-          const held = yield* Effect.gen(function* () {
-            const result = yield* sample();
-            if (result.coverage === "unsupported") return false;
-            const rows = (result.coverage === "ready" ? result.programs : sampling.lastSeen).filter(
-              relevant,
-            );
-            if (!rows.length) return false;
-            const records = yield* read;
-            if (result.coverage !== "ready" || result.unread?.has(sessionId))
-              return yield* fallback;
-            for (const p of rows) {
-              const f = yield* facts(p, records);
+      reserve(
+        locked(
+          Effect.gen(function* () {
+            if (releasing.has(sessionId)) return false;
+            const relevant = (p: Observation) =>
+              p.sessionId === sessionId &&
+              (!threadId || p.owner.kind !== "command" || p.owner.threadId === threadId);
+            const fallback = Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis;
-              if (f.owner.kind !== "command" || f.thread === "unknown") {
-                if (f.closing || promised(f.keep ?? undefined, now)) return true;
-              } else if (holdsSession(f, now)) return true;
-            }
-            return false;
-          }).pipe(
-            bounded,
-            Effect.catchCause(() => fallback),
-          );
-          if (held) return false;
-          releasing.add(sessionId);
-          return true;
-        }),
-      ),
+              return sampling.lastSeen.some(
+                (p) =>
+                  relevant(p) &&
+                  (closing.has(key(p.id)) || promised(promises().get(key(p.id)), now)),
+              );
+            });
+            const held = yield* Effect.gen(function* () {
+              const result = yield* sample();
+              if (result.coverage === "unsupported") return false;
+              const rows = (
+                result.coverage === "ready" ? result.programs : sampling.lastSeen
+              ).filter(relevant);
+              if (!rows.length) return false;
+              const records = yield* read;
+              if (result.coverage !== "ready" || result.unread?.has(sessionId))
+                return yield* fallback;
+              for (const p of rows) {
+                const f = yield* facts(p, records);
+                const now = yield* Clock.currentTimeMillis;
+                if (f.owner.kind !== "command" || f.thread === "unknown") {
+                  if (f.closing || promised(f.keep ?? undefined, now)) return true;
+                } else if (holdsSession(f, now)) return true;
+              }
+              return false;
+            }).pipe(
+              bounded,
+              Effect.catchCause(() => fallback),
+            );
+            if (held) return false;
+            releasing.add(sessionId);
+            return true;
+          }),
+        ),
+      ).pipe(Effect.catchDefect(() => Effect.succeed(true))),
       (reserved): Effect.Effect<A | "retry", E, R> =>
         reserved ? release : Effect.succeed("retry" as const),
       (reserved) =>

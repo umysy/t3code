@@ -99,6 +99,8 @@ it.effect(
 
 it.live("accepts only direct short CLI sessions and ignores the actor in the body", () =>
   Effect.gen(function* () {
+    let who: "agent" | "user" | "unknown" = "agent";
+    let switches = 0;
     const memory = memorySource([{ ...commandFixture, sessionId: "test" }]);
     const service = yield* Programs.make({
       source: {
@@ -107,6 +109,8 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
           Effect.sync(() => {
             expect(peer.clientPort).toBeGreaterThan(0);
             expect(peer.serverPort).toBeGreaterThan(0);
+            if (who === "user") return { kind: "user" } as const;
+            if (who === "unknown") return { kind: "unknown", why: "process" } as const;
             return { kind: "agent", threadId: ThreadId.make("reviewer") } as const;
           }),
       },
@@ -114,6 +118,10 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
       thread: () => Effect.succeed({ state: "idle" }),
       investigate: () => Effect.succeed(ThreadId.make("other")),
     });
+    service.switchFactory = () =>
+      Effect.sync(() => {
+        switches++;
+      });
     let subject = "desktop",
       minutes = 2,
       operate = false;
@@ -162,6 +170,11 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
             asUser: true,
           }),
         });
+      const toggle = () =>
+        client.post("/api/programs/switch", {
+          body: HttpBody.jsonUnsafe({ enabled: false, actor: { kind: "user" } }),
+        });
+      expect((yield* toggle()).status).toBe(403);
       expect((yield* named()).status).toBe(403);
       expect((yield* post()).status).toBe(403);
       operate = true;
@@ -182,6 +195,12 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
         document: { value: { actor: { kind: "agent" }, result: { kind: "asked" } } },
       });
       expect(memory.programs.size).toBe(1);
+      expect(yield* (yield* toggle()).json).toBe("denied");
+      who = "unknown";
+      expect(yield* (yield* toggle()).json).toBe("denied");
+      who = "user";
+      expect(yield* (yield* toggle()).json).toBe("ok");
+      expect(switches).toBe(1);
     }).pipe(
       Effect.provide(
         HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(

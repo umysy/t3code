@@ -22,7 +22,8 @@ import {
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ProgramPrompt } from "./program.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ProgramPrompt, recoveryTerminal } from "./program.ts";
 import { runCliWith } from "../binCli.ts";
 
 const titles = {
@@ -81,6 +82,8 @@ const setup = Effect.fn("test.program")(function* (running = true) {
               };
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(response)));
     }
+    if (request.url.endsWith("/switch"))
+      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json("ok")));
     if (request.url.endsWith("/manage"))
       return Effect.succeed(
         HttpClientResponse.fromWeb(request, Response.json(replies.shift() ?? {})),
@@ -106,7 +109,7 @@ const setup = Effect.fn("test.program")(function* (running = true) {
         process.exitCode = previous;
       }
     });
-  return { run, fail, data, calls, replies };
+  return { run, fail, data, calls, replies, baseDir };
 });
 const layer = Layer.mergeAll(
   NodeCrypto.layer,
@@ -431,4 +434,42 @@ it.effect(
         expect.stringContaining("Workshop expired"),
       ]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("allows only local recovery off without a server and requires a server for on", () =>
+  Effect.gen(function* () {
+    const { run, fail, baseDir } = yield* setup(false);
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const state = path.join(baseDir, "userdata", "fork", "factory.json");
+    yield* fail("on");
+    yield* fail("off").pipe(Effect.provideService(recoveryTerminal, () => false));
+    yield* fail("off").pipe(
+      Effect.provideService(HostProcess.Environment, { T3CODE_THREAD_ID: "agent" }),
+    );
+    expect(yield* fs.exists(state)).toBe(false);
+    yield* run("off");
+    expect(JSON.parse(yield* fs.readFileString(state))).toMatchObject({
+      enabled: false,
+      by: "user",
+    });
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(HostProcess.Platform, "win32"),
+    Effect.provideService(recoveryTerminal, () => true),
+    Effect.provide(layer),
+  ),
+);
+it.effect("sends local switch commands and explains the off state", () =>
+  Effect.gen(function* () {
+    const { run, fail, calls, data } = yield* setup();
+    yield* run("off");
+    data.snapshot = { ...snapshotFixture, coverage: "off" };
+    yield* fail("log");
+    yield* run("on");
+    expect(calls).toEqual([{ enabled: false }, { enabled: true }]);
+    expect((yield* TestConsole.errorLines).join(" ")).toContain(
+      "The factory is off on this computer.",
+    );
+  }).pipe(Effect.provide(layer)),
 );

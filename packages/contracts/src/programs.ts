@@ -129,11 +129,23 @@ export const ProgramRequest = Schema.Struct({
 });
 export type ProgramRequest = typeof ProgramRequest.Type;
 
+export const factoryOffMessage =
+  "The factory is off on this computer. The user can turn it on on the Factory page.";
+export const FactoryState = Schema.Struct({
+  enabled: Schema.Boolean,
+  since: IsoDateTime,
+  by: Schema.Literals(["user", "t3"]),
+  reason: Schema.Literals(["manual", "state", "startup", "sampling", "crashes"]),
+});
+export type FactoryState = typeof FactoryState.Type;
+export const FactorySwitch = Schema.Struct({ enabled: Schema.Boolean });
+
 export const ProgramSnapshot = Schema.Struct({
   sampledAt: IsoDateTime,
   unreadSessions: NonNegativeInt.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   /** `unsupported`: this server cannot tell what agents started, which is not the same as nothing. */
-  coverage: Schema.Literals(["ready", "starting", "failed", "unsupported"]),
+  coverage: Schema.Literals(["ready", "starting", "failed", "unsupported", "off"]),
+  factory: Schema.optionalKey(FactoryState),
   programs: Schema.Array(Program),
   projects: Schema.Array(ProjectUse),
   requests: Schema.Array(ProgramRequest),

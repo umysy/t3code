@@ -1,5 +1,5 @@
 import { BackgroundCommands } from "../../fork/BackgroundCommands.ts";
-import { shellReader } from "../../fork/programs/evidence.ts";
+import { factoryActive, registerReader } from "../../fork/programs/evidence.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -2009,15 +2009,11 @@ export const makeClaudeQueryRunner = (
             };
       const unit = launch?.unit;
       if (unit && !input.untracked)
-        agentScope.registerShellReader?.(
-          unit,
-          input.providerSessionId,
-          shellReader("CLAUDECODE", () => ({
-            nativeThread: sessionId || null,
-            backgroundCommands: input.backgroundCommands,
-            threadId: input.threadId ?? null,
-          })),
-        );
+        registerReader(agentScope, unit, input.providerSessionId, "CLAUDECODE", () => ({
+          nativeThread: sessionId || null,
+          backgroundCommands: input.backgroundCommands,
+          threadId: input.threadId ?? null,
+        }));
       let startedStdio = false;
       const stopper = createScopeStopper(agentScope, unit);
       const stopScope =
@@ -16881,9 +16877,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const backgroundCommands = new BackgroundCommands();
+          const hooks = yield* AgentScope;
+          const backgroundCommands = factoryActive(hooks)
+            ? new BackgroundCommands(Date.now, () => factoryActive(hooks))
+            : undefined;
           const queryOptions = makeClaudeQueryOptions({
-            onPrompt: backgroundCommands.onPrompt,
+            ...(backgroundCommands ? { onPrompt: backgroundCommands.onPrompt } : {}),
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -16967,7 +16966,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
-                  backgroundCommands,
+                  ...(backgroundCommands ? { backgroundCommands } : {}),
                   mcpSession,
                   ...(canRetryMcp &&
                     stalledMcpServers.size > 0 && {
@@ -17088,7 +17087,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (shouldResume) {
             yield* markOpenedNativeThread(nativeThreadId);
           }
-          backgroundCommands.bind(
+          backgroundCommands?.bind(
             (thread) =>
               !context.stopping &&
               context.nativeThreadId === thread &&
@@ -17260,7 +17259,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // Before the exit waits for the lock or a transcript, a new process can already report them.
             Effect.ensuring(
               Effect.sync(() => {
-                backgroundCommands.clear();
+                backgroundCommands?.clear();
                 if (context.stopping) return;
                 for (const [taskId, { task }] of Ref.getUnsafe(sessionSubagentsByTaskId)) {
                   if (task.status === "running") crashedSubagentIds.add(taskId);

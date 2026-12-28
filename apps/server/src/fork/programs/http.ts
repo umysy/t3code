@@ -1,3 +1,9 @@
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import * as ProcessRunner from "../../processRunner.ts";
+import type { CliPeer } from "./ports.ts";
+import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { isLoopbackPeerRequest } from "../../auth/utils.ts";
@@ -39,13 +45,49 @@ const cliPeer = Effect.gen(function* () {
       : null;
   return peer;
 });
+// Recovery must not load the process inspector that may have crashed the server.
+export const recoveryUser = Effect.fn("Factory.recoveryUser")(
+  function* (peer: CliPeer) {
+    const jobs = (yield* AgentScope).windowsJobs;
+    if (!jobs || (yield* HostProcess.Platform) !== "win32") return false;
+    const runner = yield* ProcessRunner.make();
+    const command = windowsSystem32Path(yield* HostProcess.Environment, "netstat.exe");
+    const host = peer.ipv6 ? "[::1]" : "127.0.0.1";
+    const owner = Effect.gen(function* () {
+      const output = yield* runner.run({
+        command,
+        args: ["-ano", "-p", peer.ipv6 ? "tcpv6" : "tcp"],
+        timeout: "5 seconds",
+      });
+      if (output.code !== 0 || output.stdoutTruncated) return null;
+      const rows = output.stdout
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/))
+        .filter(
+          ([protocol, local, remote]) =>
+            protocol === "TCP" &&
+            local === host + ":" + peer.clientPort &&
+            remote === host + ":" + peer.serverPort,
+        );
+      return rows.length === 1 ? Number(rows[0]?.[4]) : null;
+    });
+    const pid = yield* owner;
+    if (!pid || jobs().some((job) => !job.pids || job.pids.includes(pid))) return false;
+    return (yield* owner) === pid && jobs().every((job) => job.pids && !job.pids.includes(pid));
+  },
+  Effect.catchCause(() => Effect.succeed(false)),
+);
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "programs",
   Effect.fnUntraced(function* (handlers) {
     const programs = yield* Programs.ProgramService;
     const { withTitles } = programs;
-    const context = yield* Effect.context<Effect.Services<ReturnType<typeof onComputer>>>();
+    const context =
+      yield* Effect.context<
+        Effect.Services<ReturnType<typeof onComputer> | ReturnType<typeof recoveryUser>>
+      >();
     return handlers
       .handle(
         "computer",
@@ -65,6 +107,23 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* withTitles(yield* programs.snapshot);
+        }),
+      )
+      .handle(
+        "switchFactory",
+        Effect.fn("environment.programs.switch")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          const peer = yield* cliPeer;
+          if (!peer) return "denied" as const;
+          const user =
+            (yield* programs.snapshot).coverage === "off"
+              ? yield* recoveryUser(peer).pipe(Effect.provide(context))
+              : (yield* programs.identify(peer)).kind === "user";
+          if (!user) return "denied" as const;
+          return yield* programs.switchFactory({ kind: "user" }, args.payload.enabled).pipe(
+            Effect.as("ok" as const),
+            Effect.catchCause(() => Effect.succeed("failed" as const)),
+          );
         }),
       )
       .handle(
@@ -88,4 +147,16 @@ export const layer = HttpApiBuilder.group(
         }),
       );
   }),
+).pipe(
+  Layer.catchCause((cause) =>
+    HttpApiBuilder.group(EnvironmentHttpApi, "programs", (handlers) => {
+      const unavailable = () => failEnvironmentInternal("internal_error", cause);
+      return handlers
+        .handle("snapshot", unavailable)
+        .handle("computer", unavailable)
+        .handle("manage", unavailable)
+        .handle("switchFactory", unavailable)
+        .handle("log", unavailable);
+    }),
+  ),
 );
