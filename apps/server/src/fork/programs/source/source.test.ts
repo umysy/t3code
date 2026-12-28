@@ -10,8 +10,8 @@ import type { WindowsAgentJob } from "@t3tools/shared/AgentScope";
 import { windowsKillJob } from "../../../process/windowsJob.ts";
 import { shellReader } from "../evidence.ts";
 import { nativeWindows, type Native } from "./native.ts";
-import { windowsSource } from "./source.ts";
-import { normalize, sizes } from "./disk.ts";
+import { windowsSource, sum } from "./source.ts";
+import { normalize, sizes, folderUsage } from "./disk.ts";
 
 const message = (child: NodeChildProcess.ChildProcess) =>
   new Promise<{ ready: number; exited: number }>((resolve, reject) => {
@@ -122,6 +122,7 @@ async function setup() {
     inherited: false,
     agent: "codex",
   };
+  let handles = 0;
   const api: Native = {
     ...native,
     acquire(pid, terminate) {
@@ -133,8 +134,13 @@ async function setup() {
       }
       const h = native.acquire(pid, terminate);
       if (!h) return null;
+      handles++;
       return {
         ...h,
+        close: () => {
+          handles--;
+          h.close();
+        },
         mark: (thread) => (pid === id && flags.inherited ? false : h.mark(thread)),
         inspect() {
           const row = h.inspect();
@@ -202,7 +208,20 @@ async function setup() {
     if (s.coverage !== "ready") throw Error("Sample unavailable");
     return s.programs;
   };
-  return { id, api, names, source, jobs, flags, cleanup, send, sample };
+  return {
+    id,
+    api,
+    names,
+    source,
+    jobs,
+    flags,
+    cleanup,
+    send,
+    sample,
+    get handles() {
+      return handles;
+    },
+  };
 }
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Only real Windows can create these jobs.
 describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
@@ -218,6 +237,20 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       const command = first.find((p) => p.id.pid === a)!;
       expect(command.owner).toMatchObject({ kind: "command", threadId: "one" });
       expect(command.cpuPercent).toBeNull();
+      expect(sum([command, { ...command, cpuPercent: 5 }], "cpuPercent")).toBe(5);
+      expect(sum([command], "cpuPercent")).toBeNull();
+      const before = f.handles;
+      await run(f.source.end(command.id, Effect.die("revalidation failure")));
+      expect(f.handles).toBe(before);
+      const broken = windowsSource(
+        f.api,
+        f.jobs,
+        () => Effect.die("project failure"),
+        1,
+        () => Effect.succeed([]),
+      );
+      expect((await run(broken.source.sample)).coverage).toBe("failed");
+      expect(f.handles).toBe(before);
       expect(command.memoryBytes).toBeGreaterThan(0);
       expect(command.listening).toBe(true);
       expect(first.find((p) => p.id.pid === b)?.owner).toMatchObject({
@@ -550,6 +583,34 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       f.cleanup();
     }
   });
+  it.effect("isolates disk failures and stops on the last viewer", () =>
+    Effect.gen(function* () {
+      let stops = 0,
+        updates = 0;
+      const folders = folderUsage("fixture", async () => ({
+        update() {
+          updates++;
+          throw new Error("worker unavailable");
+        },
+        finished: () => undefined,
+        stop: async () => {
+          stops++;
+        },
+      }));
+      expect(folders.snapshot(["fixture"])).toBeUndefined();
+      expect(updates).toBe(0);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tick = yield* folders.watch;
+          yield* tick;
+          yield* Effect.scoped(Effect.asVoid(folders.watch));
+          expect(stops).toBe(0);
+          expect(updates).toBe(1);
+        }),
+      );
+      expect(stops).toBe(1);
+    }),
+  );
   it("skips junctions and nested roots, records unreadable roots, and restores sizes", async () => {
     const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "programs-"));
     const root = NodePath.join(temp, "root"),
@@ -561,7 +622,9 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
         [bad, ...args],
         { windowsHide: true, stdio: "ignore" },
       );
-    const paths = [root, child, bad];
+    const link = NodePath.join(temp, "link");
+    const missing = NodePath.join(temp, "missing");
+    const paths = [root, child, bad, NodePath.join(link, "child"), missing];
     const disk = await sizes(temp);
     try {
       await NodeFSP.mkdir(bad);
@@ -571,18 +634,36 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       await NodeFSP.writeFile(NodePath.join(root, "one"), "123");
       await NodeFSP.writeFile(NodePath.join(child, "two"), "12345");
       await NodeFSP.symlink(root, NodePath.join(root, "loop"), "junction");
-      const get = disk.update(paths, 1800000000000);
+      await NodeFSP.symlink(root, link, "junction");
+      const now = 1800000000000;
+      const get = disk.update(paths, now);
+      const running = disk.finished();
+      disk.update([...paths, NodePath.join(temp, "added")], now);
+      expect(disk.finished()).toBe(running);
       await disk.finished();
       expect(get(root)).toMatchObject({ bytes: 3, partial: false });
       expect(get(child)).toMatchObject({ bytes: 5, partial: false });
-      expect(get(bad)?.partial).toBe(true);
+      expect(get(bad)).toBeNull();
+      expect(get(NodePath.join(link, "child"))).toBeNull();
+      expect(get(missing)).toBeNull();
+      await NodeFSP.mkdir(missing);
+      disk.update(paths, now + 60000);
+      await disk.finished();
+      expect(get(missing)?.bytes).toBe(0);
       await disk.stop();
       const next = await sizes(temp);
       try {
         expect(next.update(paths, Date.parse(get(root)!.measuredAt))(normalize(root))).toEqual(
           get(root),
         );
+        await next.finished();
+        expect(next.update([root, child], Date.parse(get(root)!.measuredAt))(child)).toEqual(
+          get(child),
+        );
         expect(next.finished()).toBeUndefined();
+        const merged = next.update([root], Date.parse(get(root)!.measuredAt));
+        await next.finished();
+        expect(merged(root)?.bytes).toBe(8);
       } finally {
         await next.stop();
       }

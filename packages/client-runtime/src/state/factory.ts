@@ -1,11 +1,9 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { ProgramSnapshot, ProjectUse } from "@t3tools/contracts/programs";
-import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
-import { resolveThreadLastVisitedAt } from "../../components/Sidebar.logic";
-
+import type { EnvironmentThreadShell } from "./models.ts";
+import { resolveThreadListRowStatus } from "./threadStatus.ts";
+import { scopedThreadKey, scopeThreadRef } from "../environment/index.ts";
+import type { EnvironmentId, ProjectId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { Program, ProgramSnapshot, ProjectUse } from "@t3tools/contracts/programs";
+import type { ProgressSnapshot } from "@t3tools/contracts/factory";
 export type Pose = "work" | "ask" | "bad" | "done" | "sleep";
 export type Worker = Pick<
   EnvironmentThreadShell,
@@ -16,20 +14,20 @@ export type Worker = Pick<
   pose: Pose;
   progress: string | null;
 };
-export type Group = Pick<
-  SidebarProjectSnapshot,
-  "projectKey" | "displayName" | "memberProjectRefs"
->;
+export type Group = {
+  projectKey: string;
+  displayName: string;
+  memberProjectRefs: readonly { environmentId: EnvironmentId; projectId: ProjectId }[];
+};
 export type Office = { key: string; name: string; workers: Worker[] };
 export function toWorker(
   thread: EnvironmentThreadShell,
-  visits: Readonly<Record<string, string>>,
+  lastVisitedAt: string | undefined,
   midnight: number,
 ): Worker | null {
   if (thread.archivedAt !== null) return null;
   const { environmentId, id, title, projectId, lineage, delegatedFrom, latestRun } = thread;
   const key = scopedThreadKey(scopeThreadRef(environmentId, id));
-  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]);
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   let pose: Pose;
   switch (status) {
@@ -142,9 +140,14 @@ export function usageRows(snapshot: ProgramSnapshot, projects: ReadonlyMap<Proje
   const active: ProjectUse[] = [],
     quiet: ProjectUse[] = [];
   for (const id of new Set([...projects.keys(), ...rows.keys(), ...running])) {
-    const row = rows.get(id) ?? { projectId: id, cpuPercent: null, memoryBytes: null, disk: null };
-    if (snapshot.unreadSessions > 0) active.push({ ...row, cpuPercent: null, memoryBytes: null });
-    else if (running.has(id) || (row.memoryBytes ?? 0) > 0 || (row.cpuPercent ?? 0) > 0)
+    const row = rows.get(id) ?? {
+      projectId: id,
+      partial: false,
+      cpuPercent: null,
+      memoryBytes: null,
+      disk: null,
+    };
+    if (row.partial || running.has(id) || (row.memoryBytes ?? 0) > 0 || (row.cpuPercent ?? 0) > 0)
       active.push(row);
     else quiet.push(row);
   }
@@ -181,4 +184,69 @@ export function orderRows(
     }
   }
   return held;
+}
+
+export function progressBatches(
+  threads: readonly EnvironmentThreadShell[],
+  live: ReadonlySet<EnvironmentId>,
+) {
+  const groups = new Map<EnvironmentId, RunId[]>();
+  const current = new Map<string, RunId>();
+  for (const t of threads) {
+    const id = t.runtime?.activeRunId;
+    if (!id || t.archivedAt !== null || !live.has(t.environmentId)) continue;
+    const group = groups.get(t.environmentId) ?? [];
+    group.push(id);
+    groups.set(t.environmentId, group);
+    current.set(scopedThreadKey(scopeThreadRef(t.environmentId, t.id)), id);
+  }
+
+  const batches = [];
+  for (const [environmentId, ids] of groups) {
+    ids.sort();
+    for (let offset = 0; offset < ids.length; offset += 1000)
+      batches.push({ environmentId, input: { runIds: ids.slice(offset, offset + 1000) } });
+  }
+  return { current, batches };
+}
+export function progressCounts(
+  current: ReadonlyMap<string, RunId>,
+  snapshots: readonly { environmentId: EnvironmentId; rows: ProgressSnapshot }[],
+) {
+  const results = new Map<string, string>();
+  for (const { environmentId, rows } of snapshots) {
+    for (const row of rows) {
+      const key = scopedThreadKey(scopeThreadRef(environmentId, row.threadId));
+      if (current.get(key) === row.runId && row.total > 0)
+        results.set(key, row.done + "/" + row.total);
+    }
+  }
+  return results;
+}
+export const quiet = (p: Program) => p.state === "protected" || p.owner.kind !== "command";
+export function programGroups(programs: readonly Program[]) {
+  const rank = {
+    "left-open": 0,
+    "closing-soon": 1,
+    kept: 2,
+    unknown: 3,
+    "in-use": 4,
+    protected: 5,
+  };
+  const bySize = (a: Program, b: Program) => (b.memoryBytes ?? -1) - (a.memoryBytes ?? -1);
+  const main = programs
+    .filter((p) => !quiet(p) && p.state !== "in-use")
+    .sort((a, b) => rank[a.state] - rank[b.state]);
+  const folded = {
+    active: programs.filter((p) => !quiet(p) && p.state === "in-use").sort(bySize),
+    protected: programs.filter(quiet).sort(bySize),
+  };
+  return { main, folded };
+}
+
+export function bytes(value: number | null, unknown: string) {
+  if (value === null) return unknown;
+  if (value === 0) return "0 B";
+  const i = Math.min(4, Math.floor(Math.log2(value) / 10));
+  return Number((value / 1024 ** i).toFixed(1)) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
 }

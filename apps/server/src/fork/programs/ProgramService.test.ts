@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { waitsForBackground } from "./thread.ts";
+import * as Stream from "effect/Stream";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   commandFixture,
@@ -9,6 +11,7 @@ import {
 import * as P from "@t3tools/contracts/programs";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -20,6 +23,7 @@ import { make } from "./ProgramService.ts";
 import * as Source from "./source/index.ts";
 import { key, type Dependencies, type Observation } from "./ports.ts";
 
+const decodeProject = Schema.decodeEffect(P.ProjectUse);
 const decodeSnapshot = Schema.decodeEffect(P.ProgramSnapshot);
 const isSnapshot = Schema.is(P.ProgramSnapshot);
 const isLog = Schema.is(P.ProgramLogResult);
@@ -54,6 +58,248 @@ const request = Effect.fn("test.request")(function* (s: Effect.Success<ReturnTyp
   return result.request;
 });
 describe("ProgramService", () => {
+  it("ignores unattended commands and scheduled jobs but waits for agent work", () => {
+    expect(
+      waitsForBackground([
+        { taskId: "shell", kind: "command" },
+        { taskId: "claude-session-cron:x", kind: "command" },
+        { taskId: "claude-scheduled-wakeup", kind: "background_task" },
+        { taskId: "pull-request-watch:x", kind: "monitor", awaited: true },
+        { taskId: "watch", kind: "monitor" },
+      ]),
+    ).toBe(false);
+    for (const kind of ["subagent", "background_task"] as const)
+      expect(waitsForBackground([{ taskId: "workflow", kind }])).toBe(true);
+    expect(waitsForBackground([{ taskId: "build", kind: "command", awaited: true }])).toBe(true);
+  });
+  it.effect("reads a thread once and retains the known part of one affected project", () =>
+    Effect.gen(function* () {
+      const row = snapshotFixture.projects[0]!;
+      const q = { ...p, id: { ...p.id, pid: 123 } };
+      const clean = { ...row, projectId: ProjectId.make("unaffected") };
+      let reads = 0;
+      const s = yield* setup({
+        thread: () =>
+          Effect.sync(() => {
+            reads++;
+            return { state: "idle" as const };
+          }),
+        source: {
+          ...memorySource([]).source,
+          sample: Effect.succeed({
+            coverage: "ready",
+            programs: [p, q],
+            unread: new Set(["lost"]),
+            unreadProjects: new Map([["lost", row.projectId]]),
+          }),
+          projectUse: () => Effect.succeed([row, clean]),
+        },
+      });
+      expect(reads).toBe(1);
+      expect((yield* s.service.snapshot).projects).toEqual([{ ...row, partial: true }, clean]);
+      const { partial: _, ...old } = row;
+      expect((yield* decodeProject(old)).partial).toBe(false);
+    }),
+  );
+  it.effect("watches disk only inside the stream scope", () =>
+    Effect.gen(function* () {
+      let active = 0;
+      const s = yield* setup({
+        source: {
+          ...memorySource([]).source,
+          watchDisk: Effect.acquireRelease(
+            Effect.sync(() => {
+              active++;
+              return Effect.void;
+            }),
+            () =>
+              Effect.sync(() => {
+                active--;
+              }),
+          ),
+        },
+      });
+      expect(active).toBe(0);
+      yield* Stream.runForEach(Stream.take(s.service.subscribe, 1), () =>
+        Effect.sync(() => {
+          expect(active).toBe(1);
+        }),
+      );
+      expect(active).toBe(0);
+    }),
+  );
+  it.effect("logs consecutive failures only on a state change", () =>
+    Effect.gen(function* () {
+      let broken = false;
+      const logs: unknown[] = [];
+      const s = yield* setup({
+        source: {
+          ...memorySource([]).source,
+          sample: Effect.sync(() =>
+            broken
+              ? { coverage: "failed" as const, cause: new Error("read failure") }
+              : { coverage: "ready" as const, programs: [] },
+          ),
+        },
+      });
+      const refresh = s.service.refresh().pipe(
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Error") logs.push(message);
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
+      );
+      for (const state of [true, true, false, true]) {
+        broken = state;
+        yield* refresh;
+      }
+      expect(logs).toHaveLength(2);
+    }),
+  );
+  it.effect("returns the authorized result after the ordinary round deadline", () =>
+    Effect.gen(function* () {
+      const m = memorySource([p]);
+      const s = yield* setup({
+        source: {
+          ...m.source,
+          end: (id, check) =>
+            m.source.end(id, check).pipe(Effect.tap(() => Effect.sleep("6 seconds"))),
+        },
+      });
+      const run = yield* Effect.forkChild(s.user.close({ program: p.id }));
+      yield* TestClock.adjust("7 seconds");
+      expect(yield* Fiber.join(run)).toEqual({ kind: "closed" });
+    }),
+  );
+  it.effect("reuses a proposal and respects a decline for an hour", () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const id = yield* request(s);
+      expect(yield* request(s)).toBe(id);
+      yield* s.user.decide({ request: id, approve: false });
+      expect((yield* Effect.flip(s.other.close(close))).code).toBe("request-declined");
+      yield* TestClock.adjust("1 hour");
+      expect(yield* request(s)).not.toBe(id);
+    }),
+  );
+  it.effect("releases a failed intent and accepts a user click without a reason", () =>
+    Effect.gen(function* () {
+      const store = memoryStore();
+      let fail = true;
+      const s = yield* setup({
+        store: {
+          ...store,
+          begin: (...args) =>
+            fail
+              ? Effect.fail(new P.ProgramError({ code: "failed", message: "disk" }))
+              : store.begin(...args),
+        },
+      });
+      yield* Effect.flip(s.user.close(close));
+      expect(yield* s.service.guardIdle(p.sessionId, undefined, Effect.succeed("free"))).toBe(
+        "free",
+      );
+      fail = false;
+      expect(yield* s.user.close({ program: p.id })).toEqual({ kind: "closed" });
+      expect((yield* s.service.log({})).entries[0]?.action).toMatchObject({
+        reason: "Closed by user",
+      });
+    }),
+  );
+  it.effect(
+    "backs off, lets other programs pass and releases the session after three attempts",
+    () =>
+      Effect.gen(function* () {
+        const q = { ...p, id: { ...p.id, pid: 123 } };
+        const m = memorySource([p, q]);
+        let attempts = 0;
+        const store = memoryStore();
+        const source = {
+          ...m.source,
+          end: ((id, check) =>
+            id.pid === p.id.pid
+              ? Effect.as(
+                  Effect.tap(check, () =>
+                    Effect.sync(() => {
+                      attempts++;
+                    }),
+                  ),
+                  { kind: "incomplete" as const, left: 1 },
+                )
+              : m.source.end(id, check)) satisfies Dependencies["source"]["end"],
+        };
+        const s = yield* setup({ source, store });
+        yield* s.user.keep(keep);
+        yield* s.user.keep({ ...keep, program: q.id });
+        yield* TestClock.adjust("11 minutes");
+        yield* s.service.refresh();
+        yield* TestClock.adjust("5 seconds");
+        yield* s.service.refresh();
+        expect(m.programs.has(key(q.id))).toBe(false);
+        expect(attempts).toBe(1);
+        yield* TestClock.adjust("25 seconds");
+        yield* s.service.refresh();
+        yield* TestClock.adjust("119 seconds");
+        yield* s.service.refresh();
+        expect(attempts).toBe(2);
+        yield* TestClock.adjust("1 second");
+        yield* s.service.refresh();
+        expect(yield* s.service.guardIdle(p.sessionId, undefined, Effect.succeed("free"))).toBe(
+          "free",
+        );
+        const again = yield* setup({ store, source });
+        yield* TestClock.adjust("20 minutes");
+        yield* again.service.refresh();
+        expect(attempts).toBe(3);
+        expect(
+          (yield* store.log({})).entries.filter(
+            (e) => e.action.kind === "close" && e.action.reason.includes("stopped"),
+          ),
+        ).toHaveLength(1);
+      }),
+  );
+  it.effect.each(["slow", "write"])("keeps a known close through a %s failure", (mode) =>
+    Effect.gen(function* () {
+      const m = memorySource([p]);
+      const store = memoryStore();
+      let broken = false;
+      const s = yield* setup({
+        store: {
+          ...store,
+          write: (...changes) =>
+            broken
+              ? Effect.fail(new P.ProgramError({ code: "failed", message: "disk" }))
+              : store.write(...changes),
+        },
+        source: {
+          ...m.source,
+          end: (id, check) =>
+            m.source
+              .end(id, check)
+              .pipe(Effect.tap(() => (mode === "slow" ? Effect.sleep("6 seconds") : Effect.void))),
+        },
+      });
+      yield* s.user.keep(keep);
+      yield* TestClock.adjust("11 minutes");
+      broken = mode === "write";
+      const fiber = yield* Effect.forkChild(s.service.refresh());
+      yield* TestClock.adjust("7 seconds");
+      yield* Fiber.join(fiber);
+      broken = false;
+      yield* s.service.refresh();
+      const log = (yield* store.log({})).entries;
+      expect(log.filter((e) => e.action.kind === "ended")).toHaveLength(0);
+      expect(
+        log.filter((e) => e.action.kind === "close" && e.action.result.kind === "closed"),
+      ).toHaveLength(1);
+    }),
+  );
+
   it.effect("releases unrelated and unpromised sessions with disabled history", () =>
     Effect.gen(function* () {
       const store = memoryStore();
@@ -70,6 +316,11 @@ describe("ProgramService", () => {
       });
       const check = (id: string) => s.service.guardIdle(id, undefined, Effect.succeed("released"));
       broken = true;
+      yield* s.service.refresh();
+      expect((yield* s.service.snapshot).programs[0]).toMatchObject({
+        state: "unknown",
+        memoryBytes: p.memoryBytes,
+      });
       expect(yield* check("other")).toBe("released");
       expect(yield* check("shared")).toBe("released");
       broken = false;
@@ -174,7 +425,7 @@ describe("ProgramService", () => {
         const s = yield* setup({
           source: {
             ...memory.source,
-            sample: Effect.suspend(() =>
+            sample: Effect.suspend((): Dependencies["source"]["sample"] =>
               stalled && stage === "sample" ? Effect.never : memory.source.sample,
             ),
             projectUse: () => (stalled && stage === "projects" ? Effect.never : Effect.succeed([])),
@@ -456,7 +707,7 @@ describe("ProgramService", () => {
         const s = yield* setup({
           source: {
             ...m.source,
-            sample: Effect.suspend(() =>
+            sample: Effect.suspend((): Dependencies["source"]["sample"] =>
               unread
                 ? Effect.succeed({
                     coverage: "ready" as const,
@@ -512,7 +763,7 @@ describe("ProgramService", () => {
         const s = yield* setup({
           source: {
             ...m.source,
-            sample: Effect.suspend(() =>
+            sample: Effect.suspend((): Dependencies["source"]["sample"] =>
               gap
                 ? Effect.succeed({
                     coverage: "ready" as const,

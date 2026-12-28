@@ -7,10 +7,23 @@ import { progressQuery } from "./query.ts";
 
 export function factoryProgress(sql: SqlClient.SqlClient, { runIds }: ProgressInput) {
   if (!runIds.length) return Stream.succeed<ProgressSnapshot>([]);
+  let failed = false;
   const read = sql
     .unsafe<ProgressSnapshot[number]>(progressQuery, [JSON.stringify([...new Set(runIds)])])
-    .pipe(Effect.orElseSucceed((): ProgressSnapshot => []));
+    .pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          failed = false;
+        }),
+      ),
+      Effect.catchCause((cause) => {
+        if (failed) return Effect.succeed(null);
+        failed = true;
+        return Effect.as(Effect.logWarning("Cannot read Factory progress", cause), null);
+      }),
+    );
   return Stream.fromEffectSchedule(read, Schedule.spaced("3 seconds")).pipe(
+    Stream.filter((value): value is ProgressSnapshot => value !== null),
     Stream.changesWith(
       (a, b) =>
         a.length === b.length &&

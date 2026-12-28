@@ -13309,7 +13309,6 @@
   "4152f702419cb043": "Esta acción no está permitida.",
   "f578921efc5b9e2f": "No se pudo completar la acción. Comprueba la conexión e inténtalo de nuevo.",
   "ab9fafe96517e0dd": "Propietario desconocido",
-  "09d074968b93a36d": "Cerrado desde Fábrica",
   "9b171f6e03fa9868": ["Abierto desde hace ", ["_gt_1"]],
   "2eba61fe82160331": ["¿Cerrar ", ["_gt_1"], "? Quien lo esté usando podría desconectarse."],
   "351fe2f7f7062a62": ["¿Cerrar ", ["_gt_1"], "?"],

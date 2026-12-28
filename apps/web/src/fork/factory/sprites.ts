@@ -1,4 +1,4 @@
-import type { Pose } from "./floor";
+import type { Pose } from "@t3tools/client-runtime/state/factory";
 
 // Two-frame desks adapted from DevDesk. Native text and focus targets live outside the canvas.
 export function paint(canvas: HTMLCanvasElement, key: string, pose: Pose, helper: boolean) {

@@ -33,7 +33,7 @@ export const snapshotFixture: ProgramSnapshot = {
       listening: null,
     },
   ],
-  projects: [{ projectId, cpuPercent: null, memoryBytes: 134217728, disk: null }],
+  projects: [{ projectId, partial: false, cpuPercent: null, memoryBytes: 134217728, disk: null }],
   requests: [
     {
       id: "request",

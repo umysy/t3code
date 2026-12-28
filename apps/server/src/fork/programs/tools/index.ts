@@ -13,6 +13,7 @@ const advice = {
   "not-found": "Program gone. Refresh t3_program_list.",
   unsupported: "This server cannot inspect programs.",
   "not-allowed": "Use your own local thread and respect user keeps. Only the user can approve.",
+  "request-declined": "The user declined this request. Leave the program running.",
   "request-over": "Request over. Check t3_program_log.",
   "not-an-investigation": "Only the investigating thread can report a finding.",
   failed: "Program operation failed. Check t3_program_log before retrying.",

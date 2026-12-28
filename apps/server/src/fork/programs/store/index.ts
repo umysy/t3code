@@ -10,17 +10,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { withCause } from "../operations.ts";
 import { ServerConfig } from "../../../config.ts";
 import {
   key,
   type Change,
   type Entry,
   type ProgramStore,
+  type Retry,
   type Records,
-  type Sample,
-  type Observation,
 } from "../ports.ts";
 
+import { ended, nextRetry, exhausted, stoppedReason } from "../rules.ts";
 const observation = Schema.Struct({
   id: P.ProgramId,
   owner: P.ProgramOwner,
@@ -38,15 +39,19 @@ const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(P.ProgramRe
 const decodeEntry = Schema.decodeUnknownSync(Schema.fromJsonString(P.ProgramLogEntry));
 const encodeObservation = Schema.encodeSync(Schema.fromJsonString(observation));
 const encodeEntry = Schema.encodeSync(Schema.fromJsonString(P.ProgramLogEntry));
-const unavailable = () =>
-  new P.ProgramError({
-    code: "failed",
-    message: "Program history unavailable. No close can start without a durable record.",
-  });
+
+const unavailable = (cause?: unknown) =>
+  withCause(
+    new P.ProgramError({
+      code: "failed",
+      message: "Program history unavailable. No close can start without a durable record.",
+    }),
+    cause,
+  );
 const attempt = <A>(run: () => A) => Effect.try({ try: run, catch: unavailable });
-export interface History extends ProgramStore {
-  readonly previous: Effect.Effect<readonly Entry[], P.ProgramError>;
-}
+const decodeRetry = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ attempts: Schema.Number, after: Schema.Number })),
+);
 
 const schema = `
 CREATE TABLE history(seq INTEGER PRIMARY KEY AUTOINCREMENT, program TEXT NOT NULL,
@@ -76,7 +81,7 @@ function transaction<A>(db: NodeSqlite.DatabaseSync, run: () => A) {
   }
 }
 
-function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): History {
+function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): ProgramStore {
   db.exec("PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF; PRAGMA locking_mode=EXCLUSIVE");
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
   if (version !== 0 && version !== 1 && version !== 2) throw new Damaged();
@@ -95,12 +100,16 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
     transaction(db, () => db.exec(schema));
   }
   const read = (): Records => {
+    const retries = new Map<string, Retry>();
+    const declined = new Map<string, number>();
     const keeps = new Map<string, P.ProgramKeep>();
     const requests = new Map<string, P.ProgramRequest>();
     const investigations = new Map<ThreadId, typeof observation.Type>();
     for (const row of db.prepare("SELECT kind,id,program,data FROM pins").all()) {
       const id = String(row.id);
       if (row.kind === "keep" && id === row.program) keeps.set(id, decodeKeep(row.data));
+      else if (row.kind === "retry" && id === row.program) retries.set(id, decodeRetry(row.data));
+      else if (row.kind === "declined") declined.set(id, Number(row.data));
       else if (row.kind === "request") {
         const r = decodeRequest(row.data);
         if (r.id !== id || key(r.program) !== row.program) throw new Damaged();
@@ -111,7 +120,7 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
         investigations.set(ThreadId.make(id), p);
       } else throw new Damaged();
     }
-    return { keeps, requests, investigations };
+    return { retries, declined, keeps, requests, investigations };
   };
   const previous = () =>
     db
@@ -141,6 +150,12 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
   };
   // Pinned programs don't consume the 10,000 unpinned slots. Within 90 days, decisions come first.
   const prune = (time: number) => {
+    db.prepare("DELETE FROM pins WHERE kind='declined' AND CAST(data AS INTEGER)<=?").run(time);
+    db.prepare(`DELETE FROM pins WHERE kind='investigation' AND NOT EXISTS
+     (SELECT 1 FROM active WHERE active.program=pins.program) AND NOT EXISTS
+     (SELECT 1 FROM history WHERE history.program=pins.program AND at>=?)`).run(
+      time - 90 * 86400000,
+    );
     db.prepare(`DELETE FROM history WHERE at < ? AND NOT EXISTS
       (SELECT 1 FROM pins WHERE pins.program=history.program)`).run(time - 90 * 86400000);
     if (Number(db.prepare("SELECT count(*) AS n FROM history").get()?.n) <= limit) return;
@@ -148,6 +163,16 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
       SELECT seq FROM history WHERE NOT EXISTS (SELECT 1 FROM pins WHERE pins.program=history.program)
       ORDER BY deliberate DESC, seq DESC LIMIT -1 OFFSET ?)`).run(limit);
   };
+  function saveRetry(k: string, retry: Retry) {
+    if (exhausted(retry.attempts))
+      db.prepare("DELETE FROM pins WHERE kind IN ('keep','retry') AND id=?").run(k);
+    else
+      db.prepare("INSERT OR REPLACE INTO pins VALUES('retry',?,?,?)").run(
+        k,
+        k,
+        JSON.stringify(retry),
+      );
+  }
   let records = transaction(db, () => {
     try {
       const initial = read();
@@ -157,11 +182,22 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
         const entry = decodeEntry(row.data);
         if (key(entry.program) !== row.program || entry.action.kind !== "close")
           throw new Damaged();
+        // A crash after the intent has an unknown outcome and consumes an attempt.
+        const id = key(entry.program);
+        const keep = initial.keeps.get(id);
+        if (entry.actor.kind === "t3" && keep?.by === "user" && keep.afterwards === "close") {
+          const retry = nextRetry(initial.retries.get(id)?.attempts ?? 0, now);
+          saveRetry(id, retry);
+          if (exhausted(retry.attempts)) {
+            append({ ...entry, action: { ...entry.action, reason: stoppedReason } }, now);
+            continue;
+          }
+        }
         append(entry, now);
       }
       if (intents.length) db.exec("DELETE FROM intents");
       prune(now);
-      return initial;
+      return read();
     } catch (error) {
       if (error instanceof Error && !("errcode" in error)) throw new Damaged();
       throw error;
@@ -179,7 +215,7 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
   const activate = db.prepare("INSERT OR REPLACE INTO active VALUES(?,?)");
   const pin = db.prepare("INSERT OR REPLACE INTO pins VALUES(?,?,?,?)");
   const apply = (
-    { entry, request, removeRequest, investigation, intent }: Change,
+    { entry, request, removeRequest, investigation, intent, retry, declined }: Change,
     time: number,
   ) => {
     const { action, program } = entry;
@@ -191,16 +227,21 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
     )
       throw unavailable();
     const data = append(entry, time);
-    const ended =
-      action.kind === "ended" ||
-      (action.kind === "close" &&
-        (action.result.kind === "closed" || action.result.kind === "already-ended"));
     let dirty = false;
-    if (ended) {
+    if (ended(action)) {
       removeActive.run(k);
       dirty = unpin.run(k).changes !== 0;
     } else if (action.kind !== "explained" && action.kind !== "investigation")
       activate.run(k, data);
+    if (action.kind === "kept") db.prepare("DELETE FROM pins WHERE kind='retry' AND id=?").run(k);
+    if (retry) {
+      saveRetry(k, retry);
+      dirty = true;
+    }
+    if (declined) {
+      pin.run("declined", declined.id, k, String(declined.until));
+      dirty = true;
+    }
     if (action.kind === "kept") pin.run("keep", k, k, JSON.stringify(action.keep));
     if (request) pin.run("request", request.id, k, JSON.stringify(request));
     if (removeRequest) forget(removeRequest);
@@ -220,7 +261,7 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
             for (const item of changes) if (apply(item, time)) dirty = true;
             if (forgetId) dirty = forget(forgetId).changes !== 0 || dirty;
             if (due) prune(time);
-            return dirty ? read() : records;
+            return dirty || due ? read() : records;
           });
           pending = due ? 0 : count;
         }),
@@ -283,7 +324,7 @@ function initialize(db: NodeSqlite.DatabaseSync, now: number, limit: number): Hi
 }
 
 const failed = Effect.fail(unavailable());
-const disabled: History = {
+const disabled: ProgramStore = {
   read: failed,
   previous: failed,
   log: () => failed,
@@ -311,7 +352,7 @@ export const open = Effect.fn("ProgramStore.open")(
       },
       catch: (error) => {
         const code = error instanceof Error && "errcode" in error ? Number(error.errcode) & 255 : 0;
-        return isDamaged(error) || [1, 11, 26].includes(code) ? new Damaged() : unavailable();
+        return isDamaged(error) || [1, 11, 26].includes(code) ? new Damaged() : unavailable(error);
       },
     });
     const connection = yield* Effect.acquireRelease(
@@ -334,12 +375,17 @@ export const open = Effect.fn("ProgramStore.open")(
     );
     return connection.store;
   },
-  Effect.catchCause(() =>
-    Effect.as(Effect.logError("Cannot open program history. Closing is disabled."), disabled),
+  Effect.catchCause((cause) =>
+    Effect.as(
+      Effect.logError("Cannot open program history. Closing is disabled.", cause),
+      disabled,
+    ),
   ),
 );
 
-class Database extends Context.Service<Database, History>()("t3/fork/programs/store/Database") {}
+class Database extends Context.Service<Database, ProgramStore>()(
+  "t3/fork/programs/store/Database",
+) {}
 const layer = Layer.effect(
   Database,
   ServerConfig.pipe(Effect.flatMap((config) => open(config.stateDir))),
@@ -354,23 +400,4 @@ export const make = Effect.gen(function* () {
   return Context.get(context, Database);
 });
 
-export const restore = Effect.fn("ProgramStore.restore")(function* (
-  store: ProgramStore & Partial<Pick<History, "previous">>,
-  sample: Extract<Sample, { coverage: "ready" }>,
-  at: string,
-  previous: Map<string, Observation>,
-) {
-  if (!store.previous) return;
-  const live = new Map(sample.programs.map((p) => [key(p.id), p]));
-  const ended: Change[] = [];
-  for (const entry of yield* store.previous) {
-    const id = key(entry.program);
-    const current = live.get(id);
-    if (current) previous.set(id, current);
-    else if (!sample.unread?.size)
-      ended.push({
-        entry: { ...entry, at, actor: { kind: "t3" }, action: { kind: "ended" } },
-      });
-  }
-  yield* store.write(...ended);
-});
+export { reconcile as restore } from "../history.ts";

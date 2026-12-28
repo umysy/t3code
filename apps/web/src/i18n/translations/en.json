@@ -12775,7 +12775,6 @@
   "4152f702419cb043": "This action is not allowed.",
   "f578921efc5b9e2f": "Could not complete the action. Check the connection and try again.",
   "ab9fafe96517e0dd": "Owner unknown",
-  "09d074968b93a36d": "Closed from Factory",
   "9b171f6e03fa9868": ["Left open for ", ["_gt_1"]],
   "2eba61fe82160331": ["Close ", ["_gt_1"], "? Anyone using it may be disconnected."],
   "351fe2f7f7062a62": ["Close ", ["_gt_1"], "?"],

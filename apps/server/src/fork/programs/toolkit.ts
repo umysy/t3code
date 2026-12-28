@@ -46,7 +46,7 @@ export const ProgramToolkit = Toolkit.make(
     ...shared,
     description:
       "Close commands you started when finished. Closing another thread's command requires user approval.",
-    parameters: P.ProgramCloseInput,
+    parameters: Schema.Struct({ program: P.ProgramId, reason: P.ProgramRequest.fields.reason }),
     success: Answer,
   }).annotate(Tool.Destructive, true),
   Tool.make("t3_program_explain", {

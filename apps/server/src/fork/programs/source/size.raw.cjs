@@ -22,11 +22,11 @@ const queue = workerData.paths.map((root) => ({
   handle: null,
 }));
 const record = Buffer.alloc(592);
-function safe(dir) {
+function safe(dir, root) {
   const parts = [];
   for (let p = dir; ; p = path.dirname(p)) {
     parts.push(p);
-    if (path.dirname(p) === p) break;
+    if (dir !== root || path.dirname(p) === p) break;
   }
   for (const p of parts.reverse()) {
     const flags = attributes(path.toNamespacedPath(p));
@@ -39,13 +39,17 @@ function step(task) {
   if (task.handle === null) {
     const dir = task.dirs.pop();
     task.dir = dir;
-    if (!safe(dir)) {
+    if (!safe(dir, task.root)) {
+      if (dir === task.root) task.bytes = null;
       task.partial = true;
       return;
     }
     const h = first(path.toNamespacedPath(path.join(dir, "*")), record);
     if (h === -1 || h === -1n) {
-      if (error() !== 2) task.partial = true;
+      if (error() !== 2) {
+        task.partial = true;
+        if (dir === task.root) task.bytes = null;
+      }
       return;
     }
     task.handle = h;
@@ -68,7 +72,7 @@ function turn() {
   const t = queue.shift();
   if (!t) return;
   const start = performance.now();
-  for (let i = 0; i < 128 && (t.handle !== null || t.dirs.length); i++) {
+  for (let i = 0; i < 1024 && (t.handle !== null || t.dirs.length); i++) {
     step(t);
     if (performance.now() - start >= 4) break;
   }
@@ -78,7 +82,7 @@ function turn() {
     t.last = start;
   }
   if (!done) queue.push(t);
-  if (queue.length) setTimeout(turn, 40);
+  if (queue.length) setImmediate(turn);
 }
 parentPort.on("message", () => {
   for (const t of queue) if (t.handle !== null) close(t.handle);

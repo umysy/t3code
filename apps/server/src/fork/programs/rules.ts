@@ -1,5 +1,7 @@
 import type {
   ProgramActor,
+  ProgramAction,
+  ProgramCloseResult,
   ProgramKeep,
   ProgramOwner,
   ProgramState,
@@ -80,4 +82,15 @@ export function mayKeep(actor: ProgramActor, facts: ProgramFacts, now: number): 
 export function holdsSession(facts: ProgramFacts, now: number): boolean {
   if (facts.owner.kind !== "command") return false;
   return facts.closing || keepHolds(facts.keep, now) || programState(facts, now) === "closing-soon";
+}
+
+export const finished = (result: ProgramCloseResult) =>
+  result.kind === "closed" || result.kind === "already-ended";
+export const ended = (action: ProgramAction) =>
+  action.kind === "ended" || (action.kind === "close" && finished(action.result));
+const retryDelays = [30_000, 120_000] as const;
+export const stoppedReason = "Automatic close stopped after three attempts. Please close manually.";
+export const exhausted = (attempts: number) => attempts > retryDelays.length;
+export function nextRetry(previous: number, now: number) {
+  return { attempts: previous + 1, after: now + (retryDelays[previous] ?? 0) };
 }

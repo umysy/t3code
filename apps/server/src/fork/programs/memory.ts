@@ -5,11 +5,13 @@ import * as Effect from "effect/Effect";
 import {
   key,
   type ProgramSource,
+  type Retry,
   type ProgramStore,
   type Observation,
   type Sample,
 } from "./ports.ts";
 
+import { ended, exhausted } from "./rules.ts";
 export function memorySource(initial: readonly Observation[]) {
   const programs = new Map(initial.map((p) => [key(p.id), p]));
   const source: ProgramSource = {
@@ -28,6 +30,9 @@ export function memorySource(initial: readonly Observation[]) {
 }
 
 export function memoryStore(): ProgramStore {
+  const retries = new Map<string, Retry>();
+  const declined = new Map<string, number>();
+  const active = new Map<string, P.ProgramLogEntry>();
   const keeps = new Map<string, P.ProgramKeep>();
   const requests = new Map<string, P.ProgramRequest>();
   const investigations = new Map<ThreadId, Observation>();
@@ -35,7 +40,8 @@ export function memoryStore(): ProgramStore {
   const intents = new Set<string>();
   let seq = 0;
   return {
-    read: Effect.sync(() => ({ keeps, requests, investigations })),
+    previous: Effect.sync(() => [...active.values()]),
+    read: Effect.sync(() => ({ retries, declined, keeps, requests, investigations })),
     begin: () =>
       Effect.sync(() => {
         const id = SecureRandom.uuidV4Unsafe();
@@ -44,15 +50,32 @@ export function memoryStore(): ProgramStore {
       }),
     write: (...changes) =>
       Effect.sync(() => {
-        for (const { entry, request, removeRequest, investigation, intent } of changes) {
+        for (const {
+          entry,
+          request,
+          removeRequest,
+          investigation,
+          intent,
+          retry,
+          declined: cooldown,
+        } of changes) {
           const { action, program } = entry;
           if (action.kind === "kept") keeps.set(key(program), action.keep);
-          if (
-            action.kind === "ended" ||
-            (action.kind === "close" &&
-              (action.result.kind === "closed" || action.result.kind === "already-ended"))
-          )
-            keeps.delete(key(program));
+          const id = key(program);
+          if (ended(action)) {
+            keeps.delete(id);
+            active.delete(id);
+            for (const [rid, r] of requests) if (key(r.program) === id) requests.delete(rid);
+          } else if (action.kind !== "explained" && action.kind !== "investigation")
+            active.set(id, { ...entry, seq: seq + 1 });
+          if (ended(action) || action.kind === "kept") retries.delete(id);
+          if (retry) {
+            if (exhausted(retry.attempts)) {
+              keeps.delete(id);
+              retries.delete(id);
+            } else retries.set(id, retry);
+          }
+          if (cooldown) declined.set(cooldown.id, cooldown.until);
           if (request) requests.set(request.id, request);
           if (removeRequest) requests.delete(removeRequest);
           if (intent) intents.delete(intent);

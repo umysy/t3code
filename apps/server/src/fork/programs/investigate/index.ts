@@ -20,11 +20,15 @@ import * as Store from "../store/index.ts";
 import { threadReader } from "../thread.ts";
 import { investigationThreadId } from "./approval.ts";
 
-const failed = () =>
-  new P.ProgramError({
-    code: "failed",
-    message: "Could not start the program investigation. Check the project and its provider.",
-  });
+import { withCause } from "../operations.ts";
+const failed = (cause?: unknown) =>
+  withCause(
+    new P.ProgramError({
+      code: "failed",
+      message: "Could not start the program investigation. Check the project and its provider.",
+    }),
+    cause,
+  );
 const encodeAction = Schema.encodeSync(P.ProgramAction);
 export function message(
   p: Observation,
@@ -186,6 +190,6 @@ export const make = Effect.gen(function* () {
         }),
         Effect.mapError(failed),
       );
-    }).pipe(Effect.catchCause(() => Effect.fail(failed())));
+    }).pipe(Effect.catchCause((cause) => Effect.fail(failed(cause))));
   return investigate;
 });

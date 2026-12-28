@@ -1,10 +1,20 @@
+import { textDirection } from "@t3tools/shared/textDirection";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { resolveThreadLastVisitedAt } from "../../components/Sidebar.logic";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { progress, noProgress } from "./progress";
 import "./factory.css";
 import { T, useGT } from "gt-react";
-import { memo, useSyncExternalStore, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useSyncExternalStore,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -20,7 +30,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { liveShellEnvironmentIdsAtom } from "../../state/shell";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
-import { offices, toWorker, type Group, type Worker } from "./floor";
+import { offices, toWorker, type Group, type Worker } from "@t3tools/client-runtime/state/factory";
 import { paint } from "./sprites";
 import { LivePrograms } from "./Programs";
 import { subscribeVisibility, visible } from "./visibility";
@@ -76,12 +86,65 @@ const colors = {
   sleep: "text-muted-foreground",
 };
 
+const WorkerButton = memo(function WorkerButton({
+  workerKey,
+  id,
+  environmentId,
+  title,
+  pose,
+  label,
+  helper,
+  machine,
+  initial,
+  live,
+}: Pick<Worker, "id" | "environmentId" | "title" | "pose"> & {
+  workerKey: string;
+  label: string;
+  helper: boolean;
+  machine: string | undefined;
+  initial: string | null;
+  live: boolean;
+}) {
+  const navigate = useNavigate();
+  const count =
+    useAtomValue(live ? progress : noProgress, (counts) => counts.get(workerKey)) ?? initial;
+  return (
+    <button
+      type="button"
+      className="flex min-w-0 cursor-pointer flex-col items-center rounded-lg px-1 pb-1.5 text-xs hover:bg-background focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() =>
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams({
+            environmentId,
+            threadId: id,
+          }),
+        })
+      }
+    >
+      <Desk id={workerKey} pose={pose} helper={helper} />
+      <span
+        dir={textDirection(title || id)}
+        className="line-clamp-2 w-full wrap-anywhere font-medium"
+      >
+        {title || id}
+      </span>
+      <span className={colors[pose]}>
+        {label}
+        {count && " · " + count}
+      </span>
+      {machine && <span className="block truncate text-muted-foreground">{machine}</span>}
+    </button>
+  );
+});
+
 export function FactoryView({
   groups,
   workers,
   machines,
   notice,
   showCounts = true,
+  liveProgress = false,
   children,
 }: {
   groups: readonly Group[];
@@ -89,12 +152,31 @@ export function FactoryView({
   machines: ReadonlyMap<EnvironmentId, string>;
   notice?: ReactNode;
   showCounts?: boolean;
+  liveProgress?: boolean;
   children?: ReactNode;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
+
   const shown = useSyncExternalStore(subscribeMotion, motionEnabled);
   const { active, quiet } = offices(groups, workers);
+  const floor = useRef<HTMLDivElement>(null);
+  const moving = workers.some((w) => w.pose === "work" || w.pose === "ask");
+  // A continuously running transform wakes the compositor on every display frame,
+  // even with steps(2). Advance the paused sprites only on the two actual beats.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drive visible canvas animations outside React.
+  useEffect(() => {
+    if (!shown || !moving) return;
+    let beat = 0;
+    const timer = window.setInterval(() => {
+      beat++;
+      for (const animation of floor.current?.getAnimations({ subtree: true }) ?? []) {
+        if (animation instanceof CSSAnimation && animation.animationName === "factory-type") {
+          animation.currentTime = (beat % 4) * 425;
+        }
+      }
+    }, 425);
+    return () => window.clearInterval(timer);
+  }, [shown, moving]);
   const labels = {
     ask: gt`Needs you`,
     work: gt`Working`,
@@ -138,7 +220,10 @@ export function FactoryView({
                   <T>No activity today.</T>
                 </p>
               )}
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-3">
+              <div
+                ref={floor}
+                className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-3"
+              >
                 {active.map((room) => (
                   <article
                     key={room.key}
@@ -154,34 +239,19 @@ export function FactoryView({
                     </div>
                     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,88px),1fr))] gap-1 bg-muted/30 p-1.5 [background-image:linear-gradient(to_bottom,color-mix(in_srgb,currentColor_4%,transparent)_0_26px,color-mix(in_srgb,currentColor_10%,transparent)_26px_30px,transparent_30px),repeating-linear-gradient(to_bottom,transparent_0_11px,color-mix(in_srgb,currentColor_3%,transparent)_11px_12px)]">
                       {room.workers.map((w) => (
-                        <button
-                          type="button"
+                        <WorkerButton
                           key={w.key}
-                          className="flex min-w-0 cursor-pointer flex-col items-center rounded-lg px-1 pb-1.5 text-xs hover:bg-background focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
-                          onClick={() =>
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: buildThreadRouteParams({
-                                environmentId: w.environmentId,
-                                threadId: w.id,
-                              }),
-                            })
-                          }
-                        >
-                          <Desk id={w.key} pose={w.pose} helper={!!w.parent} />
-                          <span className="line-clamp-2 w-full wrap-anywhere font-medium">
-                            {w.title || w.id}
-                          </span>
-                          <span className={colors[w.pose]}>
-                            {labels[w.pose]}
-                            {w.progress && " · " + w.progress}
-                          </span>
-                          {machines.size > 1 && (
-                            <span className="block truncate text-muted-foreground">
-                              {machines.get(w.environmentId)}
-                            </span>
-                          )}
-                        </button>
+                          workerKey={w.key}
+                          id={w.id}
+                          environmentId={w.environmentId}
+                          title={w.title}
+                          pose={w.pose}
+                          label={labels[w.pose]}
+                          helper={!!w.parent}
+                          machine={machines.size > 1 ? machines.get(w.environmentId) : undefined}
+                          initial={w.progress}
+                          live={liveProgress}
+                        />
                       ))}
                     </div>
                   </article>
@@ -251,17 +321,21 @@ export function FactoryPage() {
   const unavailable = enabled.filter((e) => !live.has(e.environmentId));
   const midnight = useSyncExternalStore(watchDay, localMidnight);
   const shown = useSyncExternalStore(subscribeVisibility, visible);
-  const counts = useAtomValue(shown ? progress : noProgress);
+
   const workers: Worker[] = [];
   for (const thread of threads) {
     if (!live.has(thread.environmentId)) continue;
-    const worker = toWorker(thread, visits, midnight);
-    if (!worker) continue;
-    worker.progress = counts.get(worker.key) ?? null;
-    workers.push(worker);
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const worker = toWorker(
+      thread,
+      resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]),
+      midnight,
+    );
+    if (worker) workers.push(worker);
   }
   return (
     <FactoryView
+      liveProgress={shown}
       groups={groups.filter((g) => g.memberProjectRefs.some((r) => live.has(r.environmentId)))}
       workers={workers}
       machines={machines}

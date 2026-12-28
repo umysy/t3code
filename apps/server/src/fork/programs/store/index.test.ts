@@ -70,13 +70,41 @@ it.layer(NodeServices.layer)("program history", (it) => {
       });
     }),
   );
+  it.effect("counts interrupted automatic closes across restarts", () =>
+    Effect.gen(function* () {
+      const dir = yield* temp;
+      for (let attempt = 0; attempt < 3; attempt++)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const s = yield* open(dir);
+            if (!attempt)
+              yield* s.write({
+                entry: {
+                  ...entry,
+                  action: { kind: "kept", keep: { ...keep, afterwards: "close" } },
+                },
+              });
+            else expect((yield* s.read).retries.get(key(entry.program))?.attempts).toBe(attempt);
+            yield* s.begin(entry, "Agreed keep expired");
+          }),
+        );
+      const s = yield* open(dir);
+      expect((yield* s.read).keeps.size).toBe(0);
+      expect((yield* s.log({})).entries[0]?.action).toMatchObject({
+        kind: "close",
+        reason: expect.stringContaining("stopped"),
+      });
+    }),
+  );
   it.effect("rolls back the entire batch and keeps the last committed memory view", () =>
     Effect.gen(function* () {
       const s = yield* open(yield* temp);
       const before = yield* s.read;
       const kept = { entry: { ...entry, action: { kind: "kept", keep } } } as const;
       yield* s.write();
-      yield* Effect.flip(s.write(kept, { entry, intent: "missing" }));
+      const error = yield* Effect.flip(s.write(kept, { entry, intent: "missing" }));
+      expect(error.cause).toBeInstanceOf(Error);
+      expect(JSON.stringify(error)).not.toContain("cause");
       expect(yield* s.read).toBe(before);
       expect((yield* s.log({})).entries).toHaveLength(0);
       yield* s.write({ entry }, kept);
@@ -211,6 +239,27 @@ it.layer(NodeServices.layer)("program history", (it) => {
       const second = yield* open(dir);
       expect((yield* Effect.flip(second.begin(entry, "stop"))).code).toBe("failed");
       expect((yield* s.log({})).entries).toHaveLength(3);
+    }),
+  );
+  it.effect("expires investigation pins only after exit and retention", () =>
+    Effect.gen(function* () {
+      const s = yield* open(yield* temp, 2);
+      yield* s.write(
+        { entry },
+        {
+          entry: { ...entry, action: { kind: "investigation", threadId: investigator } },
+          investigation: observation,
+        },
+      );
+      const other = { ...entry, program: { ...entry.program, pid: 15 } };
+      yield* TestClock.adjust("91 days");
+      yield* s.write({ entry: other });
+      expect((yield* s.read).investigations.size).toBe(1);
+      yield* s.write({ entry: { ...entry, action: { kind: "ended" } } });
+      expect((yield* s.read).investigations.size).toBe(1);
+      yield* TestClock.adjust("91 days");
+      yield* s.write({ entry: other });
+      expect((yield* s.read).investigations.size).toBe(0);
     }),
   );
   it.effect("pins whole histories across count and age limits until the last pin goes", () =>

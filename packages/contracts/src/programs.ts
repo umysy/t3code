@@ -88,6 +88,7 @@ export const Program = Schema.Struct({
 export type Program = typeof Program.Type;
 
 export const ProjectUse = Schema.Struct({
+  partial: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   projectId: ProjectId,
   cpuPercent: Schema.NullOr(Schema.Number),
   memoryBytes: Schema.NullOr(NonNegativeInt),
@@ -206,7 +207,10 @@ export const ProgramKeepInput = Schema.Union([
 ]);
 export type ProgramKeepInput = typeof ProgramKeepInput.Type;
 
-export const ProgramCloseInput = Schema.Struct({ program: ProgramId, reason: Purpose });
+export const ProgramCloseInput = Schema.Struct({
+  program: ProgramId,
+  reason: Schema.optionalKey(Purpose),
+});
 export type ProgramCloseInput = typeof ProgramCloseInput.Type;
 
 export const ProgramDecideInput = Schema.Struct({
@@ -236,6 +240,7 @@ export class ProgramError extends Schema.TaggedError<ProgramError>()("ProgramErr
     "unsupported",
     "not-allowed",
     "request-over",
+    "request-declined",
     "not-an-investigation",
     "failed",
   ]),

@@ -1,9 +1,28 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import {
+  isOrchestrationV2WorkActive,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES as activeStatuses,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+  type PendingBackgroundWorkTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+
+export function waitsForBackground(tasks: readonly PendingBackgroundWorkTask[] = []) {
+  return backgroundWorkHoldsCompletion(
+    tasks.filter(
+      (t) =>
+        !isPullRequestWatchTask(t) &&
+        t.taskId !== "claude-scheduled-wakeup" &&
+        !t.taskId.startsWith("claude-session-cron:"),
+    ),
+  );
+}
 export const threadReader = (store: ProjectionStoreV2["Service"]) =>
   Effect.fn("Programs.thread")(
     function* (id: ThreadId) {
@@ -11,7 +30,7 @@ export const threadReader = (store: ProjectionStoreV2["Service"]) =>
         id,
         ["runs", "subagents", "runtimeRequests"],
         {
-          runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+          runStatuses: activeStatuses,
           includeLatestRun: true,
           runtimeRequestStatuses: ["pending"],
         },
@@ -30,10 +49,8 @@ export const threadReader = (store: ProjectionStoreV2["Service"]) =>
         shell.activityRunStatus ||
         shell.pendingRuntimeRequest ||
         runtimeRequests.length ||
-        shell.pendingBackgroundTasks?.length ||
-        runs.some((r) =>
-          ["queued", "preparing", "starting", "running", "waiting"].includes(r.status),
-        )
+        waitsForBackground(shell.pendingBackgroundTasks) ||
+        runs.some((r) => activeStatuses.some((status) => status === r.status))
       )
         return { state: "busy" as const };
       return {

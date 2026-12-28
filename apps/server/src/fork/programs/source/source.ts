@@ -14,9 +14,7 @@ import {
 import type { Handle, Native, Row, Proof } from "./native.ts";
 
 // A failed process read can still leave a usable membership list. A missing list proves nothing.
-export type ReadySample = Extract<Sample, { coverage: "ready" }> & {
-  readonly unreadPids?: ReadonlyMap<string, ReadonlySet<number> | null>;
-};
+type ReadySample = Extract<Sample, { coverage: "ready" }>;
 type Member = Row & { handle: Handle };
 interface Command extends Proof {
   id: ProgramId;
@@ -31,7 +29,7 @@ interface Group {
   valid: boolean;
 }
 type Jobs = () => readonly WindowsAgentJob[];
-type Projects = (ids: ThreadId[]) => Effect.Effect<ReadonlyMap<ThreadId, ProjectId> | null>;
+type Projects<E> = (ids: ThreadId[]) => Effect.Effect<ReadonlyMap<ThreadId, ProjectId> | null, E>;
 const failed = { coverage: "failed" } as const;
 const incomplete = (left: number | null): EndResult => ({ kind: "incomplete", left });
 const identity = ({ pid, startTimeMs }: Row) => ({ pid, startTimeMs });
@@ -47,19 +45,20 @@ const same = (a: Command, b: Command) =>
   a.project === b.project &&
   key(a.id) === key(b.id);
 export function sum(rows: readonly Observation[], field: "memoryBytes" | "cpuPercent") {
+  if (rows.length && rows.every((row) => row[field] === null)) return null;
   let total = 0;
   for (const row of rows) {
     const value = row[field];
-    if (value === null) return null;
+    if (value === null) continue;
     total += value;
   }
   return field === "cpuPercent" ? Math.min(100, total) : total;
 }
 
-export function windowsSource(
+export function windowsSource<E>(
   native: Native,
   jobs: Jobs,
-  projects: Projects,
+  projects: Projects<E>,
   cores: number,
   projectUse: ProgramSource["projectUse"],
 ) {
@@ -83,9 +82,9 @@ export function windowsSource(
           if (job.agent === "codex" && job.roots.includes(pid)) failedRoots.add(job.unit);
           continue;
         }
+        opened.add(handle);
         if (job.agent === "codex" && job.roots.includes(pid) && !handle.mark(null))
           failedRoots.add(job.unit);
-        opened.add(handle);
         const row = handle.inspect();
         if (row && row.pid === pid && row.startTimeMs > 0) members.set(pid, { ...row, handle });
       }
@@ -104,13 +103,19 @@ export function windowsSource(
   );
   const sample = Effect.gen(function* (): Effect.gen.Return<Sample> {
     const opened = new Set<Handle>();
-    try {
+    return yield* Effect.gen(function* (): Effect.gen.Return<Sample> {
       const ids = new Set<ThreadId>();
       const unread = new Set<string>();
+      const lostThreads = new Map<string, ThreadId>();
       const unreadPids = new Map<string, Set<number> | null>();
       function unreadJob(job: WindowsAgentJob) {
         const session = job.sessionId ?? job.unit;
         unread.add(session);
+        if (!job.shared && job.threadId) {
+          const tid = ThreadId.make(job.threadId);
+          ids.add(tid);
+          lostThreads.set(session, tid);
+        }
         const existing = unreadPids.get(session);
         if (!job.pids || existing === null) {
           unreadPids.set(session, null);
@@ -169,7 +174,9 @@ export function windowsSource(
           owners.set(pid, session);
         }
       for (const { job } of data) if (unread.has(job.sessionId ?? job.unit)) unreadJob(job);
-      const byThread = yield* projects([...ids]);
+      const lookup = yield* Effect.result(projects([...ids]));
+      if (lookup._tag === "Failure") return { ...failed, cause: lookup.failure };
+      const byThread = lookup.success;
       if (!byThread) return failed;
       const now = yield* Clock.currentTimeNanos;
       const elapsed = Number(now - last) / 100;
@@ -389,16 +396,27 @@ export function windowsSource(
       previous = current;
       last = now;
       lastMs = measuredMs;
+      const unreadProjects = new Map<string, ProjectId>();
+      for (const [session, thread] of lostThreads) {
+        const project = byThread.get(thread);
+        if (project) unreadProjects.set(session, project);
+      }
       const result: ReadySample = {
         coverage: "ready",
         programs,
-        ...(unread.size ? { unread, unreadPids } : {}),
+        ...(unread.size
+          ? { unread, unreadPids, ...(unreadProjects.size ? { unreadProjects } : {}) }
+          : {}),
       };
       return result;
-    } finally {
-      for (const h of opened) h.close();
-    }
-  }).pipe(Effect.catchCause(() => Effect.succeed(failed)));
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          for (const h of opened) h.close();
+        }),
+      ),
+    );
+  }).pipe(Effect.catchCause((cause) => Effect.succeed({ ...failed, cause })));
   const end = Effect.fn("Programs.windowsEnd")(
     function* (id: ProgramId, revalidate: Effect.Effect<boolean>): Effect.fn.Return<EndResult> {
       const k = key(id);
@@ -421,7 +439,7 @@ export function windowsSource(
         )
           return incomplete(group.members.length);
         const targets = new Map<Member, Handle>();
-        try {
+        const outcome = yield* Effect.gen(function* (): Effect.gen.Return<EndResult | undefined> {
           for (const row of group.members) {
             if (/^conhost\.exe$/i.test(row.name)) continue;
             const h = native.acquire(row.pid, true);
@@ -430,8 +448,7 @@ export function windowsSource(
           }
           if (!targets.size) {
             if (!authorized) return incomplete(group.members.length);
-            yield* Effect.sleep("100 millis");
-            continue;
+            return undefined;
           }
           // A still-live handle pins the PID throughout this fresh membership query.
           function checked() {
@@ -470,14 +487,22 @@ export function windowsSource(
             if ((yield* sample).coverage !== "ready") return incomplete(null);
             return incomplete(groups.get(k)?.members.length ?? skipped);
           }
-        } finally {
-          for (const h of targets.values()) h.close();
-        }
+          return undefined;
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              for (const h of targets.values()) h.close();
+            }),
+          ),
+        );
+        if (outcome) return outcome;
         yield* Effect.sleep(pass === 0 ? "25 millis" : "100 millis");
       }
       return incomplete(null);
     },
-    Effect.catchCause(() => Effect.succeed(incomplete(null))),
+    Effect.catchCause((cause) =>
+      Effect.as(Effect.logWarning("Could not end program", cause), incomplete(null)),
+    ),
   );
   return { source: { sample, end, projectUse } satisfies ProgramSource, release };
 }

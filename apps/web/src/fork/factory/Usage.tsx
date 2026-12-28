@@ -1,16 +1,43 @@
 import { T, useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { ProgramSnapshot, ProjectUse } from "@t3tools/contracts/programs";
-import { orderRows, usageRows } from "./floor";
+import type { ProgramSnapshot } from "@t3tools/contracts/programs";
+import { bytes, orderRows, usageRows } from "@t3tools/client-runtime/state/factory";
 
-export function bytes(value: number | null, unknown: string) {
-  if (value === null) return unknown;
-  if (value === 0) return "0 B";
-  const i = Math.min(4, Math.floor(Math.log2(value) / 10));
-  return Number((value / 1024 ** i).toFixed(1)) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
-}
-
+const UsageRow = memo(function UsageRow({
+  name,
+  cpuPercent,
+  memoryBytes,
+  partial,
+  diskBytes,
+  diskPartial,
+}: {
+  name: string;
+  cpuPercent: number | null;
+  memoryBytes: number | null;
+  partial: boolean;
+  diskBytes: number | null;
+  diskPartial: boolean;
+}) {
+  const gt = useGT(),
+    locale = useLocale();
+  const unknown = gt`Unknown`;
+  const value = (size: string, isPartial: boolean) => (isPartial ? gt`At least ${size}` : size);
+  return (
+    <tr className="border-t">
+      <th scope="row" className="wrap-anywhere py-2 text-left font-normal">
+        {name}
+      </th>
+      <td>
+        {cpuPercent === null
+          ? unknown
+          : value(cpuPercent.toLocaleString(locale, { maximumFractionDigits: 1 }) + "%", partial)}
+      </td>
+      <td>{memoryBytes === null ? unknown : value(bytes(memoryBytes, unknown), partial)}</td>
+      <td>{diskBytes === null ? unknown : value(bytes(diskBytes, unknown), diskPartial)}</td>
+    </tr>
+  );
+});
 export function Usage({
   snapshot,
   projects,
@@ -18,9 +45,7 @@ export function Usage({
   snapshot: ProgramSnapshot;
   projects: ReadonlyMap<ProjectId, string>;
 }) {
-  const gt = useGT(),
-    locale = useLocale();
-  const unknown = gt`Unknown`;
+  const gt = useGT();
   const [locked, setLocked] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { active, quiet } = usageRows(snapshot, projects);
@@ -28,29 +53,17 @@ export function Usage({
   const ordered = orderRows(active, previous, locked);
   if (previous.length !== ordered.length || ordered.some((row, i) => previous[i] !== row.projectId))
     setPrevious(ordered.map((row) => row.projectId));
-  function row({ projectId, cpuPercent, memoryBytes, disk }: ProjectUse) {
-    const name = projects.get(projectId) ?? projectId;
-    return (
-      <tr className="border-t" key={projectId}>
-        <th scope="row" className="wrap-anywhere py-2 text-left font-normal">
-          {name}
-        </th>
-        <td>
-          {cpuPercent === null
-            ? unknown
-            : cpuPercent.toLocaleString(locale, { maximumFractionDigits: 1 }) + "%"}
-        </td>
-        <td>{bytes(memoryBytes, unknown)}</td>
-        <td>
-          {!disk
-            ? unknown
-            : disk.partial
-              ? gt`At least ${bytes(disk.bytes, unknown)}`
-              : bytes(disk.bytes, unknown)}
-        </td>
-      </tr>
-    );
-  }
+  const row = (r: ProgramSnapshot["projects"][number]) => (
+    <UsageRow
+      key={r.projectId}
+      name={projects.get(r.projectId) ?? r.projectId}
+      cpuPercent={r.cpuPercent}
+      memoryBytes={r.memoryBytes}
+      partial={r.partial}
+      diskBytes={r.disk?.bytes ?? null}
+      diskPartial={r.disk?.partial ?? false}
+    />
+  );
   return (
     <section onPointerEnter={() => setLocked(true)} onPointerLeave={() => setLocked(false)}>
       <h3 className="mb-2 font-medium">

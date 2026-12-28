@@ -1,5 +1,5 @@
 import type { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as P from "@t3tools/contracts/programs";
 import type * as Effect from "effect/Effect";
 import type { ProgramFacts } from "./rules.ts";
@@ -13,13 +13,16 @@ export type Sample =
       programs: readonly Observation[];
       /** Sessions that could not be read this time. What is known of their programs still stands. */
       unread?: ReadonlySet<string>;
+      unreadPids?: ReadonlyMap<string, ReadonlySet<number> | null>;
+      unreadProjects?: ReadonlyMap<string, ProjectId>;
     }
-  | { coverage: "failed" | "unsupported" | "starting" };
+  | { coverage: "failed" | "unsupported" | "starting"; cause?: unknown };
 export type EndResult = Extract<
   P.ProgramCloseResult,
   { kind: "closed" | "already-ended" | "incomplete" }
 >;
 export interface ProgramSource {
+  readonly watchDisk?: Effect.Effect<Effect.Effect<void>, never, import("effect/Scope").Scope>;
   readonly sample: Effect.Effect<Sample>;
   readonly projectUse: (
     programs: readonly Observation[],
@@ -32,11 +35,19 @@ export interface ProgramSource {
 export const key = (id: P.ProgramId) => id.pid + "@" + id.startTimeMs;
 export type Entry = Omit<P.ProgramLogEntry, "seq">;
 export interface Records {
+  readonly retries: ReadonlyMap<string, Retry>;
+  readonly declined: ReadonlyMap<string, number>;
   readonly keeps: ReadonlyMap<string, P.ProgramKeep>;
   readonly requests: ReadonlyMap<string, P.ProgramRequest>;
   readonly investigations: ReadonlyMap<ThreadId, Observation>;
 }
+export interface Retry {
+  attempts: number;
+  after: number;
+}
 export interface Change {
+  readonly retry?: Retry;
+  readonly declined?: { id: string; until: number };
   readonly entry: Entry;
   readonly request?: P.ProgramRequest;
   readonly removeRequest?: string;
@@ -44,6 +55,7 @@ export interface Change {
   readonly intent?: string;
 }
 export interface ProgramStore {
+  readonly previous: Effect.Effect<readonly Entry[], P.ProgramError>;
   readonly read: Effect.Effect<Records, P.ProgramError>;
   readonly log: (input: P.ProgramLogInput) => Effect.Effect<P.ProgramLogResult, P.ProgramError>;
   readonly begin: (

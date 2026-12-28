@@ -1,3 +1,4 @@
+import { useAtomSet } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -13,8 +14,9 @@ import "~/index.css";
 import { SidebarProvider } from "../../components/ui/sidebar";
 import { render } from "../../../test/render";
 import { FactoryView, watchDay } from "./FactoryPage";
-import { Programs, type Actions } from "./Programs";
-import type { Worker } from "./floor";
+import { serverEnvironment } from "../../state/server";
+import { LivePrograms, Programs, type Actions } from "./Programs";
+import type { Worker } from "@t3tools/client-runtime/state/factory";
 import { useWhileShown } from "./visibility";
 
 const environmentId = EnvironmentId.make("local");
@@ -101,6 +103,7 @@ function view(count: number) {
           ],
           projects: groups.slice(0, 5).map((g, i) => ({
             projectId: g.memberProjectRefs[0]!.projectId,
+            partial: false,
             memoryBytes: 2 ** 27 * (5 - i),
             cpuPercent: [13, 8.2, 4.7, 2, 0][i]!,
             disk: {
@@ -117,6 +120,12 @@ function view(count: number) {
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 it("opens a worker by pointer and another by keyboard", async () => {
   await using screen = await render(view(4));
+  expect(
+    page
+      .getByText("Review layout", { exact: true })
+      .elements()
+      .some((el) => el.getAttribute("dir") === "ltr"),
+  ).toBe(true);
   await page.getByRole("button", { name: /Review layout/ }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/thread-0"));
   const worker = page.getByRole("button", { name: /Build preview.*3\/5/ });
@@ -129,6 +138,7 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   await button("Keep").click();
   await page.getByRole("textbox").fill("Preview");
   await page.getByRole("spinbutton").fill("25");
+  expect(page.getByRole("checkbox").element().getAttribute("data-slot")).toBe("checkbox");
   await page.getByRole("checkbox").click();
   await button("Save").click();
   expect(actions.keep).toHaveBeenCalledWith({
@@ -139,6 +149,7 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   });
   await button("Close").click();
   await button("Close now").click();
+  expect(actions.close).toHaveBeenLastCalledWith({ program: commandFixture.id });
   expect(page.getByRole("status").element().textContent).toMatch(/Program closed/);
   await button("Ask AI to investigate").click();
   expect(actions.investigate).toHaveBeenCalledWith({ program: commandFixture.id });
@@ -166,6 +177,48 @@ it("keeps, closes, investigates, decides and accepts the exact proposal", async 
   await button("Close").click();
   await button("Close now").click();
   expect(page.getByRole("status").element().textContent).toMatch(/Still in use/);
+});
+it("withdraws actions and open confirmations when operate permission is lost", async () => {
+  const snapshot = { ...snapshotFixture, programs: [{ ...commandFixture, keep }] };
+  const allowed = Atom.make(true);
+  function Session() {
+    const setAllowed = useAtomSet(allowed);
+    return (
+      <>
+        <button onClick={() => setAllowed(false)}>Revoke</button>
+        <LivePrograms {...{ environmentId, threads, projects }} />
+      </>
+    );
+  }
+  const permissions = [
+    serverEnvironment.programsKeep,
+    serverEnvironment.programsClose,
+    serverEnvironment.programsInvestigate,
+    serverEnvironment.programsDecide,
+  ].map((command) => vi.spyOn(command, "permissionAtom").mockReturnValue(allowed));
+  const live = vi
+    .spyOn(serverEnvironment, "programsLive")
+    .mockReturnValue(Atom.make(AsyncResult.success(snapshot)));
+  try {
+    await using screen = await render(<Session />);
+    await button("Close").click();
+    await expect.element(button("Close now")).toBeVisible();
+    await screen.getByRole("button", { name: "Revoke" }).click();
+    for (const label of [
+      "Close now",
+      "Close",
+      "Keep",
+      "Agree to close later",
+      "Ask AI to investigate",
+      "Approve",
+      "Decline",
+    ])
+      expect(button(label).elements()).toHaveLength(0);
+    await expect.element(button("View history")).toBeVisible();
+  } finally {
+    live.mockRestore();
+    for (const permission of permissions) permission.mockRestore();
+  }
 });
 it("shows the answer of an investigation without another click", async () => {
   const entry = logFixture.entries[0]!;
@@ -202,6 +255,7 @@ it("shows zero, unknown and partial sizes, and unfolds projects without programs
       projects: [
         {
           projectId,
+          partial: false,
           cpuPercent: null,
           memoryBytes: 0,
           disk: { bytes: 1024, partial: true, measuredAt: snapshotFixture.sampledAt },
@@ -216,6 +270,27 @@ it("shows zero, unknown and partial sizes, and unfolds projects without programs
   expect(table.element().textContent).not.toContain("Paper Trail");
   await screen.getByRole("button", { name: /Projects without programs/ }).click();
   expect(table.element().textContent).toContain("Paper Trail");
+  await screen.getByRole("button", { name: /Projects without programs/ }).click();
+  await screen.rerender(
+    panel({
+      ...snapshotFixture,
+      unreadSessions: 1,
+      projects: [
+        { projectId, partial: true, cpuPercent: 0, memoryBytes: 1024, disk: null },
+        {
+          projectId: groups[2]!.memberProjectRefs[0]!.projectId,
+          partial: false,
+          cpuPercent: 2,
+          memoryBytes: 2048,
+          disk: null,
+        },
+      ],
+    }),
+  );
+  const rows = table.element().querySelectorAll("tbody tr");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toBe("Field Notes2%2 KiBUnknown");
+  expect(rows[1]?.textContent).toBe("AtlasAt least 0%At least 1 KiBUnknown");
 });
 it("distinguishes missing coverage, empty snapshots and read-only programs", async () => {
   await using screen = await render(panel("offline"));
@@ -265,7 +340,18 @@ it("folds 60 protected programs by total memory, sorts details and holds the dis
   expect(group.element().textContent).toContain("1.8 GiB");
   expect(screen.container.textContent).not.toContain("helper-0.exe");
   await group.click();
-  await screen.rerender(panel({ ...crowded, sampledAt: "2026-12-28T15:00:03.000Z" }));
+  // Fresh wire objects with the same visible values should not format the timestamp again.
+  const format = vi.spyOn(Date.prototype, "toLocaleString");
+  try {
+    await screen.rerender(
+      panel({ ...structuredClone(crowded), sampledAt: "2026-12-28T15:00:03.000Z" }),
+    );
+    expect(format).not.toHaveBeenCalled();
+    await screen.rerender(panel({ ...crowded, sampledAt: "2026-12-28T16:00:03.000Z" }));
+    expect(screen.container.textContent).toContain("Left open for 4h");
+  } finally {
+    format.mockRestore();
+  }
   const body = screen.container.textContent ?? "";
   expect(body).toContain("helper-0.exe");
   expect(body.indexOf("codex.exe")).toBeLessThan(body.indexOf("helper-58.exe"));
@@ -306,6 +392,10 @@ it("animates only the visible workers with two CSS frames", async () => {
     .filter((a) => a instanceof CSSAnimation && a.animationName === "factory-type");
   expect(animated.length).toBeGreaterThan(0);
   expect(animated.length).toBeLessThan(60);
+  expect(animated.every((a) => a.playState === "paused")).toBe(true);
+  const first = animated[0]!;
+  const start = first.currentTime;
+  await vi.waitFor(() => expect(first.currentTime).not.toBe(start), { timeout: 3000 });
 });
 // oxlint-disable-next-line t3code/no-frame-waits-in-browser-tests -- The benchmark measures paint itself, after a committed frame.
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
