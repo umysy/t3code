@@ -16877,9 +16877,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const hooks = yield* AgentScope;
-          const backgroundCommands = factoryActive(hooks)
-            ? new BackgroundCommands(Date.now, () => factoryActive(hooks))
+          const backgroundCommands = factoryActive()
+            ? new BackgroundCommands(Date.now, factoryActive)
             : undefined;
           const queryOptions = makeClaudeQueryOptions({
             ...(backgroundCommands ? { onPrompt: backgroundCommands.onPrompt } : {}),

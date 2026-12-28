@@ -1,3 +1,4 @@
+import { enableHooks } from "../../fork/programs/evidence.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -8706,6 +8707,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
 
   it.effect("routes Factory stops and fallback context only to the live Bash task", () =>
     Effect.gen(function* () {
+      yield* enableHooks;
       const stops: string[] = [];
       const h = yield* makeClaudeHarness({
         query: {

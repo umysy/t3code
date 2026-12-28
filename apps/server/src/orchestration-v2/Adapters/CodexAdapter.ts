@@ -7785,7 +7785,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 : undefined;
             if (projectApproval !== undefined) {
               if (
-                factoryActive(yield* AgentScope) &&
+                factoryActive() &&
                 agreedInInvestigation(context.input.appThread, projectApproval.tool)
               ) {
                 return acceptance;

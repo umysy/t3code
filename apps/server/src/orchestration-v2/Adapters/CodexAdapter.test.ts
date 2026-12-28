@@ -1,3 +1,4 @@
+import { enableHooks } from "../../fork/programs/evidence.ts";
 import { investigationThreadId } from "../../fork/programs/investigate/approval.ts";
 import { CmaRoute } from "../../fork/cma/cmaMode.ts";
 import * as Path from "effect/Path";
@@ -1271,6 +1272,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 
   it.effect("lets an investigation of a program read and report, and asks for the rest", () =>
     Effect.gen(function* () {
+      yield* enableHooks;
       const sessions = yield* McpProviderSessions.McpProviderSessions;
       yield* sessions.set({
         environmentId: EnvironmentId.make("test"),
