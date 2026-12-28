@@ -136,12 +136,13 @@ export async function sizes(stateDir: string) {
           const value = { bytes, partial, measuredAt: DateTime.formatIso(DateTime.nowUnsafe()) };
           if (done) {
             progress.delete(root);
+            left.delete(root);
             cache.set(root, value);
             save();
           } else progress.set(root, value);
         };
         const task = measure(due, roots, report, left);
-        left.clear();
+        for (const root of due) left.delete(root);
         running = task;
         void task.finished.then((rest) => {
           for (const task of rest) if (!invalidated.has(task.root)) left.set(task.root, task);
