@@ -97,7 +97,12 @@ describe("who may close", () => {
   it("only asks for a linked thread, regardless of work or keep status", () => {
     const linked = {
       ...agent,
-      remote: { environmentId: EnvironmentId.make("away"), label: "Desk", title: "Build" },
+      remote: {
+        link: "desk",
+        environmentId: EnvironmentId.make("away"),
+        label: "Desk",
+        title: "Build",
+      },
     };
     for (const thread of threads) {
       expect(decideClose(linked, facts({ thread }), now)).toBe("ask");

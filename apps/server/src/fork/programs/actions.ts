@@ -60,7 +60,7 @@ export function actions(
           ...(who.kind === "agent" && who.remote
             ? {
                 remote: {
-                  environmentId: who.remote.environmentId,
+                  link: who.remote.link,
                   threadId: who.threadId,
                   minutes: input.minutes,
                 },

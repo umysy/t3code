@@ -48,6 +48,8 @@ export type ProgramOwner = typeof ProgramOwner.Type;
 /** Optional on the existing wire shapes so older clients can skip it. */
 const Remote = Schema.optionalKey(
   Schema.Struct({
+    /** The link's session here. The computer reports its own environment and names, so they prove nothing. */
+    link: Schema.String,
     environmentId: EnvironmentId,
     label: Schema.String,
     title: Schema.String,
@@ -59,7 +61,7 @@ export const ProgramKeep = Schema.Struct({
   purpose: Purpose,
   until: IsoDateTime,
   remote: Schema.optionalKey(
-    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId, minutes: NonNegativeInt }),
+    Schema.Struct({ link: Schema.String, threadId: ThreadId, minutes: NonNegativeInt }),
   ),
   by: Schema.Literals(["user", "agent"]),
   /** `close` lets T3 close it by itself. From an agent it is a proposal, which the page puts to the user. */

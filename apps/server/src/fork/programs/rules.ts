@@ -73,10 +73,7 @@ export function requestedBy(
   request: ProgramRequest,
   agent: Extract<ProgramActor, { kind: "agent" }>,
 ) {
-  return (
-    request.requestedBy === agent.threadId &&
-    request.remote?.environmentId === agent.remote?.environmentId
-  );
+  return request.requestedBy === agent.threadId && request.remote?.link === agent.remote?.link;
 }
 
 /** The program's own thread speaks first, a linked agent only where nobody spoke, the user over all. */
@@ -87,7 +84,7 @@ export function mayKeep(actor: ProgramActor, facts: ProgramFacts, now: number): 
   if (!actor.remote) return actor.threadId === facts.owner.threadId;
   if (!keepHolds(facts.keep, now)) return true;
   const { remote } = facts.keep;
-  return remote?.environmentId === actor.remote.environmentId && remote.threadId === actor.threadId;
+  return remote?.link === actor.remote.link && remote.threadId === actor.threadId;
 }
 
 /**

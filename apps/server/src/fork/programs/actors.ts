@@ -26,17 +26,21 @@ function linkedLabel(name: string) {
 }
 export function toolActor(scope: {
   readonly thread: { readonly threadId: ThreadId } | undefined;
-  readonly client: Partial<Pick<McpClientCaller, "linked" | "label" | "senderThread">> | undefined;
+  readonly client:
+    | Partial<Pick<McpClientCaller, "linked" | "label" | "senderThread" | "sessionId">>
+    | undefined;
 }) {
   if (scope.client?.linked) {
     const sender = scope.client.senderThread;
-    if (!sender) return null;
+    const link = scope.client.sessionId;
+    if (!sender || !link) return null;
     const { environmentId, threadId, title } = sender;
     const label = linkedLabel(scope.client.label ?? "");
     return {
       kind: "agent" as const,
       threadId,
       remote: {
+        link,
         environmentId,
         label: label || environmentId,
         title: Array.from(title.trim()).slice(0, 100).join(""),

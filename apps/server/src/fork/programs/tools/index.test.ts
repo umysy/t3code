@@ -41,6 +41,7 @@ import { make, ProgramService } from "../ProgramService.ts";
 import { memorySource, memoryStore } from "../memory.ts";
 import { onComputer } from "../computer.ts";
 import * as PeerClient from "../../../peer/PeerMcpClient.ts";
+import { toolActor } from "../actors.ts";
 import { caller, closeText, list } from "./index.ts";
 
 const isCloseInput = Schema.is(P.ProgramCloseInput);
@@ -529,6 +530,41 @@ it.effect("scopes deduplication and decline to the sending computer and rechecks
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("tells links apart although one reports the environment and thread of the other", () =>
+  Effect.gen(function* () {
+    const { service, user } = yield* setup;
+    yield* service.refresh();
+    const via = (sessionId: string) =>
+      service.bind(
+        toolActor({
+          thread: undefined,
+          client: {
+            linked: true,
+            sessionId,
+            label: "Laptop",
+            senderThread: { environmentId: here.environmentId, threadId: other, title: "Review" },
+          },
+        }),
+      );
+    const laptop = via("laptop");
+    const pretender = via("pretender");
+    const keep = { program, minutes: 60, purpose: "preview", afterwards: "ask" } as const;
+    const kept = yield* laptop.keep(keep);
+    expect((yield* Effect.flip(pretender.keep({ ...keep, minutes: 1 }))).code).toBe("not-allowed");
+    expect((yield* service.snapshot).programs[0]?.keep).toEqual(kept);
+    expect((yield* laptop.keep({ ...keep, minutes: 90 })).until > kept.until).toBe(true);
+
+    const close = { program, confirmed: false, reason: "done" };
+    yield* pretender.close(close);
+    yield* laptop.close(close);
+    const { requests } = yield* service.snapshot;
+    expect(requests.map((r) => r.remote?.link)).toEqual(["pretender", "laptop"]);
+    yield* user.decide({ request: requests[0]!.id, approve: false });
+    expect((yield* Effect.flip(pretender.close(close))).code).toBe("request-declined");
+    expect((yield* laptop.close(close)).kind).toBe("asked");
+  }),
+);
+
 it.effect(
   "keeps remotely without displacing another agent or the user, and only proposes auto-close",
   () =>
@@ -673,7 +709,12 @@ it.effect(
                 expect.objectContaining({
                   actor: {
                     ...agent,
-                    remote: { environmentId: here.environmentId, label: "Laptop", title: "Review" },
+                    remote: {
+                      link: expect.any(String),
+                      environmentId: here.environmentId,
+                      label: "Laptop",
+                      title: "Review",
+                    },
                   },
                   action: expect.objectContaining({
                     kind: "close",

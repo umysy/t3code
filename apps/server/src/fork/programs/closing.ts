@@ -21,7 +21,7 @@ export const requestKey = (
   id: P.ProgramId,
   thread: ThreadId,
   remote?: P.ProgramRequest["remote"],
-) => (remote ? JSON.stringify([key(id), remote.environmentId, thread]) : key(id) + ":" + thread);
+) => (remote ? JSON.stringify([key(id), remote.link, thread]) : key(id) + ":" + thread);
 export function closing(
   store: Dependencies["store"],
   source: Dependencies["source"],

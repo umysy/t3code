@@ -344,7 +344,12 @@ it.effect(
       const actor = {
         kind: "agent",
         threadId: ThreadId.make("builder"),
-        remote: { environmentId: EnvironmentId.make("from"), label: "Laptop", title: "Build" },
+        remote: {
+          link: "laptop",
+          environmentId: EnvironmentId.make("from"),
+          label: "Laptop",
+          title: "Build",
+        },
       } as const;
       const flag = ["--computer", "WORKSHOP"];
       yield* run("list", ...flag);

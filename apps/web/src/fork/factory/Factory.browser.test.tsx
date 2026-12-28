@@ -138,6 +138,7 @@ it("opens a worker by pointer and another by keyboard", async () => {
 });
 it("shows a bounded remote name as plain text in requests and history despite a local thread match", async () => {
   const remote = {
+    link: "laptop",
     environmentId: EnvironmentId.make("peer"),
     label: "Laptop",
     title: "<em>remote</em>" + "x".repeat(100),
