@@ -1,4 +1,7 @@
-import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import * as Clock from "effect/Clock";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import { isLoopbackPeerRequest } from "../../auth/utils.ts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import type * as P from "@t3tools/contracts/programs";
@@ -67,6 +70,34 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* withTitles(yield* programs.snapshot);
+        }),
+      )
+      .handle(
+        "manage",
+        Effect.fn("environment.programs.manage")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          const session = yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const { socket } = request.source as { socket?: import("node:net").Socket };
+          const remaining =
+            (session.expiresAt?.epochMilliseconds ?? 0) - (yield* Clock.currentTimeMillis);
+          const peer =
+            session.subject === "cli" &&
+            session.method === "bearer-access-token" &&
+            remaining > 0 &&
+            remaining <= 120000 &&
+            isLoopbackPeerRequest(request) &&
+            socket?.remotePort &&
+            socket.localPort &&
+            socket.remoteAddress === socket.localAddress &&
+            ["::1", "127.0.0.1", "::ffff:127.0.0.1"].includes(socket.remoteAddress ?? "")
+              ? {
+                  clientPort: socket.remotePort,
+                  serverPort: socket.localPort,
+                  ipv6: socket.remoteAddress === "::1",
+                }
+              : null;
+          return yield* programs.manage(peer, args.payload);
         }),
       )
       .handle(

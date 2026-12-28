@@ -58,6 +58,71 @@ const request = Effect.fn("test.request")(function* (s: Effect.Success<ReturnTyp
   return result.request;
 });
 describe("ProgramService", () => {
+  const peer = { clientPort: 1234, serverPort: 5678, ipv6: false };
+  it.effect(
+    "binds CLI actions to the observed caller, keeps approvals on the page and logs both kinds of actor",
+    () =>
+      Effect.gen(function* () {
+        const memory = memorySource([p]);
+        let actor: P.ProgramCliReply["actor"] = { kind: "unknown", why: "thread" };
+        const { service } = yield* setup({
+          source: { ...memory.source, caller: () => Effect.succeed(actor) },
+        });
+        const manage = (input: P.ProgramCliInput) => service.manage(peer, input);
+        const stop = { kind: "close", ...close, yes: false } as const;
+        const save = { kind: "keep", ...keep } as const;
+        expect((yield* manage(save)).result.kind).toBe("read-only");
+        expect((yield* manage(stop)).result.kind).toBe("read-only");
+        expect((yield* service.snapshot).programs).toHaveLength(1);
+        actor = { kind: "user" };
+        expect((yield* manage(save)).result.kind).toBe("page-only");
+        expect((yield* manage(stop)).result.kind).toBe("confirm");
+        expect((yield* service.snapshot).programs[0]?.keep).toBeNull();
+        actor = { kind: "agent", threadId: mine };
+        expect((yield* manage({ kind: "close", program: p.id, yes: true })).result.kind).toBe(
+          "reason-required",
+        );
+        expect((yield* manage(save)).result).toMatchObject({
+          kind: "kept",
+          keep: { by: "agent", afterwards: "close" },
+        });
+        actor = { kind: "agent", threadId: other };
+        expect((yield* manage(stop)).result.kind).toBe("asked");
+        expect((yield* service.log({})).entries[0]?.actor).toEqual(actor);
+        expect(memory.programs.size).toBe(1);
+        actor = { kind: "user" };
+        expect((yield* manage({ ...stop, yes: true })).result.kind).toBe("closed");
+        expect((yield* service.log({})).entries[0]?.actor).toEqual(actor);
+      }),
+  );
+  it.effect("asks a user about an active keep but closes an idle non-listener directly", () =>
+    Effect.gen(function* () {
+      const q = { ...p, id: { ...p.id, pid: 4333 }, listening: false };
+      const memory = memorySource([{ ...p, listening: false }, q]);
+      const { service } = yield* setup({
+        source: { ...memory.source, caller: () => Effect.succeed({ kind: "user" } as const) },
+      });
+      expect(
+        (yield* service.manage(peer, { kind: "keep", ...keep, afterwards: "ask" })).result,
+      ).toMatchObject({ kind: "kept", keep: { by: "user", afterwards: "ask" } });
+      const stop = { kind: "close", program: p.id, yes: false } as const;
+      expect((yield* service.manage(peer, stop)).result.kind).toBe("confirm");
+      expect((yield* service.manage(peer, { ...stop, program: q.id })).result.kind).toBe("closed");
+    }),
+  );
+  it.effect("closes the CLI agent's own program immediately and logs its thread", () =>
+    Effect.gen(function* () {
+      const actor = { kind: "agent", threadId: mine } as const;
+      const { service } = yield* setup({
+        source: { ...memorySource([p]).source, caller: () => Effect.succeed(actor) },
+      });
+      expect(yield* service.manage(peer, { kind: "close", ...close, yes: false })).toEqual({
+        actor,
+        result: { kind: "closed" },
+      });
+      expect((yield* service.log({})).entries[0]?.actor).toEqual(actor);
+    }),
+  );
   it("ignores unattended commands and scheduled jobs but waits for agent work", () => {
     expect(
       waitsForBackground([

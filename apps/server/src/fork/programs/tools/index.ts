@@ -10,20 +10,11 @@ import * as Access from "../../../mcp/McpToolAccess.ts";
 import * as Programs from "../ProgramService.ts";
 import { ProgramToolkit } from "../toolkit.ts";
 import { toolActor } from "../actors.ts";
-import { time, size, names, quote, keepText, closeText, actionText } from "../wording.ts";
+import { advice, time, size, names, quote, keepText, closeText, actionText } from "../wording.ts";
 export { closeText } from "../wording.ts";
 import { requestedBy } from "../rules.ts";
 import { key } from "../ports.ts";
 
-const advice = {
-  "not-found": "Program gone. Refresh t3_program_list.",
-  unsupported: "This server cannot inspect programs.",
-  "not-allowed": "Respect existing keeps. Only the user can approve.",
-  "request-declined": "The user declined this request. Leave the program running.",
-  "request-over": "Request over. Check t3_program_log.",
-  "not-an-investigation": "Only the investigating thread can report a finding.",
-  failed: "Program operation failed. Check t3_program_log before retrying.",
-};
 const failure = (error: P.ProgramError) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message: advice[error.code] });
 

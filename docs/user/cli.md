@@ -39,6 +39,12 @@ Run these commands on the computer running T3 Code. Use `--base-dir <path>` to s
 
 - `t3 program list` shows pending requests first, then programs by state, with their pid, name, project and thread, age, memory and listening status. Decide requests on the Factory page. Use `--all` to expand the summary of programs needed by agents.
 - `t3 program log [program] [--limit n] [--before seq]` shows the newest actions first (20 by default, 1–100 per page). For example, `t3 program log 4220 --limit 5` looks for a running program first, then searches the log. If several match, use a full id such as `4220@1798455600000`. Pass the last sequence number to `--before` for older entries.
+- `t3 program close 4220 [--reason text] [--yes]` asks before closing a listening, kept or in-use program. Enter `y` to confirm or pass `--yes` without a terminal. Declining exits with status 1. Agents must give `--reason`. They can close their own programs immediately. For another thread, a successful request exits with status 0 and the agent must wait for the user on the Factory page.
+- `t3 program keep 4220 --for 2h --purpose "Design review"` keeps a program for `30m`, `2h` or `1d`. T3 asks when the time is up. An agent can add `--close-after` to propose automatic closing. Only the user can agree on the Factory page.
+
+Both commands accept the same short or full id as the log. With `--json`, a server reply contains `actor` and `result`. Refusals exit with status 1. If no reply arrives, check `t3 program list` before retrying.
+
+The server checks the local CLI connection against Windows agent jobs and command ownership. An unidentified caller or unreadable session allows only listing and reading the log. Clearing environment variables inside a job does not make an agent the user. This protects against mistakes. A process that deliberately escapes the job is outside this protection.
 
 Add `--json` for one document on stdout. The list returns the full `ProgramSnapshot` including protected programs. The log returns a `ProgramLogResult` with an `entries` array. Both include `projectNames` and `threadNames` keyed by id where titles are available. Unknown measurements are `null`. A positive `unreadSessions` means the list is incomplete. A stopped server, unsupported platform or failed read prints an error to stderr and exits with status 1.
 

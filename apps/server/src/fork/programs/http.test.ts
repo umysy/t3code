@@ -1,3 +1,7 @@
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as DateTime from "effect/DateTime";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpBody from "effect/http/HttpBody";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -89,4 +93,82 @@ it.effect(
       const other = yield* get(123);
       expect(yield* Effect.promise(() => other.json())).toEqual({ entries: [], ...titles });
     }).pipe(Effect.scoped),
+);
+
+it.live("accepts only direct short CLI sessions and ignores the actor in the body", () =>
+  Effect.gen(function* () {
+    const memory = memorySource([{ ...commandFixture, sessionId: "test" }]);
+    const service = yield* Programs.make({
+      source: {
+        ...memory.source,
+        caller: (peer) =>
+          Effect.sync(() => {
+            expect(peer.clientPort).toBeGreaterThan(0);
+            expect(peer.serverPort).toBeGreaterThan(0);
+            return { kind: "agent", threadId: ThreadId.make("reviewer") } as const;
+          }),
+      },
+      store: memoryStore(),
+      thread: () => Effect.succeed({ state: "idle" }),
+      investigate: () => Effect.succeed(ThreadId.make("other")),
+    });
+    let subject = "desktop",
+      minutes = 2,
+      operate = false;
+    const routes = HttpApiBuilder.layer(TestApi).pipe(
+      Layer.provide(ProgramHttp.layer),
+      Layer.provide(Layer.succeed(Programs.ProgramService, service)),
+      Layer.provide(
+        Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+          Effect.gen(function* () {
+            return yield* effect.pipe(
+              Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+                sessionId: AuthSessionId.make("test"),
+                subject,
+                method: "bearer-access-token",
+                expiresAt: DateTime.add(yield* DateTime.now, { minutes }),
+                scopes: new Set<"orchestration:operate">(operate ? ["orchestration:operate"] : []),
+              }),
+            );
+          }),
+        ),
+      ),
+      Layer.provide(Sqlite.layerMemory),
+      Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest)),
+    );
+    yield* Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const post = (headers: Record<string, string> = {}) =>
+        client.post("/api/programs/manage", {
+          headers,
+          body: HttpBody.jsonUnsafe({
+            kind: "close",
+            program: commandFixture.id,
+            reason: "done",
+            yes: true,
+            actor: { kind: "user" },
+          }),
+        });
+      expect((yield* post()).status).toBe(403);
+      operate = true;
+      const rejected = { actor: { kind: "unknown", why: "client" }, result: { kind: "read-only" } };
+      expect(yield* (yield* post()).json).toEqual(rejected);
+      subject = "cli";
+      minutes = 10;
+      expect(yield* (yield* post()).json).toEqual(rejected);
+      minutes = 2;
+      expect(yield* (yield* post({ "x-forwarded-for": "192.0.2.1" })).json).toEqual(rejected);
+      expect(yield* (yield* post()).json).toMatchObject({
+        actor: { kind: "agent", threadId: "reviewer" },
+        result: { kind: "asked" },
+      });
+      expect(memory.programs.size).toBe(1);
+    }).pipe(
+      Effect.provide(
+        HttpRouter.serve(routes, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      ),
+    );
+  }),
 );

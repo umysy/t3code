@@ -21,7 +21,14 @@ export type EndResult = Extract<
   P.ProgramCloseResult,
   { kind: "closed" | "already-ended" | "incomplete" }
 >;
+export interface CliPeer {
+  readonly clientPort: number;
+  readonly serverPort: number;
+  readonly ipv6: boolean;
+}
+export type CliCaller = P.ProgramCliReply["actor"];
 export interface ProgramSource {
+  readonly caller?: (peer: CliPeer) => Effect.Effect<CliCaller>;
   readonly watchDisk?: Effect.Effect<Effect.Effect<void>, never, import("effect/Scope").Scope>;
   readonly sample: Effect.Effect<Sample>;
   readonly projectUse: (

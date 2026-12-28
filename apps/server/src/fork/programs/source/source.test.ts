@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Windows job, IPC and junction integration fixtures.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -27,6 +28,11 @@ const fixture = String.raw`
 const {spawn}=require("node:child_process");
 const children=new Map();
 process.on("message",({op,thread,pid})=>{
+ if(op==="connect"){
+   const socket=require("node:net").connect(pid,"127.0.0.1",()=>process.send({ready:socket.localPort}));
+   return;
+ }
+ if(op==="forward"){children.get(pid).send({op:"connect",pid:Number(thread)});return}
  if(op==="exit"){process.exit(0)}
  if(op==="child"||op==="late"||op==="nested"){children.get(pid).send({op:op==="nested"?"claude-shell":op==="late"?"slow":"start"});return}
  if(op==="finish"){children.get(pid).send({op:"exit"});return}
@@ -77,7 +83,8 @@ process.on("message",({op,thread,pid})=>{
    if(op==="claude-project")env.CLAUDE_PROJECT_DIR="fixture";
 
  }
- if(op==="shell"||op==="mcp"||op.startsWith("claude-")){
+ if(op==="cleared")for(const key of Object.keys(env))delete env[key];
+ if(op==="shell"||op==="mcp"||(op.startsWith("claude-")&&op!=="claude-cli")){
    if(op==="mcp")delete env.CODEX_TOOL_CALL_ID;
    const shell=spawn(process.env.SystemRoot+"\\System32\\cmd.exe",["/d","/q","/k","echo ready"],{windowsHide:true,env,stdio:["pipe","pipe","ignore"]});
    shell.stdout.once("data",()=>process.send({ready:shell.pid}));
@@ -225,6 +232,52 @@ async function setup() {
 }
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Only real Windows can create these jobs.
 describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
+  it("identifies real TCP peers outside a job, in a marked command and with missing or changed marks", async () => {
+    const f = await setup();
+    const outside = makeChild();
+    const server = NodeNet.createServer();
+    const sockets = new Set<NodeNet.Socket>();
+    server.on("connection", (socket) => sockets.add(socket));
+    try {
+      await message(outside);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("Missing port");
+      const serverPort = address.port;
+      const identify = (clientPort: number) =>
+        run(f.source.caller({ clientPort, serverPort, ipv6: false }));
+      const reply = message(outside);
+      outside.send({ op: "connect", pid: serverPort });
+      const port = (await reply).ready;
+      expect(await identify(port)).toEqual({ kind: "user" });
+      expect(await identify(0)).toEqual({ kind: "unknown", why: "process" });
+      f.flags.fail = true;
+      expect(await identify(port)).toEqual({ kind: "unknown", why: "sessions" });
+      f.flags.fail = false;
+      const connect = async (pid: number) =>
+        identify(await f.send("forward", String(serverPort), pid));
+      const marked = await f.send("start", "one");
+      expect(await connect(marked)).toEqual({ kind: "agent", threadId: "one" });
+      expect(await connect(await f.send("cleared", "one"))).toEqual({
+        kind: "unknown",
+        why: "thread",
+      });
+      expect(await connect(await f.send("mismatch", "forged"))).toEqual({
+        kind: "unknown",
+        why: "thread",
+      });
+      f.flags.agent = "claude";
+      f.names.set(f.id, "claude.exe");
+      const claude = await f.send("claude-cli");
+      f.names.set(claude, "cmd.exe");
+      expect(await connect(claude)).toEqual({ kind: "agent", threadId: "one" });
+    } finally {
+      server.close();
+      for (const socket of sockets) socket.destroy();
+      outside.kill();
+      f.cleanup();
+    }
+  });
   it("separates two threads, protects helpers, denies stale handles and leaves neighbours alone", async () => {
     const f = await setup();
     const neighbour = makeChild();

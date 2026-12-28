@@ -260,3 +260,47 @@ export class ProgramError extends Schema.TaggedError<ProgramError>()("ProgramErr
   ]),
   message: TrimmedNonEmptyString,
 }) {}
+
+export function needsCloseConfirmation(
+  p: Pick<Program, "state" | "listening" | "keep">,
+  keepActive: boolean,
+) {
+  return (
+    p.state === "in-use" || p.state === "kept" || p.listening === true || !!(p.keep && keepActive)
+  );
+}
+
+export const ProgramCliInput = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("close"),
+    ...ProgramCloseInput.fields,
+    yes: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("keep"), ...ProgramKeepDurationInput.fields }),
+]);
+export type ProgramCliInput = typeof ProgramCliInput.Type;
+export const ProgramCliActor = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("user") }),
+  Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId }),
+  Schema.Struct({
+    kind: Schema.Literal("unknown"),
+    why: Schema.Literals(["client", "process", "sessions", "thread"]),
+  }),
+]);
+export const ProgramCliReply = Schema.Struct({
+  actor: ProgramCliActor,
+  result: Schema.Union([
+    ProgramCloseResult,
+    Schema.Struct({ kind: Schema.Literal("kept"), keep: ProgramKeep }),
+    Schema.Struct({ kind: Schema.Literal("confirm"), program: Program }),
+    Schema.Struct({ kind: Schema.Literals(["read-only", "reason-required", "page-only"]) }),
+    Schema.Struct({ kind: Schema.Literal("error"), code: ProgramError.fields.code }),
+  ]),
+});
+export type ProgramCliReply = typeof ProgramCliReply.Type;
+
+// The shell around a command says nothing when the command itself runs.
+export function programNames(names: readonly string[]) {
+  const own = names.filter((name) => !/^(conhost|cmd|bash|sh|powershell|pwsh)\.exe$/i.test(name));
+  return own.length ? own : names;
+}

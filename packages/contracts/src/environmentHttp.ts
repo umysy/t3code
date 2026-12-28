@@ -112,7 +112,14 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
-import { ProgramId, ProgramLogInput, ProgramLogResult, ProgramSnapshot } from "./programs.ts";
+import {
+  ProgramCliInput,
+  ProgramCliReply,
+  ProgramId,
+  ProgramLogInput,
+  ProgramLogResult,
+  ProgramSnapshot,
+} from "./programs.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -804,6 +811,14 @@ class EnvironmentProgramsHttpApi extends HttpApiGroup.make("programs")
     HttpApiEndpoint.get("snapshot", "/api/programs", {
       headers: OptionalBearerHeaders,
       success: Schema.Struct({ ...ProgramSnapshot.fields, ...ProgramTitles }),
+      error: EnvironmentOrchestrationSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("manage", "/api/programs/manage", {
+      headers: OptionalBearerHeaders,
+      payload: ProgramCliInput,
+      success: ProgramCliReply,
       error: EnvironmentOrchestrationSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

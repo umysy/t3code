@@ -5,6 +5,7 @@ import * as Equal from "effect/Equal";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { bytes, quiet, programGroups } from "@t3tools/client-runtime/state/factory";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { needsCloseConfirmation } from "@t3tools/contracts/programs";
 import type {
   Program,
   ProgramRequest,
@@ -167,8 +168,7 @@ const ProgramRow = memo(function ProgramRow({
   const duration = elapsed === null ? null : formatCompactRelativeElapsed(elapsed, resolve);
   const label = owner.kind === "unresolved" ? gt`Owner unknown` : states[p.state];
   const proposal = k?.by === "agent" && k.afterwards === "close" && keepActive;
-  const needsConfirmation =
-    p.state === "in-use" || p.state === "kept" || p.listening === true || !!(k && keepActive);
+  const needsConfirmation = needsCloseConfirmation(p, keepActive);
   const save = (input: ProgramKeepInput) =>
     keep &&
     run(name, async () => {

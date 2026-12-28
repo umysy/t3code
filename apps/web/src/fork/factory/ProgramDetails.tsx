@@ -1,3 +1,4 @@
+import { programNames } from "@t3tools/contracts/programs";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   Program,
@@ -127,13 +128,7 @@ export function useProgramCopy() {
       second: "2-digit",
     });
   const unknown = gt`Unknown`;
-  // The shell around a command says nothing when the command itself runs.
-  const names = (p: Program) => {
-    const own = p.names.filter(
-      (name) => !/^(conhost|cmd|bash|sh|powershell|pwsh)\.exe$/i.test(name),
-    );
-    return (own.length ? own : p.names).join(", ") || unknown;
-  };
+  const names = (p: Program) => programNames(p.names).join(", ") || unknown;
   const states = {
     "left-open": gt`Left open`,
     "in-use": gt`In use`,

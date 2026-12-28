@@ -1,4 +1,4 @@
-import type * as P from "@t3tools/contracts/programs";
+import * as P from "@t3tools/contracts/programs";
 export const time = (at: string) => at.replace("T", " ").replace(/\.\d+Z$/, " UTC");
 export const size = (bytes: number | null) =>
   bytes === null
@@ -7,7 +7,8 @@ export const size = (bytes: number | null) =>
       ? (bytes / 1073741824).toFixed(1) + " GiB"
       : (bytes / 1048576).toFixed(1) + " MiB";
 export const quote = (s: string) => JSON.stringify(s.length > 100 ? s.slice(0, 99) + "..." : s);
-export const names = (values: readonly string[]) => quote(values.slice(0, 3).join(", "));
+export const names = (values: readonly string[]) =>
+  quote(P.programNames(values).slice(0, 3).join(", "));
 export const keepText = (keep: P.ProgramKeep) =>
   `Kept by ${keep.by} until ${time(keep.until)} for ${quote(keep.purpose)}. ${keep.afterwards === "ask" ? "Ask then." : keep.by === "agent" ? "Auto-close proposed. Wait for user agreement." : "Auto-close agreed."}`;
 export function closeText(result: P.ProgramCloseResult, listCommand = "t3_program_list") {
@@ -56,3 +57,13 @@ export function actionText(action: P.ProgramAction, listCommand?: string) {
       return action.kind;
   }
 }
+
+export const advice = {
+  "not-found": "Program gone. Refresh t3_program_list.",
+  unsupported: "This server cannot inspect programs.",
+  "not-allowed": "Respect existing keeps and other threads' programs. Only the user can approve.",
+  "request-declined": "The user declined this request. Leave the program running.",
+  "request-over": "Request over. Check t3_program_log.",
+  "not-an-investigation": "Only the investigating thread can report a finding.",
+  failed: "Program operation failed. Check t3_program_log before retrying.",
+};

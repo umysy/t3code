@@ -21,6 +21,8 @@ import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProgramPrompt } from "./program.ts";
 import { runCliWith } from "../binCli.ts";
 
 const titles = {
@@ -39,6 +41,7 @@ const setup = Effect.fn("test.program")(function* (running = true) {
         port: 3773,
       }),
     });
+  const replies: P.ProgramCliReply[] = [];
   const calls: unknown[] = [];
   const data: { snapshot: P.ProgramSnapshot; pages: P.ProgramLogResult[] } = {
     snapshot: snapshotFixture,
@@ -50,9 +53,14 @@ const setup = Effect.fn("test.program")(function* (running = true) {
       return Effect.succeed(
         HttpClientResponse.fromWeb(request, Response.json({ ...data.snapshot, ...titles })),
       );
-    expect(request.url).toMatch(/\/api\/programs\/log$/);
+
     if (request.body._tag === "Uint8Array")
       calls.push(JSON.parse(new TextDecoder().decode(request.body.body)));
+    if (request.url.endsWith("/manage"))
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, Response.json(replies.shift() ?? {})),
+      );
+    expect(request.url).toMatch(/\/api\/programs\/log$/);
     const page = data.pages.shift();
     return Effect.succeed(
       HttpClientResponse.fromWeb(request, Response.json(page ? { ...page, ...titles } : {})),
@@ -62,7 +70,18 @@ const setup = Effect.fn("test.program")(function* (running = true) {
     runCliWith(["program", ...args, "--base-dir", baseDir]).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     );
-  return { run, data, calls };
+  const fail = (...args: string[]) =>
+    Effect.gen(function* () {
+      const previous = process.exitCode;
+      try {
+        process.exitCode = undefined;
+        yield* run(...args);
+        expect(process.exitCode).toBe(1);
+      } finally {
+        process.exitCode = previous;
+      }
+    });
+  return { run, fail, data, calls, replies };
 });
 const layer = Layer.mergeAll(
   NodeCrypto.layer,
@@ -112,6 +131,7 @@ it.effect(
           entries: [
             {
               ...entry,
+              names: ["cmd.exe", "node.exe", "conhost.exe"],
               seq: 2,
               action: { kind: "close", reason: "finished", result: { kind: "closed" } },
             },
@@ -141,7 +161,7 @@ it.effect(
 
 it.effect("checks older pages for pid reuse and accepts the exact identity", () =>
   Effect.gen(function* () {
-    const { run, data, calls } = yield* setup();
+    const { run, fail, data, calls } = yield* setup();
     data.snapshot = { ...snapshotFixture, programs: [], requests: [] };
     const entry = logFixture.entries[0]!;
     const old = { pid: 4201, startTimeMs: 123 };
@@ -151,7 +171,7 @@ it.effect("checks older pages for pid reuse and accepts the exact identity", () 
       { entries: [] },
       { entries: [] },
     ];
-    yield* Effect.flip(run("log", "4201"));
+    yield* fail("log", "4201");
     expect((yield* TestConsole.errorLines)[0]).toContain(
       "4201@" + entry.program.startTimeMs + ", 4201@123",
     );
@@ -163,6 +183,16 @@ it.effect("checks older pages for pid reuse and accepts the exact identity", () 
       { program: old },
     ]);
     expect(yield* TestConsole.logLines).toEqual(["No matching records."]);
+    for (const command of ["close", "keep"]) {
+      data.pages = [{ entries: [entry, { ...entry, program: old }] }, { entries: [] }];
+      yield* fail(
+        command,
+        "4201",
+        ...(command === "close" ? ["--yes"] : ["--for", "30m", "--purpose", "demo"]),
+      );
+      expect((yield* TestConsole.errorLines).at(-1)).toContain("4201@123");
+      expect(calls.slice(-2)).toEqual([{ pid: 4201 }, { pid: 4201, before: entry.seq }]);
+    }
     data.pages = [logFixture, { entries: [] }, logFixture];
     yield* run("log", "4201");
     expect(calls.at(-1)).toEqual({ program: entry.program });
@@ -175,14 +205,14 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const stopped = yield* setup(false);
-      yield* Effect.flip(stopped.run("list", "--json"));
-      const { run, data } = yield* setup();
+      yield* stopped.fail("list", "--json");
+      const { run, fail, data } = yield* setup();
       for (const coverage of ["unsupported", "failed", "ready"] as const) {
         data.snapshot = { ...snapshotFixture, coverage, programs: [], requests: [] };
         if (coverage === "ready") yield* run("list");
-        else yield* Effect.flip(run("list", "--json"));
+        else yield* fail("list", "--json");
       }
-      yield* Effect.flip(run("log", "--json"));
+      yield* fail("log", "--json");
       expect(yield* TestConsole.errorLines).toEqual([
         expect.stringContaining("not running"),
         expect.stringContaining("Windows"),
@@ -196,4 +226,94 @@ it.effect(
         "1 session could not be read.",
       ]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "asks only on a user challenge, preserves identity, declines safely and exits 1 without a terminal",
+  () =>
+    Effect.gen(function* () {
+      const { run, fail, replies, calls, data } = yield* setup();
+      const program = { ...commandFixture, names: ["bash.exe", "conhost.exe", "node.exe"] };
+      data.snapshot = { ...snapshotFixture, programs: [program] };
+      yield* run("list");
+      expect((yield* TestConsole.logLines)[0]).toContain("node.exe");
+      expect((yield* TestConsole.logLines)[0]).not.toContain("bash.exe");
+      const actor = { kind: "user" } as const;
+      const confirm = { actor, result: { kind: "confirm", program } } as const;
+      replies.push(confirm, confirm, confirm, { actor, result: { kind: "closed" } });
+      yield* fail("close", "4201").pipe(Effect.provideService(ProgramPrompt, null));
+      yield* fail("close", "4201").pipe(
+        Effect.provideService(ProgramPrompt, () => Effect.succeed(false)),
+      );
+      expect(calls).toHaveLength(2);
+      expect(yield* TestConsole.errorLines).toEqual([
+        expect.stringContaining("--yes"),
+        expect.stringContaining("Cancelled"),
+      ]);
+      yield* run("close", "4201").pipe(
+        Effect.provideService(ProgramPrompt, (text) => {
+          expect(text).toContain('node.exe (4201) from "Build');
+          expect(text).toContain("listening on a port");
+          return Effect.succeed(true);
+        }),
+      );
+      expect(calls.slice(-2)).toEqual(
+        [false, true].map((yes) => ({ kind: "close", program: program.id, yes })),
+      );
+      expect((yield* TestConsole.logLines).at(-1)).toBe("Closed. It used 128.0 MiB.");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("reports requests, proposals, typed refusals and missing replies without retry", () =>
+  Effect.gen(function* () {
+    const { run, fail, replies, calls } = yield* setup();
+    const actor = { kind: "user" } as const;
+    const agent = { kind: "agent", threadId: ThreadId.make("builder") } as const;
+    const denied = { actor, result: { kind: "refused", why: "protected" } } as const;
+    replies.push(
+      { actor: agent, result: { kind: "asked", request: "id" } },
+      {
+        actor: agent,
+        result: {
+          kind: "kept",
+          keep: {
+            purpose: "demo",
+            until: snapshotFixture.sampledAt,
+            by: "agent",
+            afterwards: "close",
+          },
+        },
+      },
+      denied,
+      { actor, result: { kind: "page-only" } },
+      { actor: { kind: "unknown", why: "thread" }, result: { kind: "read-only" } },
+    );
+    yield* run("close", "4201", "--reason", "done");
+    yield* run("keep", "4201", "--purpose", "demo", "--for", "2h", "--close-after");
+    expect(calls).toEqual([
+      { kind: "close", program: commandFixture.id, reason: "done", yes: false },
+      {
+        kind: "keep",
+        program: commandFixture.id,
+        purpose: "demo",
+        minutes: 120,
+        afterwards: "close",
+      },
+    ]);
+    yield* fail("close", "4201", "--yes", "--json");
+    yield* fail("keep", "4201", "--purpose", "demo", "--for", "1d", "--close-after");
+    yield* fail("close", "4201");
+    yield* fail("close", "4201", "--yes");
+    expect(calls).toHaveLength(6);
+    const lines = yield* TestConsole.logLines;
+    expect(lines[0]).toBe("Asked the user. Leave it running and wait for their decision.");
+    expect(lines[1]).toContain("proposed");
+    expect(JSON.parse(String(lines[2]))).toEqual(denied);
+    expect(yield* TestConsole.errorLines).toEqual([
+      expect.stringContaining("Protected"),
+      expect.stringContaining("Factory page"),
+      expect.stringContaining("one thread"),
+      expect.stringContaining("Outcome unknown. Check t3 program list"),
+    ]);
+  }).pipe(Effect.provide(layer)),
 );

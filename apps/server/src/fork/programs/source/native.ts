@@ -1,3 +1,4 @@
+import type { CliPeer } from "../ports.ts";
 import * as NodeModule from "node:module";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Extract a Windows image basename synchronously.
 import * as NodePath from "node:path";
@@ -46,26 +47,54 @@ export function nativeWindows() {
       paramsValue: args,
     }) as number;
   }
+  function tcpRows(family: number, tableClass: number) {
+    const size = Buffer.alloc(4);
+    let table = Buffer.alloc(8192);
+    for (let attempt = 0; ; attempt++) {
+      size.writeUInt32LE(table.length);
+      const status = call(tcp, "GetExtendedTcpTable", table, size, 0, family, tableClass, 0);
+      if (status === 0) break;
+      if (status !== 122 || attempt >= 3 || size.readUInt32LE() > 16 * 1024 * 1024) return null;
+      table = Buffer.alloc(size.readUInt32LE());
+    }
+
+    const count = table.readUInt32LE();
+    const stride = family === 2 ? 24 : 56;
+    if (4 + stride * count > table.length) return null;
+    return { table, count, stride };
+  }
   function listeners() {
     const result = new Set<number>();
-    for (const [family, stride] of [
-      [2, 24],
-      [23, 56],
-    ] as const) {
-      const size = Buffer.alloc(4);
-      let table = Buffer.alloc(8192);
-      for (let attempt = 0; ; attempt++) {
-        size.writeUInt32LE(table.length);
-        const status = call(tcp, "GetExtendedTcpTable", table, size, 0, family, 3, 0);
-        if (status === 0) break;
-        if (status !== 122 || attempt >= 3 || size.readUInt32LE() > 16 * 1024 * 1024) return null;
-        table = Buffer.alloc(size.readUInt32LE());
-      }
-      const count = table.readUInt32LE();
-      if (4 + stride * count > table.length) return null;
-      for (let i = 1; i <= count; i++) result.add(table.readUInt32LE(i * stride));
+    for (const family of [2, 23]) {
+      const rows = tcpRows(family, 3);
+      if (!rows) return null;
+      for (let i = 1; i <= rows.count; i++) result.add(rows.table.readUInt32LE(i * rows.stride));
     }
     return result;
+  }
+  function peerPid({ clientPort, serverPort, ipv6 }: CliPeer) {
+    // TCP_TABLE_OWNER_PID_CONNECTIONS. Both endpoints must match the accepted loopback socket.
+    const rows = tcpRows(ipv6 ? 23 : 2, 4);
+    if (!rows) return null;
+    const loopback = Buffer.from(ipv6 ? "00000000000000000000000000000001" : "7f000001", "hex");
+    let pid: number | null = null;
+    for (let i = 0; i < rows.count; i++) {
+      const offset = 4 + i * rows.stride;
+      const row = rows.table.subarray(offset, offset + rows.stride);
+      const local = ipv6 ? 0 : 4,
+        remote = ipv6 ? 24 : 12;
+      if (
+        row.readUInt32LE(ipv6 ? 48 : 0) !== 5 ||
+        row.readUInt16BE(ipv6 ? 20 : 8) !== clientPort ||
+        row.readUInt16BE(ipv6 ? 44 : 16) !== serverPort ||
+        !row.subarray(local, local + loopback.length).equals(loopback) ||
+        !row.subarray(remote, remote + loopback.length).equals(loopback)
+      )
+        continue;
+      if (pid !== null) return null;
+      pid = row.readUInt32LE(rows.stride - 4);
+    }
+    return pid;
   }
   function acquire(pid: number, terminate: boolean) {
     if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;
@@ -192,6 +221,7 @@ export function nativeWindows() {
   }
   return {
     acquire,
+    peerPid,
     listeners: () => {
       try {
         return listeners();

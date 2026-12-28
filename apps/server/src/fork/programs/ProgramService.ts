@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
-import type * as P from "@t3tools/contracts/programs";
+import * as P from "@t3tools/contracts/programs";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { key, type Dependencies, type Observation } from "./ports.ts";
+import { key, type CliPeer, type Dependencies, type Observation } from "./ports.ts";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
@@ -212,7 +212,60 @@ export const make = Effect.fn("ProgramService.make")(function* (deps: Dependenci
       explain,
     };
   };
+  const manage = Effect.fn("Programs.manage")(function* (
+    peer: CliPeer | null,
+    input: P.ProgramCliInput,
+  ): Effect.fn.Return<P.ProgramCliReply> {
+    const actor =
+      peer && source.caller
+        ? yield* locked(bounded(source.caller(peer))).pipe(
+            Effect.orElseSucceed(() => ({ kind: "unknown", why: "sessions" }) as const),
+          )
+        : ({ kind: "unknown", why: "client" } as const);
+    if (actor.kind === "unknown") return { actor, result: { kind: "read-only" } };
+    const commands = bind(actor);
+    const run = Effect.gen(function* (): Effect.gen.Return<
+      P.ProgramCliReply["result"],
+      P.ProgramError
+    > {
+      if (input.kind === "keep") {
+        if (actor.kind === "user" && input.afterwards === "close") return { kind: "page-only" };
+        return { kind: "kept", keep: yield* commands.keep(input) };
+      }
+      if (actor.kind === "agent" && !input.reason) return { kind: "reason-required" };
+      if (actor.kind === "user" && !input.yes) {
+        const confirmation = yield* serialize(
+          Effect.gen(function* () {
+            const p = yield* sampling.lookup(input.program);
+            if (!p || p.owner.kind !== "command") return;
+            const facts = yield* sampling.facts(p, yield* read);
+            const now = yield* Clock.currentTimeMillis;
+            const { sessionId: _, ...wire } = p;
+            const program = {
+              ...wire,
+              keep: facts.keep,
+              state: programState(facts, now),
+              since: null,
+            };
+            if (
+              P.needsCloseConfirmation(program, !!facts.keep && Date.parse(facts.keep.until) > now)
+            )
+              return program;
+          }),
+        );
+        if (confirmation) return { kind: "confirm", program: confirmation };
+      }
+      return yield* commands.close(input);
+    });
+    return {
+      actor,
+      result: yield* run.pipe(
+        Effect.catch(({ code }) => Effect.succeed({ kind: "error", code } as const)),
+      ),
+    };
+  });
   return {
+    manage,
     bind,
     guardIdle,
     refresh,

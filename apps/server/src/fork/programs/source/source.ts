@@ -11,6 +11,7 @@ import {
   type ProgramSource,
   type EndResult,
 } from "../ports.ts";
+import { windowsCaller } from "./caller.ts";
 import type { Handle, Native, Row, Proof } from "./native.ts";
 
 // A failed process read can still leave a usable membership list. A missing list proves nothing.
@@ -504,5 +505,11 @@ export function windowsSource<E>(
       Effect.as(Effect.logWarning("Could not end program", cause), incomplete(null)),
     ),
   );
-  return { source: { sample, end, projectUse } satisfies ProgramSource, release };
+  const caller = windowsCaller(native, jobs, sample, (pid, created) => {
+    for (const group of groups.values())
+      if (group.valid && group.members.some((m) => m.pid === pid && m.created === created))
+        return group.cmd.thread;
+    return null;
+  });
+  return { source: { sample, end, projectUse, caller } satisfies ProgramSource, release };
 }
