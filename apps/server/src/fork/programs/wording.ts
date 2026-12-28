@@ -1,4 +1,8 @@
 import * as P from "@t3tools/contracts/programs";
+export const nonAgentName = (actor: Exclude<P.ProgramActor, { kind: "agent" }>) =>
+  actor.kind === "user" && actor.remote
+    ? "user (" + JSON.stringify(actor.remote.label).slice(1, -1) + ")"
+    : actor.kind;
 export const time = (at: string) => at.replace("T", " ").replace(/\.\d+Z$/, " UTC");
 export const size = (bytes: number | null) =>
   bytes === null

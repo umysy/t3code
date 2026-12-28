@@ -13,6 +13,11 @@ export function connectionActor(session: Pick<AuthenticatedSession, "subject" | 
     ? { kind: "user" as const }
     : null;
 }
+export function linkedLabel(name: string) {
+  return name.startsWith(LINK_CLIENT_NAME_PREFIX)
+    ? name.slice(LINK_CLIENT_NAME_PREFIX.length)
+    : name;
+}
 export function toolActor(scope: {
   readonly thread: { readonly threadId: ThreadId } | undefined;
   readonly client: Partial<Pick<McpClientCaller, "linked" | "label" | "senderThread">> | undefined;
@@ -21,10 +26,7 @@ export function toolActor(scope: {
     const sender = scope.client.senderThread;
     if (!sender) return null;
     const { environmentId, threadId, title } = sender;
-    const name = scope.client.label ?? "";
-    const label = name.startsWith(LINK_CLIENT_NAME_PREFIX)
-      ? name.slice(LINK_CLIENT_NAME_PREFIX.length)
-      : name;
+    const label = linkedLabel(scope.client.label ?? "");
     return {
       kind: "agent" as const,
       threadId,

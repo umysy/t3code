@@ -8,6 +8,8 @@ import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Projects from "../../orchestration-v2/ProjectStore.ts";
+import { makeTitles } from "./titles.ts";
 import * as Projection from "../../orchestration-v2/ProjectionStore.ts";
 import { closesAt, programState, finished, type ProgramFacts } from "./rules.ts";
 import { bounded, details, iso, t3, type Caller } from "./operations.ts";
@@ -31,7 +33,13 @@ const empty = (coverage: P.ProgramSnapshot["coverage"], now: number): P.ProgramS
   requests: [],
 });
 
-export const make = Effect.fn("ProgramService.make")(function* (deps: Dependencies) {
+export const make = Effect.fn("ProgramService.make")(function* (
+  deps: Dependencies,
+  names: Effect.Success<typeof makeTitles> = {
+    titles: () => Effect.succeed({ projectNames: {}, threadNames: {} }),
+    threadTitle: () => Effect.undefined,
+  },
+) {
   const { store, source, thread } = deps;
   const lock = yield* Semaphore.make(1);
   // A sample can affect several threads in a shared job. Serialize it with release and mutation.
@@ -212,16 +220,17 @@ export const make = Effect.fn("ProgramService.make")(function* (deps: Dependenci
       explain,
     };
   };
-  const manage = Effect.fn("Programs.manage")(function* (
-    peer: CliPeer | null,
+  const identify = Effect.fn("Programs.identify")(function* (peer: CliPeer | null) {
+    return peer && source.caller
+      ? yield* locked(bounded(source.caller(peer))).pipe(
+          Effect.orElseSucceed(() => ({ kind: "unknown", why: "sessions" }) as const),
+        )
+      : ({ kind: "unknown", why: "client" } as const);
+  });
+  const manageAs = Effect.fn("Programs.manageAs")(function* (
+    actor: P.ProgramCliReply["actor"],
     input: P.ProgramCliInput,
   ): Effect.fn.Return<P.ProgramCliReply> {
-    const actor =
-      peer && source.caller
-        ? yield* locked(bounded(source.caller(peer))).pipe(
-            Effect.orElseSucceed(() => ({ kind: "unknown", why: "sessions" }) as const),
-          )
-        : ({ kind: "unknown", why: "client" } as const);
     if (actor.kind === "unknown") return { actor, result: { kind: "read-only" } };
     const commands = bind(actor);
     const run = Effect.gen(function* (): Effect.gen.Return<
@@ -265,7 +274,13 @@ export const make = Effect.fn("ProgramService.make")(function* (deps: Dependenci
     };
   });
   return {
-    manage,
+    threadTitle: names.threadTitle,
+    withTitles: <A extends P.ProgramSnapshot | P.ProgramLogResult>(value: A) =>
+      names.titles(value).pipe(Effect.map((titles) => ({ ...value, ...titles }))),
+    identify,
+    manageAs,
+    manage: (peer: CliPeer | null, input: P.ProgramCliInput) =>
+      Effect.flatMap(identify(peer), (actor) => manageAs(actor, input)),
     bind,
     guardIdle,
     refresh,
@@ -286,14 +301,17 @@ export class ProgramService extends Context.Service<
 export const layer = Layer.effect(
   ProgramService,
   Effect.gen(function* () {
-    const service = yield* make({
-      source: yield* Source.make,
-      store: yield* Store.make,
-      investigate: yield* Investigation.make,
-      thread: threadReader(yield* Projection.ProjectionStoreV2),
-    });
+    const service = yield* make(
+      {
+        source: yield* Source.make,
+        store: yield* Store.make,
+        investigate: yield* Investigation.make,
+        thread: threadReader(yield* Projection.ProjectionStoreV2),
+      },
+      yield* makeTitles,
+    );
     yield* service.refresh();
     yield* service.refresh().pipe(Effect.delay("5 seconds"), Effect.forever, Effect.forkScoped);
     return service;
   }),
-).pipe(Layer.provide(Projection.layer));
+).pipe(Layer.provide(Layer.merge(Projects.layer, Projection.layer)));

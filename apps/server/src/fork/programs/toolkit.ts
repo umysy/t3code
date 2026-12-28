@@ -4,6 +4,7 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Environment from "../../environment/ServerEnvironment.ts";
@@ -25,6 +26,18 @@ const shared = {
 const read = { ...shared, dependencies: [...shared.dependencies, Environment.ServerEnvironment] };
 const target = { environmentId: OrchestratorMcpEnvironmentTarget };
 export const ProgramToolkit = Toolkit.make(
+  Tool.make("t3_program_cli", {
+    ...shared,
+    description: "Run a verified program CLI command over a full-access link.",
+    parameters: Schema.Struct({
+      command: P.ProgramCommand,
+      origin: P.ProgramComputer.fields.environmentId,
+      asUser: Schema.Boolean,
+    }),
+    success: Schema.Struct({ document: P.ProgramDocument }),
+  })
+    .annotate(Tool.Destructive, true)
+    .annotate(McpSchema.EnabledWhen, Invocation.linkedCallersOnly),
   Tool.make("t3_program_list", {
     ...read,
     description:

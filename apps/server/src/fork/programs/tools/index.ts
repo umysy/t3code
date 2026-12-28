@@ -9,8 +9,19 @@ import * as Invocation from "../../../mcp/McpInvocationContext.ts";
 import * as Access from "../../../mcp/McpToolAccess.ts";
 import * as Programs from "../ProgramService.ts";
 import { ProgramToolkit } from "../toolkit.ts";
-import { toolActor } from "../actors.ts";
-import { advice, time, size, names, quote, keepText, closeText, actionText } from "../wording.ts";
+import { readFailure, runCommand } from "../computer.ts";
+import { linkedLabel, toolActor } from "../actors.ts";
+import {
+  nonAgentName,
+  advice,
+  time,
+  size,
+  names,
+  quote,
+  keepText,
+  closeText,
+  actionText,
+} from "../wording.ts";
 export { closeText } from "../wording.ts";
 import { requestedBy } from "../rules.ts";
 import { key } from "../ports.ts";
@@ -79,7 +90,7 @@ export function history(result: P.ProgramLogResult) {
             quote(e.actor.threadId) +
             ")"
           : e.actor.threadId
-        : e.actor.kind;
+        : nonAgentName(e.actor);
     const owner = e.owner.kind === "command" ? e.owner.threadId : e.owner.kind;
     return `#${e.seq} ${time(e.at)} ${key(e.program)} ${names(e.names)} owner ${owner} ${size(e.memoryBytes)} - ${actor} ${actionText(e.action)}`;
   });
@@ -106,6 +117,32 @@ const reader = Effect.gen(function* () {
 });
 
 export const layer = Access.toLayer(ProgramToolkit, {
+  t3_program_cli: Access.writesEnvironment(
+    ({ command, origin, asUser }) =>
+      Effect.gen(function* () {
+        const scope = yield* Invocation.McpInvocationContext;
+        const client = scope.client;
+        const agent = toolActor(scope);
+        if (
+          !client?.linked ||
+          scope.thread ||
+          (asUser && client.senderThread) ||
+          (command.kind === "manage" && !asUser && !agent)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Use the local T3 program CLI.",
+          });
+        const actor = asUser
+          ? {
+              kind: "user" as const,
+              remote: { environmentId: origin, label: linkedLabel(client.label) || origin },
+            }
+          : agent;
+        return { document: yield* runCommand(command, actor).pipe(Effect.mapError(failure)) };
+      }),
+    { linkedCallers: "allowed" },
+  ),
   t3_program_list: Access.reads(() =>
     Effect.gen(function* () {
       const { service, actor, prefix } = yield* reader;
@@ -159,15 +196,6 @@ export const layer = Access.toLayer(ProgramToolkit, {
     options,
   ),
 });
-
-/** T3 names the computer and what to do for each broken link. Only a T3 without these tools is ours to explain. */
-const readFailure = (tool: string, error: OrchestratorMcpFailure) =>
-  error.message === `Tool '${tool}' not found`
-    ? new OrchestratorMcpFailure({
-        code: error.code,
-        message: "No Factory there, so its programs are unknown. Ask the user to update T3 on it.",
-      })
-    : error;
 
 const unknownOutcome = new OrchestratorMcpFailure({
   code: "orchestration_error",

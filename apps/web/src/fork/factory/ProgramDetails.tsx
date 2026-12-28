@@ -259,16 +259,16 @@ export const History = memo(function History({
               >
                 <p className="text-muted-foreground">
                   {date(entry.at)} ·{" "}
-                  {entry.actor.kind === "user"
-                    ? gt`You`
-                    : entry.actor.kind === "t3"
-                      ? "T3"
-                      : threadLink(
-                          environmentId,
-                          threads,
-                          entry.actor.threadId,
-                          entry.actor.remote,
-                        )}
+                  {entry.actor.kind === "user" ? (
+                    <>
+                      {gt`You`}
+                      {entry.actor.remote && <> · {entry.actor.remote.label}</>}
+                    </>
+                  ) : entry.actor.kind === "t3" ? (
+                    "T3"
+                  ) : (
+                    threadLink(environmentId, threads, entry.actor.threadId, entry.actor.remote)
+                  )}
                 </p>
                 {describe(entry.action)}
               </li>

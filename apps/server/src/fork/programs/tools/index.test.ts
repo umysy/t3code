@@ -38,6 +38,8 @@ import {
 } from "../../../mcp/McpInvocationContext.ts";
 import { make, ProgramService } from "../ProgramService.ts";
 import { memorySource, memoryStore } from "../memory.ts";
+import { onComputer } from "../computer.ts";
+import * as PeerClient from "../../../peer/PeerMcpClient.ts";
 import { caller, closeText, list } from "./index.ts";
 
 const builder = ThreadId.make("builder");
@@ -57,12 +59,22 @@ const scope = (threadId?: ThreadId, linked = false): McpInvocationScope => ({
 });
 const setup = Effect.gen(function* () {
   const memory = memorySource([{ ...commandFixture, sessionId: "test" }]);
-  const service = yield* make({
-    source: memory.source,
-    store: memoryStore(),
-    thread: () => Effect.succeed({ state: "idle" }),
-    investigate: () => Effect.succeed(other),
-  });
+  const service = yield* make(
+    {
+      source: memory.source,
+      store: memoryStore(),
+      thread: () => Effect.succeed({ state: "idle" }),
+      investigate: () => Effect.succeed(other),
+    },
+    {
+      threadTitle: () => Effect.undefined,
+      titles: () =>
+        Effect.succeed({
+          projectNames: { "factory-project": "Remote project" },
+          threadNames: { builder: "Remote builder" },
+        }),
+    },
+  );
   const call = (id?: ThreadId, linked = false) =>
     caller.pipe(
       Effect.provideService(ProgramService, service),
@@ -246,7 +258,29 @@ const linked = <E, R>(tools: Layer.Layer<never, E, R>, expired = false, loseRepl
           result.content[0]?.type === "text" ? JSON.parse(result.content[0].text) : undefined,
         ),
       );
-    return { call, peer };
+    const cli = (
+      command: P.ProgramCommand,
+      actor: P.ProgramCliReply["actor"] = { kind: "user" },
+      nameOrId = "remote",
+      drop = false,
+    ) =>
+      onComputer({ nameOrId }, command, { clientPort: 1, serverPort: 2, ipv6: false }).pipe(
+        Effect.provideService(ProgramService, {
+          ...local.service,
+          identify: () => Effect.succeed(actor),
+          threadTitle: () => Effect.succeed("Review"),
+        }),
+        Effect.updateService(PeerClient.PeerMcpClient, (client) =>
+          drop
+            ? {
+                call: (input) =>
+                  client.call(input).pipe(Effect.andThen(Effect.fail(transportFailure.replyLost))),
+              }
+            : client,
+        ),
+        Effect.provide(linking),
+      );
+    return { call, peer, cli };
   });
 
 it.effect("reads the linked computer over MCP without treating its matching thread as ours", () =>
@@ -293,13 +327,24 @@ it.effect("reads the linked computer over MCP without treating its matching thre
 it.effect("distinguishes missing Factory, policy and offline links from empty reads", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { call, peer } = yield* linked(Layer.empty);
+      const { call, peer, cli } = yield* linked(Layer.empty);
+      expect(yield* cli({ kind: "snapshot" })).toMatchObject({
+        error: expect.stringContaining("update T3"),
+      });
       expect((yield* call("t3_program_list", target)).message).toContain("update T3");
       expect(
         (yield* call("t3_program_log", target, { ...scope(builder), linkedEnvironments: false }))
           .message,
       ).toContain("policy");
       yield* Ref.set(peer.asleep, true);
+      const offlineCli = yield* cli({ kind: "snapshot" }).pipe(Effect.forkScoped);
+      yield* Queue.take(peer.unanswered);
+      yield* TestClock.adjust("15 seconds");
+      yield* Queue.take(peer.unanswered);
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* Fiber.join(offlineCli)).toMatchObject({
+        error: expect.stringContaining("may be offline"),
+      });
       const offline = yield* call("t3_program_list", target).pipe(Effect.forkScoped);
       yield* Queue.take(peer.unanswered);
       yield* TestClock.adjust("15 seconds");
@@ -311,7 +356,10 @@ it.effect("distinguishes missing Factory, policy and offline links from empty re
 it.effect("reports an expired link before trying the peer", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { call } = yield* linked(Layer.empty, true);
+      const { call, cli } = yield* linked(Layer.empty, true);
+      expect(yield* cli({ kind: "snapshot" }, undefined, "workshop")).toMatchObject({
+        error: expect.stringContaining("Workshop expired"),
+      });
       expect((yield* call("t3_program_log", target)).message).toContain("Workshop expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
@@ -444,6 +492,113 @@ it.effect(
         expect((yield* call("t3_program_keep", keepRemote)).message).toContain("Respect");
         expect((yield* call("t3_program_close", closeRemote)).text).toContain("Asked");
         expect((yield* remote.service.snapshot).programs[0]?.keep?.by).toBe("user");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "routes typed CLI documents to the named computer and never lets a forwarded agent become the user",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* setup;
+        yield* remote.service.refresh();
+        const { call, cli, peer } = yield* linked(registrationFor(remote.service));
+        const close = {
+          kind: "manage",
+          input: { kind: "close", program, yes: true, reason: "finished" },
+        } as const;
+        const keep = {
+          kind: "manage",
+          input: { kind: "keep", program, minutes: 30, purpose: "preview", afterwards: "ask" },
+        } as const;
+        const agent = { kind: "agent", threadId: builder } as const;
+        const user = {
+          kind: "user",
+          remote: { environmentId: here.environmentId, label: "Laptop" },
+        };
+        const read = { kind: "snapshot" } as const;
+        expect(yield* cli(read, undefined, "lAPTOP")).toMatchObject({
+          computer: { environmentId: "local" },
+        });
+        expect(yield* cli(read, undefined, "work")).toMatchObject({
+          candidates: [{ label: "Laptop" }, { label: "Workshop" }],
+        });
+        expect(yield* cli(read, undefined, "WORKSHOP")).toMatchObject({
+          computer: { environmentId: "remote" },
+          document: {
+            value: {
+              projectNames: { "factory-project": "Remote project" },
+              threadNames: { builder: "Remote builder" },
+            },
+          },
+        });
+        expect(yield* cli(close, { kind: "unknown", why: "sessions" })).toMatchObject({
+          document: { value: { result: { kind: "read-only" } } },
+        });
+        yield* Ref.set(peer.descriptor, { ...box, label: "laptop" });
+        expect(yield* cli(close, undefined, "Laptop")).toMatchObject({
+          error: expect.stringContaining("Several"),
+          candidates: [{ environmentId: "local" }, { environmentId: "remote" }],
+        });
+        yield* Ref.set(peer.descriptor, box);
+        const forged = { origin: "local", command: close, asUser: true };
+        const sender = { environmentId: here.environmentId, threadId: builder, title: "Review" };
+        const linkedScope = scope(undefined, true);
+        expect(
+          yield* call("t3_program_cli", forged, {
+            ...linkedScope,
+            client: { ...linkedScope.client!, senderThread: sender },
+          }),
+        ).toMatchObject({ code: "capability_denied" });
+        expect(
+          yield* Effect.result(call("t3_program_cli", { ...forged, ...target })),
+        ).toMatchObject({
+          _tag: "Failure",
+          failure: { message: "Tool 't3_program_cli' not found" },
+        });
+        expect(
+          yield* call("t3_program_cli", forged, {
+            ...linkedScope,
+            client: { ...linkedScope.client!, access: "auto" },
+          }),
+        ).toMatchObject({ message: expect.stringContaining("full access") });
+        expect(yield* cli(keep, agent)).toMatchObject({
+          document: { value: { result: { kind: "kept", keep: { by: "agent" } } } },
+        });
+        expect(yield* cli(close, agent)).toMatchObject({
+          document: { value: { result: { kind: "asked" } } },
+        });
+        expect((yield* remote.service.snapshot).requests[0]).toMatchObject({
+          requestedBy: builder,
+          remote: { label: "Laptop", title: "Review" },
+        });
+        expect(
+          yield* cli({ ...keep, input: { ...keep.input, afterwards: "close" } }),
+        ).toMatchObject({ document: { value: { result: { kind: "page-only" } } } });
+        expect(yield* cli({ ...close, input: { ...close.input, yes: false } })).toMatchObject({
+          document: { value: { actor: user, result: { kind: "confirm" } } },
+        });
+        expect(remote.programs.size).toBe(1);
+        expect(yield* cli(close, undefined, "remote", true)).toMatchObject({
+          error: expect.stringContaining(
+            "Outcome unknown. Check t3 program list --computer remote",
+          ),
+        });
+        expect(remote.programs.size).toBe(0);
+        expect(yield* cli({ kind: "log", input: { program } })).toMatchObject({
+          document: {
+            value: {
+              entries: expect.arrayContaining([
+                expect.objectContaining({
+                  actor: user,
+                  action: expect.objectContaining({ kind: "close" }),
+                }),
+              ]),
+            },
+          },
+        });
+        expect((yield* call("t3_program_log", target)).text).toContain("user (Laptop)");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

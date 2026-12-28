@@ -21,7 +21,7 @@ import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProgramPrompt } from "./program.ts";
 import { runCliWith } from "../binCli.ts";
 
@@ -56,6 +56,31 @@ const setup = Effect.fn("test.program")(function* (running = true) {
 
     if (request.body._tag === "Uint8Array")
       calls.push(JSON.parse(new TextDecoder().decode(request.body.body)));
+    if (request.url.endsWith("/computer")) {
+      const { target, command } = calls.at(-1) as {
+        target: { nameOrId?: string };
+        command: P.ProgramCommand;
+      };
+      const computer = { environmentId: "box", label: "Workshop" };
+      const response =
+        target.nameOrId === "missing"
+          ? { error: "Choose an id:", candidates: [computer] }
+          : target.nameOrId === "expired"
+            ? { error: "Workshop expired", candidates: [] }
+            : {
+                computer,
+                document: {
+                  kind: command.kind,
+                  value:
+                    command.kind === "snapshot"
+                      ? { ...data.snapshot, ...titles }
+                      : command.kind === "log"
+                        ? { ...data.pages.shift(), ...titles }
+                        : replies.shift(),
+                },
+              };
+      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(response)));
+    }
     if (request.url.endsWith("/manage"))
       return Effect.succeed(
         HttpClientResponse.fromWeb(request, Response.json(replies.shift() ?? {})),
@@ -316,4 +341,94 @@ it.effect("reports requests, proposals, typed refusals and missing replies witho
       expect.stringContaining("Outcome unknown. Check t3 program list"),
     ]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "pins the chosen computer through pagination and confirmation and names it in every output",
+  () =>
+    Effect.gen(function* () {
+      const { run, fail, calls, replies, data } = yield* setup();
+      const computer = { environmentId: "box", label: "Workshop" };
+      const actor = { kind: "user" } as const;
+      const flag = ["--computer", "WORKSHOP"];
+      yield* run("list", ...flag);
+      expect((yield* TestConsole.logLines)[0]).toBe("Computer Workshop  box");
+      yield* run("list", ...flag, "--json");
+      expect(JSON.parse(String((yield* TestConsole.logLines).at(-1)))).toEqual({
+        computer,
+        ...snapshotFixture,
+        ...titles,
+      });
+      data.pages.push(
+        {
+          ...logFixture,
+          entries: [
+            {
+              ...logFixture.entries[0]!,
+              actor: {
+                kind: "user",
+                remote: { environmentId: EnvironmentId.make("from"), label: "admin-pc" },
+              },
+            },
+          ],
+        },
+        logFixture,
+      );
+      yield* run("log", ...flag);
+      expect((yield* TestConsole.logLines).at(-1)).toContain("user (admin-pc)");
+      yield* run("log", ...flag, "--json", "--before", "7");
+      expect(calls.at(-1)).toEqual({
+        target: { id: "box" },
+        command: { kind: "log", input: { before: 7 } },
+      });
+      expect(JSON.parse(String((yield* TestConsole.logLines).at(-1)))).toEqual({
+        computer,
+        ...logFixture,
+        ...titles,
+      });
+      replies.push(
+        {
+          actor,
+          result: {
+            kind: "kept",
+            keep: {
+              by: "user",
+              purpose: "test",
+              until: snapshotFixture.sampledAt,
+              afterwards: "ask",
+            },
+          },
+        },
+        { actor, result: { kind: "confirm", program: commandFixture } },
+        { actor, result: { kind: "closed" } },
+      );
+      yield* run("keep", "4201", ...flag, "--purpose", "test", "--for", "30m", "--json");
+      expect(JSON.parse(String((yield* TestConsole.logLines).at(-1)))).toMatchObject({
+        computer,
+        result: { kind: "kept" },
+      });
+      yield* run("close", "4201", ...flag, "--json").pipe(
+        Effect.provideService(ProgramPrompt, (text) => {
+          expect(text).toContain('on "Workshop"');
+          return Effect.succeed(true);
+        }),
+      );
+      expect(calls.slice(-2)).toEqual(
+        [false, true].map((yes) => ({
+          target: { id: "box" },
+          command: { kind: "manage", input: { kind: "close", program: commandFixture.id, yes } },
+        })),
+      );
+      expect(JSON.parse(String((yield* TestConsole.logLines).at(-1)))).toEqual({
+        computer,
+        actor,
+        result: { kind: "closed" },
+      });
+      yield* fail("list", "--computer", "missing");
+      yield* fail("close", "4201", "--computer", "expired");
+      expect(yield* TestConsole.errorLines).toEqual([
+        expect.stringContaining("Workshop  box"),
+        expect.stringContaining("Workshop expired"),
+      ]);
+    }).pipe(Effect.provide(layer)),
 );

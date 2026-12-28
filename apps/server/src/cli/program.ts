@@ -16,13 +16,28 @@ import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as ServerConfig from "../config.ts";
 import { key } from "../fork/programs/ports.ts";
-import { advice, quote, closeText, actionText, size, time } from "../fork/programs/wording.ts";
+import {
+  nonAgentName,
+  advice,
+  quote,
+  closeText,
+  actionText,
+  size,
+  time,
+} from "../fork/programs/wording.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag, resolveCliAuthConfig } from "./config.ts";
 import type { ServerClient } from "./runningServer.ts";
 import { jsonFlag, printJson } from "./thread.ts";
 
-type Client = ServerClient["programs"];
+type Server = ServerClient["programs"];
+type Client = {
+  computer?: P.ProgramComputer;
+  log: (
+    input: typeof P.ProgramCliLog.Type,
+  ) => Effect.Effect<Extract<P.ProgramDocument, { kind: "log" }>["value"], ReadError>;
+  manage: (input: P.ProgramCliInput) => Effect.Effect<P.ProgramCliReply, ReadError>;
+};
 type Snapshot = P.ProgramSnapshot & {
   projectNames: Readonly<Record<string, string>>;
   threadNames: Readonly<Record<string, string>>;
@@ -182,8 +197,8 @@ const resolveProgram = Effect.fn("cli.program.resolve")(function* (
     let before: number | undefined;
     do {
       const page: P.ProgramLogResult = yield* client.log({
-        headers: {},
-        payload: { pid, ...(before === undefined ? {} : { before }) },
+        pid,
+        ...(before === undefined ? {} : { before }),
       });
       for (const { program } of page.entries) matches.set(key(program), program);
       const next = page.entries.at(-1)?.seq;
@@ -208,8 +223,15 @@ const resolveProgram = Effect.fn("cli.program.resolve")(function* (
   return id;
 });
 
-const common = { baseDir: baseDirFlag, json: jsonFlag };
-type Flags = { baseDir: Option.Option<string>; json: boolean } & (
+const common = {
+  computer: Flag.String("computer").pipe(
+    Flag.withDescription("Whole computer name or environment id."),
+    Flag.optional,
+  ),
+  baseDir: baseDirFlag,
+  json: jsonFlag,
+};
+type Flags = { computer: Option.Option<string>; baseDir: Option.Option<string>; json: boolean } & (
   | ManageFlags
   | { all: boolean }
   | { program: Option.Option<string>; before: Option.Option<number>; limit: number }
@@ -220,7 +242,7 @@ type ManageFlags = { program: string; json: boolean } & (
   | { kind: "keep"; purpose: string; duration: keyof typeof durations; closeAfter: boolean }
 );
 const unknownOutcome = "Outcome unknown. Check t3 program list before retrying.";
-const question = (p: P.Program, s: Snapshot) => {
+const question = (p: P.Program, s: Snapshot, computer?: P.ProgramComputer) => {
   const id = p.owner.kind !== "unresolved" && p.owner.threadId;
   const from = id ? " from " + quote(title(s.threadNames, id)) : "";
   const why = p.listening
@@ -233,6 +255,7 @@ const question = (p: P.Program, s: Snapshot) => {
       " (" +
       p.id.pid +
       ")" +
+      (computer ? " on " + quote(computer.label) : "") +
       from +
       " " +
       why +
@@ -327,11 +350,7 @@ const manage = Effect.fn("cli.program.manage")(function* (
         };
   if (!validInput(payload))
     return yield* new ReadError({ message: "Use 1 to 200 characters for purpose or reason." });
-  const send = (input: P.ProgramCliInput) =>
-    client.manage({ headers: {}, payload: input }).pipe(
-      Effect.timeout("30 seconds"),
-      Effect.mapError((cause) => new ReadError({ message: unknownOutcome, cause })),
-    );
+  const send = client.manage;
   const prompt = yield* ProgramPrompt;
   let reply = yield* send(payload);
   let target = s.programs.find((p) => key(p.id) === key(program));
@@ -343,20 +362,108 @@ const manage = Effect.fn("cli.program.manage")(function* (
     prompt
   ) {
     target = reply.result.program;
-    if (!(yield* prompt(question(target, s)))) {
-      if (flags.json) yield* printJson({ actor: reply.actor, result: { kind: "cancelled" } });
+    if (!(yield* prompt(question(target, s, client.computer)))) {
+      if (flags.json)
+        yield* printJson({
+          computer: client.computer,
+          actor: reply.actor,
+          result: { kind: "cancelled" },
+        });
       return yield* new ReadError({ message: "Cancelled. Nothing changed." });
     }
     reply = yield* send({ ...payload, yes: true });
   }
-  if (flags.json) yield* printJson(reply);
+  if (flags.json) yield* printJson({ computer: client.computer, ...reply });
   const message = describeReply(reply, target);
   if (!["closed", "already-ended", "asked", "kept"].includes(reply.result.kind))
     return yield* new ReadError({ message });
   if (!flags.json) yield* Console.log(message);
 });
-const read = Effect.fn("cli.program.read")(function* (client: Client, flags: Flags) {
-  const s = yield* client.snapshot({ headers: {} });
+const connect = Effect.fn("cli.program.connect")(function* (
+  server: Server,
+  selector: Option.Option<string>,
+): Effect.fn.Return<{ client: Client; s: Snapshot }, ReadError> {
+  if (Option.isNone(selector))
+    return {
+      s: yield* server
+        .snapshot({ headers: {} })
+        .pipe(Effect.mapError((cause) => new ReadError({ message: failed, cause }))),
+      client: {
+        log: (payload) =>
+          server
+            .log({ headers: {}, payload })
+            .pipe(Effect.mapError((cause) => new ReadError({ message: failed, cause }))),
+        manage: (payload) =>
+          server.manage({ headers: {}, payload }).pipe(
+            Effect.timeout("30 seconds"),
+            Effect.mapError((cause) => new ReadError({ message: unknownOutcome, cause })),
+          ),
+      },
+    };
+  const call = Effect.fn("cli.program.computer")(function* (
+    command: P.ProgramCommand,
+    computer?: P.ProgramComputer,
+  ) {
+    const reply = yield* server
+      .computer({
+        headers: {},
+        payload: {
+          command,
+          target: computer ? { id: computer.environmentId } : { nameOrId: selector.value },
+        },
+      })
+      .pipe(
+        Effect.timeout("35 seconds"),
+        Effect.mapError(
+          (cause) =>
+            new ReadError({
+              message:
+                command.kind === "manage"
+                  ? unknownOutcome.replace("list", "list --computer " + computer?.environmentId)
+                  : failed,
+              cause,
+            }),
+        ),
+      );
+    if ("error" in reply)
+      return yield* new ReadError({
+        message: [
+          clean(reply.error),
+          ...reply.candidates.map((c) => clean(c.label + "  " + c.environmentId)),
+        ].join("\n"),
+      });
+    return reply;
+  });
+  const { computer, document } = yield* call({ kind: "snapshot" });
+  if (document.kind !== "snapshot") return yield* new ReadError({ message: failed });
+  return {
+    s: document.value,
+    client: {
+      computer,
+      log: (input) =>
+        call({ kind: "log", input }, computer).pipe(
+          Effect.flatMap(({ document }) =>
+            document.kind === "log"
+              ? Effect.succeed(document.value)
+              : Effect.fail(new ReadError({ message: failed })),
+          ),
+        ),
+      manage: (input) =>
+        call({ kind: "manage", input }, computer).pipe(
+          Effect.flatMap(({ document }) =>
+            document.kind === "manage"
+              ? Effect.succeed(document.value)
+              : Effect.fail(new ReadError({ message: unknownOutcome })),
+          ),
+        ),
+    },
+  };
+});
+const read = Effect.fn("cli.program.read")(function* (server: Server, flags: Flags) {
+  const { s, client } = yield* connect(server, flags.computer);
+  const { computer } = client;
+  if (computer && !flags.json)
+    yield* Console.log(clean("Computer " + computer.label + "  " + computer.environmentId));
   if (s.coverage === "unsupported")
     return yield* new ReadError({
       message: "This server cannot inspect programs. Use T3 Code on Windows.",
@@ -367,25 +474,22 @@ const read = Effect.fn("cli.program.read")(function* (client: Client, flags: Fla
       return yield* new ReadError({
         message: s.coverage === "starting" ? "T3 Code is starting. Retry shortly." : failed,
       });
-    return yield* flags.json ? printJson(s) : Console.log(list(s, flags.all));
+    return yield* flags.json ? printJson({ computer, ...s }) : Console.log(list(s, flags.all));
   }
   const program = Option.isSome(flags.program)
     ? yield* resolveProgram(client, s, flags.program.value)
     : undefined;
   const result = yield* client.log({
-    headers: {},
-    payload: {
-      ...(program ? { program } : {}),
-      ...(Option.isSome(flags.before) ? { before: flags.before.value } : {}),
-    },
+    ...(program ? { program } : {}),
+    ...(Option.isSome(flags.before) ? { before: flags.before.value } : {}),
   });
   const entries = result.entries.slice(0, flags.limit);
-  if (flags.json) return yield* printJson({ ...result, entries });
+  if (flags.json) return yield* printJson({ computer, ...result, entries });
   const lines = entries.map((e) => {
     const who =
       e.actor.kind === "agent"
         ? "agent " + agent(result.threadNames, e.actor.threadId, e.actor.remote)
-        : e.actor.kind;
+        : nonAgentName(e.actor);
     return clean(
       [
         time(e.at),
@@ -403,6 +507,7 @@ const read = Effect.fn("cli.program.read")(function* (client: Client, flags: Fla
   if (last && (result.entries.length > entries.length || result.entries.length === 100))
     lines.push(
       "More with t3 program log " +
+        (computer ? "--computer " + computer.environmentId + " " : "") +
         (program ? key(program) + " " : "") +
         "--before " +
         last.seq +
@@ -437,7 +542,7 @@ const run = Effect.fn("cli.program.run")(
             duration: "110 seconds",
             orElse: () => Effect.fail(new ReadError({ message: unknownOutcome })),
           })
-        : Effect.timeout("30 seconds"),
+        : Effect.timeout(Option.isSome(flags.computer) ? "110 seconds" : "30 seconds"),
       Effect.scoped,
       Effect.provide(
         EnvironmentAuth.layerRuntime.pipe(

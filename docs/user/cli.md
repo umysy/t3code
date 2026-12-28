@@ -42,7 +42,11 @@ Run these commands on the computer running T3 Code. Use `--base-dir <path>` to s
 - `t3 program close 4220 [--reason text] [--yes]` asks before closing a listening, kept or in-use program. Enter `y` to confirm or pass `--yes` without a terminal. Declining exits with status 1. Agents must give `--reason`. They can close their own programs immediately. For another thread, a successful request exits with status 0 and the agent must wait for the user on the Factory page.
 - `t3 program keep 4220 --for 2h --purpose "Design review"` keeps a program for `30m`, `2h` or `1d`. T3 asks when the time is up. An agent can add `--close-after` to propose automatic closing. Only the user can agree on the Factory page.
 
-Both commands accept the same short or full id as the log. With `--json`, a server reply contains `actor` and `result`. Refusals exit with status 1. If no reply arrives, check `t3 program list` before retrying.
+All four commands accept `--computer <name|id>`, for example `t3 program list --computer Workshop`. The local server matches the whole name without regard to case. If several match or none do, choose an id from the printed candidates. Omit the flag to work locally. With the flag, text starts with the computer name and id, and JSON includes `computer: { environmentId, label }`.
+
+A linked computer needs full access. The local server identifies the caller. An unknown caller can only read. An agent can keep a remote program, but closing always sends a request, even with `--yes`. A user closes directly after any required confirmation. The destination records the sending computer. If a reply is lost, check `t3 program list --computer <id>` there before retrying.
+
+The keep and close commands accept the same short or full id as the log. With `--json`, a server reply contains `actor` and `result`. Refusals exit with status 1. If no reply arrives, check `t3 program list` before retrying.
 
 The server checks the local CLI connection against Windows agent jobs and command ownership. An unidentified caller or unreadable session allows only listing and reading the log. Clearing environment variables inside a job does not make an agent the user. This protects against mistakes. A process that deliberately escapes the job is outside this protection.
 

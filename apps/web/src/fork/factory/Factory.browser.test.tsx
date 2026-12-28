@@ -151,10 +151,23 @@ it("shows a bounded remote name as plain text in requests and history despite a 
     <Programs
       {...{ actions, environmentId, projects, threads }}
       snapshot={{ ...snapshotFixture, requests: [request] }}
-      renderLog={(_, show) => show([entry])}
+      renderLog={(_, show) =>
+        show([
+          entry,
+          {
+            ...entry,
+            seq: 2,
+            actor: {
+              kind: "user",
+              remote: { environmentId: remote.environmentId, label: "admin-pc" },
+            },
+          },
+        ])
+      }
     />,
   );
   await button("View history").click();
+  await expect.element(page.getByText(/You · admin-pc/)).toBeVisible();
   const titles = page.getByText(remote.title.slice(0, 100), { exact: true }).elements();
   expect(titles).toHaveLength(2);
   expect(page.getByText("Laptop", { exact: true }).elements()).toHaveLength(2);

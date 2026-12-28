@@ -115,8 +115,11 @@ import {
 import {
   ProgramCliInput,
   ProgramCliReply,
-  ProgramId,
-  ProgramLogInput,
+  ProgramCliLog,
+  ProgramTitles,
+  ProgramComputerReply,
+  ProgramTarget,
+  ProgramCommand,
   ProgramLogResult,
   ProgramSnapshot,
 } from "./programs.ts";
@@ -802,11 +805,15 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
-const ProgramTitles = {
-  projectNames: Schema.Record(Schema.String, Schema.String),
-  threadNames: Schema.Record(Schema.String, Schema.String),
-};
 class EnvironmentProgramsHttpApi extends HttpApiGroup.make("programs")
+  .add(
+    HttpApiEndpoint.post("computer", "/api/programs/computer", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({ target: ProgramTarget, command: ProgramCommand }),
+      success: ProgramComputerReply,
+      error: EnvironmentOrchestrationSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
   .add(
     HttpApiEndpoint.get("snapshot", "/api/programs", {
       headers: OptionalBearerHeaders,
@@ -825,10 +832,7 @@ class EnvironmentProgramsHttpApi extends HttpApiGroup.make("programs")
   .add(
     HttpApiEndpoint.post("log", "/api/programs/log", {
       headers: OptionalBearerHeaders,
-      payload: Schema.Struct({
-        ...ProgramLogInput.fields,
-        pid: Schema.optionalKey(ProgramId.fields.pid),
-      }),
+      payload: ProgramCliLog,
       success: Schema.Struct({ ...ProgramLogResult.fields, ...ProgramTitles }),
       error: EnvironmentOrchestrationSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),

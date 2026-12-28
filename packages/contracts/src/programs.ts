@@ -140,10 +140,20 @@ export const ProgramSnapshot = Schema.Struct({
 });
 export type ProgramSnapshot = typeof ProgramSnapshot.Type;
 
+export const ProgramComputer = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+});
+export type ProgramComputer = typeof ProgramComputer.Type;
+const User = Schema.Struct({
+  kind: Schema.Literal("user"),
+  remote: Schema.optionalKey(ProgramComputer),
+});
+const Agent = Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId, remote: Remote });
 /** Who did it, set by the server from the connection or the tool call, never by the caller. */
 export const ProgramActor = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("user") }),
-  Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId, remote: Remote }),
+  User,
+  Agent,
   Schema.Struct({ kind: Schema.Literal("t3") }),
 ]);
 export type ProgramActor = typeof ProgramActor.Type;
@@ -280,8 +290,8 @@ export const ProgramCliInput = Schema.Union([
 ]);
 export type ProgramCliInput = typeof ProgramCliInput.Type;
 export const ProgramCliActor = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("user") }),
-  Schema.Struct({ kind: Schema.Literal("agent"), threadId: ThreadId }),
+  User,
+  Agent,
   Schema.Struct({
     kind: Schema.Literal("unknown"),
     why: Schema.Literals(["client", "process", "sessions", "thread"]),
@@ -299,6 +309,40 @@ export const ProgramCliReply = Schema.Struct({
 });
 export type ProgramCliReply = typeof ProgramCliReply.Type;
 
+export const ProgramTitles = {
+  projectNames: Schema.Record(Schema.String, Schema.String),
+  threadNames: Schema.Record(Schema.String, Schema.String),
+};
+export const ProgramCliLog = Schema.Struct({
+  ...ProgramLogInput.fields,
+  pid: Schema.optionalKey(ProgramId.fields.pid),
+});
+export const ProgramCommand = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("snapshot") }),
+  Schema.Struct({ kind: Schema.Literal("log"), input: ProgramCliLog }),
+  Schema.Struct({ kind: Schema.Literal("manage"), input: ProgramCliInput }),
+]);
+export type ProgramCommand = typeof ProgramCommand.Type;
+export const ProgramDocument = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    value: Schema.Struct({ ...ProgramSnapshot.fields, ...ProgramTitles }),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("log"),
+    value: Schema.Struct({ ...ProgramLogResult.fields, ...ProgramTitles }),
+  }),
+  Schema.Struct({ kind: Schema.Literal("manage"), value: ProgramCliReply }),
+]);
+export type ProgramDocument = typeof ProgramDocument.Type;
+export const ProgramTarget = Schema.Union([
+  Schema.Struct({ nameOrId: Schema.String }),
+  Schema.Struct({ id: EnvironmentId }),
+]);
+export const ProgramComputerReply = Schema.Union([
+  Schema.Struct({ computer: ProgramComputer, document: ProgramDocument }),
+  Schema.Struct({ error: Schema.String, candidates: Schema.Array(ProgramComputer) }),
+]);
 // The shell around a command says nothing when the command itself runs.
 export function programNames(names: readonly string[]) {
   const own = names.filter((name) => !/^(conhost|cmd|bash|sh|powershell|pwsh)\.exe$/i.test(name));

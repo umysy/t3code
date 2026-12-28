@@ -24,6 +24,8 @@ import * as Programs from "./ProgramService.ts";
 import * as ProgramHttp from "./http.ts";
 import { memorySource, memoryStore } from "./memory.ts";
 
+import { descriptorOf, layerLinkingEnvironment } from "../../peer/PeerLinks.testkit.ts";
+const local = layerLinkingEnvironment(descriptorOf("local", "Laptop"));
 class TestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.programs) {}
 
 it.effect(
@@ -39,7 +41,7 @@ it.effect(
       yield* service.refresh();
       let allowed = false;
       const routes = HttpApiBuilder.layer(TestApi).pipe(
-        Layer.provide(ProgramHttp.layer),
+        Layer.provide(ProgramHttp.layer.pipe(Layer.provide(local))),
         Layer.provide(Layer.succeed(Programs.ProgramService, service)),
         Layer.provide(
           Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
@@ -116,7 +118,7 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
       minutes = 2,
       operate = false;
     const routes = HttpApiBuilder.layer(TestApi).pipe(
-      Layer.provide(ProgramHttp.layer),
+      Layer.provide(ProgramHttp.layer.pipe(Layer.provide(local))),
       Layer.provide(Layer.succeed(Programs.ProgramService, service)),
       Layer.provide(
         Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
@@ -149,10 +151,23 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
             actor: { kind: "user" },
           }),
         });
+      const named = () =>
+        client.post("/api/programs/computer", {
+          body: HttpBody.jsonUnsafe({
+            target: { nameOrId: "laptop" },
+            command: {
+              kind: "manage",
+              input: { program: commandFixture.id, kind: "close", yes: true, reason: "done" },
+            },
+            asUser: true,
+          }),
+        });
+      expect((yield* named()).status).toBe(403);
       expect((yield* post()).status).toBe(403);
       operate = true;
       const rejected = { actor: { kind: "unknown", why: "client" }, result: { kind: "read-only" } };
       expect(yield* (yield* post()).json).toEqual(rejected);
+      expect(yield* (yield* named()).json).toMatchObject({ document: { value: rejected } });
       subject = "cli";
       minutes = 10;
       expect(yield* (yield* post()).json).toEqual(rejected);
@@ -161,6 +176,10 @@ it.live("accepts only direct short CLI sessions and ignores the actor in the bod
       expect(yield* (yield* post()).json).toMatchObject({
         actor: { kind: "agent", threadId: "reviewer" },
         result: { kind: "asked" },
+      });
+      expect(yield* (yield* named()).json).toMatchObject({
+        computer: { environmentId: "local" },
+        document: { value: { actor: { kind: "agent" }, result: { kind: "asked" } } },
       });
       expect(memory.programs.size).toBe(1);
     }).pipe(

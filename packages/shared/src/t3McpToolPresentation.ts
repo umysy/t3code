@@ -453,6 +453,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  t3_program_cli: tool(["Manage", "Managing", "Managed", "agent programs"], "programs"),
   t3_program_list: tool(["List", "Listing", "Listed", "agent programs"], "programs"),
   t3_program_log: tool(["Read", "Reading", "Read", "program history"], "programs"),
   t3_program_keep: tool(["Keep", "Keeping", "Kept", "a program"], "programs"),
