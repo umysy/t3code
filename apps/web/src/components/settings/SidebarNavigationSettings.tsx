@@ -15,8 +15,8 @@ import { useSearchableSetting } from "./settingsSearch";
 const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
-  factory: FactoryIcon,
   usage: ChartNoAxesColumnIcon,
+  factory: FactoryIcon,
 } as const;
 
 export function SidebarNavigationSettings() {
