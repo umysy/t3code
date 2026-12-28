@@ -1,3 +1,4 @@
+import { BackgroundCommands } from "../../fork/BackgroundCommands.ts";
 import { shellReader } from "../../fork/programs/evidence.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -2013,6 +2014,7 @@ export const makeClaudeQueryRunner = (
           input.providerSessionId,
           shellReader("CLAUDECODE", () => ({
             nativeThread: sessionId || null,
+            backgroundCommands: input.backgroundCommands,
             threadId: input.threadId ?? null,
           })),
         );
@@ -3056,6 +3058,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly onPrompt?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3236,7 +3239,10 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.onPrompt !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3257,6 +3263,9 @@ export function makeClaudeQueryOptions(input: {
                   ],
                 }
               : {}),
+            ...(input.onPrompt === undefined
+              ? {}
+              : { UserPromptSubmit: [{ hooks: [input.onPrompt] }] }),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
         }
@@ -16872,7 +16881,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const backgroundCommands = new BackgroundCommands();
           const queryOptions = makeClaudeQueryOptions({
+            onPrompt: backgroundCommands.onPrompt,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -16956,6 +16967,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
+                  backgroundCommands,
                   mcpSession,
                   ...(canRetryMcp &&
                     stalledMcpServers.size > 0 && {
@@ -17076,6 +17088,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (shouldResume) {
             yield* markOpenedNativeThread(nativeThreadId);
           }
+          backgroundCommands.bind(
+            (thread) =>
+              !context.stopping &&
+              context.nativeThreadId === thread &&
+              Ref.getUnsafe(queryContext) === context
+                ? rosterForNativeThread(
+                    Ref.getUnsafe(pendingBackgroundTasksByNativeThread),
+                    thread,
+                  ).values()
+                : [],
+            (id) => querySession.stopTask(id),
+          );
           const newestTaskRuns = new Map<string, string>();
           yield* querySession.messages.pipe(
             Stream.runForEach((message) =>
@@ -17236,6 +17260,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // Before the exit waits for the lock or a transcript, a new process can already report them.
             Effect.ensuring(
               Effect.sync(() => {
+                backgroundCommands.clear();
                 if (context.stopping) return;
                 for (const [taskId, { task }] of Ref.getUnsafe(sessionSubagentsByTaskId)) {
                   if (task.status === "running") crashedSubagentIds.add(taskId);

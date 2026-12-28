@@ -110,7 +110,7 @@ export function closing(
               Effect.as(Effect.logWarning("Close revalidation failed", cause), false),
             ),
           );
-          const ended = yield* source.end(p.id, revalidate).pipe(
+          const ended = yield* source.end(p.id, revalidate, actor.kind).pipe(
             Effect.interruptible,
             Effect.timeout("15 seconds"),
             Effect.catchCause((cause) =>

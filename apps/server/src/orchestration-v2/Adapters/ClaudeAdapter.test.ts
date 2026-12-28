@@ -8704,6 +8704,71 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("routes Factory stops and fallback context only to the live Bash task", () =>
+    Effect.gen(function* () {
+      const stops: string[] = [];
+      const h = yield* makeClaudeHarness({
+        query: {
+          onStopTask: (id) =>
+            Effect.sync(() => {
+              stops.push(id);
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new ClaudeAdapter.ClaudeAgentSdkQueryRunnerError({
+                    method: "stopTask",
+                    cause: "failed",
+                  }),
+                ),
+              ),
+            ),
+        },
+      });
+      yield* h.startTurn("Run a server.");
+      yield* h.claude.emitAndWait(
+        F.assistantToolUse({
+          id: WAKE_TOOL_USE_ID,
+          name: "Bash",
+          input: { command: "node demo.js", run_in_background: true },
+        }),
+      );
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      const opened = h.claude.openedInputs().at(-1)!;
+      const commands = opened.backgroundCommands!;
+      const line = "bash -c \"{ eval 'node demo.js' < /dev/null; }\"";
+      assert.isUndefined(commands.close("another", line, "user"));
+      const fallback = yield* commands.close(NATIVE_SESSION, line, "user")!;
+      assert.deepEqual(stops, [WAKE_TASK_ID]);
+      fallback?.();
+      yield* h.claude.emitAndWait(wakeNotification);
+      assert.isUndefined(commands.close(NATIVE_SESSION, line, "user"));
+      const hook = opened.options.hooks!.UserPromptSubmit![0]!.hooks[0]!;
+      const submit = (id: string) =>
+        Effect.promise((signal) =>
+          hook(
+            {
+              hook_event_name: "UserPromptSubmit",
+              session_id: NATIVE_SESSION,
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/tmp",
+              prompt: `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>${WAKE_TOOL_USE_ID}</tool-use-id>\n<status>failed</status>\n</task-notification>`,
+            },
+            undefined,
+            { signal },
+          ),
+        );
+      assert.deepEqual(yield* submit("other"), {});
+      assert.deepEqual(yield* submit(WAKE_TASK_ID), {
+        hookSpecificOutput: {
+          hookEventName: "UserPromptSubmit",
+          additionalContext:
+            "The user closed this program on purpose from the Factory of T3 Code. Leave it closed.",
+        },
+      });
+      assert.deepEqual(yield* submit(WAKE_TASK_ID), {});
+      yield* h.finishTurn("Done.");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
   it.effect(
     "uses task_started as an incremental roster fallback, detects sleep timers, and clears internal work on empty snapshot",
     () =>

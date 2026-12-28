@@ -183,6 +183,18 @@ export function nativeWindows() {
     const alive = () => call(kernel, "WaitForSingleObject", h, 0) === 258;
     return {
       pid,
+      /** The whole line the process was started with, or null when it cannot be read. */
+      commandLine() {
+        // x64 RTL_USER_PROCESS_PARAMETERS.CommandLine.
+        if (!basic()) return null;
+        const params = read(info.readBigUInt64LE(8) + 32n, 8);
+        if (!params) return null;
+        const line = read(params.readBigUInt64LE() + 112n, 16);
+        const size = line?.readUInt16LE() ?? 0;
+        if (!line || !size || size % 2 || size > line.readUInt16LE(2)) return null;
+        const bytes = read(line.readBigUInt64LE(8), size);
+        return bytes?.toString("utf16le") ?? null;
+      },
       matchesPid: (expected: number) => call(kernel, "GetProcessId", h) === expected,
       mark,
       alive,

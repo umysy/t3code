@@ -1,5 +1,6 @@
 import { ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { ProgramId, ProgramOwner } from "@t3tools/contracts/programs";
+import { BackgroundCommands } from "../../BackgroundCommands.ts";
+import type { ProgramId, ProgramOwner, ProgramActor } from "@t3tools/contracts/programs";
 import type { WindowsAgentJob, WindowsShell } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
@@ -18,6 +19,7 @@ import type { Handle, Native, Row, Proof } from "./native.ts";
 type ReadySample = Extract<Sample, { coverage: "ready" }>;
 type Member = Row & { handle: Handle };
 interface Command extends Proof {
+  background?: BackgroundCommands;
   id: ProgramId;
   unit: string;
   session: string;
@@ -334,6 +336,10 @@ export function windowsSource<E>(
               if (project && handle.mark(proof))
                 cmd = {
                   ...proof,
+                  ...("backgroundCommands" in candidate &&
+                  candidate.backgroundCommands instanceof BackgroundCommands
+                    ? { background: candidate.backgroundCommands }
+                    : {}),
                   thread,
                   id: identity(row),
                   project,
@@ -419,10 +425,15 @@ export function windowsSource<E>(
     );
   }).pipe(Effect.catchCause((cause) => Effect.succeed({ ...failed, cause })));
   const end = Effect.fn("Programs.windowsEnd")(
-    function* (id: ProgramId, revalidate: Effect.Effect<boolean>): Effect.fn.Return<EndResult> {
+    function* (
+      id: ProgramId,
+      revalidate: Effect.Effect<boolean>,
+      actor?: ProgramActor["kind"],
+    ): Effect.fn.Return<EndResult> {
       const k = key(id);
       const expected = groups.get(k)?.cmd;
       let authorized = false;
+      let notify: (() => void) | void = undefined;
       let deadline = 0;
       for (let pass = 0; pass <= 24; pass++) {
         const result = yield* sample;
@@ -469,19 +480,36 @@ export function windowsSource<E>(
             return true;
           }
           if (!checked()) return incomplete(group.members.length);
-          if (!authorized) {
-            if (!(yield* revalidate)) return incomplete(group.members.length);
-            authorized = true;
-            deadline = (yield* Clock.currentTimeMillis) + 2000;
-          }
+          if (!authorized && !(yield* revalidate)) return incomplete(group.members.length);
           const latest = groups.get(k);
           if (!latest?.valid || !same(latest.cmd, expected) || !checked())
             return incomplete(latest?.members.length ?? null);
+          if (!authorized) {
+            authorized = true;
+            const root = group.members.find(
+              (m) => m.pid === id.pid && m.startTimeMs === id.startTimeMs,
+            );
+            const handle = root && targets.get(root);
+            const stop =
+              actor && handle && latest.cmd.background
+                ? yield* Effect.sync(() =>
+                    latest.cmd.background?.close(expected.mark, handle.commandLine(), actor),
+                  ).pipe(Effect.catchCause(() => Effect.undefined))
+                : undefined;
+            if (stop) notify = yield* stop;
+            deadline = (yield* Clock.currentTimeMillis) + 2000;
+            // Native stop can remove any subset of the pinned tree. Reacquire survivors.
+            if (stop) return undefined;
+          }
           let skipped = 0;
           for (const [row, h] of targets) {
             // Closing a console host can affect clients that attached from outside the job.
             if (!h.alive() || /^conhost\.exe$/i.test(row.name)) continue;
             if (h.times()?.created !== row.created || !h.mark(expected) || !h.end()) skipped++;
+            else if (notify) {
+              notify();
+              notify = undefined;
+            }
           }
           if (skipped) {
             yield* Effect.sleep("25 millis");

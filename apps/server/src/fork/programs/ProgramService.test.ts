@@ -609,13 +609,15 @@ describe("ProgramService", () => {
       const started = yield* Deferred.make<void>();
       const finish = yield* Deferred.make<void>();
       let ended = 0;
+      const actors: Array<P.ProgramActor["kind"] | undefined> = [];
       const s = yield* setup({
         source: {
           ...memory.source,
-          end: (id, revalidate) =>
+          end: (id, revalidate, actor) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(started, undefined);
               yield* Deferred.await(finish);
+              actors.push(actor);
               ended++;
               return yield* memory.source.end(id, revalidate);
             }),
@@ -636,6 +638,7 @@ describe("ProgramService", () => {
       yield* Deferred.succeed(finish, undefined);
       expect((yield* Fiber.join(first)).kind).toBe("closed");
       expect((yield* Fiber.join(second)).kind).toBe("already-ended");
+      expect(actors).toEqual(["agent"]);
       expect(yield* Fiber.join(release)).toBe(1);
       expect(ended).toBe(1);
     }),

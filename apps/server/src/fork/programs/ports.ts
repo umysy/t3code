@@ -37,6 +37,7 @@ export interface ProgramSource {
   readonly end: (
     id: P.ProgramId,
     revalidate: Effect.Effect<boolean>,
+    actor?: P.ProgramActor["kind"],
   ) => Effect.Effect<EndResult, P.ProgramError>;
 }
 export const key = (id: P.ProgramId) => id.pid + "@" + id.startTimeMs;

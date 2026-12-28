@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { WindowsAgentJob } from "@t3tools/shared/AgentScope";
 import { windowsKillJob } from "../../../process/windowsJob.ts";
+import { BackgroundCommands } from "../../BackgroundCommands.ts";
 import { shellReader } from "../evidence.ts";
 import { nativeWindows, type Native } from "./native.ts";
 import { windowsSource, sum } from "./source.ts";
@@ -86,7 +87,7 @@ process.on("message",({op,thread,pid})=>{
  if(op==="cleared")for(const key of Object.keys(env))delete env[key];
  if(op==="shell"||op==="mcp"||(op.startsWith("claude-")&&op!=="claude-cli")){
    if(op==="mcp")delete env.CODEX_TOOL_CALL_ID;
-   const shell=spawn(process.env.SystemRoot+"\\System32\\cmd.exe",["/d","/q","/k","echo ready"],{windowsHide:true,env,stdio:["pipe","pipe","ignore"]});
+   const shell=spawn(process.env.SystemRoot+"\\System32\\cmd.exe",["/d","/q","/k","echo ready& rem eval 'echo ready' < /dev/null"],{windowsHide:true,env,stdio:["pipe","pipe","ignore"]});
    shell.stdout.once("data",()=>process.send({ready:shell.pid}));
    return;
  }
@@ -113,6 +114,8 @@ const read = shellReader("CODEX_THREAD_ID", (nativeThread) => ({
 const project = ProjectId.make("project");
 const projects = (ids: ThreadId[]) => Effect.succeed(new Map(ids.map((id) => [id, project])));
 async function setup() {
+  const backgroundCommands = new BackgroundCommands();
+  const order: string[] = [];
   const root = makeChild();
   const id = root.pid!;
   const names = new Map([[id, "codex.exe"]]);
@@ -144,6 +147,10 @@ async function setup() {
       handles++;
       return {
         ...h,
+        end: () => {
+          order.push("end");
+          return h.end();
+        },
         close: () => {
           handles--;
           h.close();
@@ -171,7 +178,11 @@ async function setup() {
   const jobs = (): WindowsAgentJob[] => {
     const claude = flags.agent === "claude";
     const reader = claude
-      ? shellReader("CLAUDECODE", () => ({ nativeThread: flags.session, threadId: "one" }))
+      ? shellReader("CLAUDECODE", () => ({
+          nativeThread: flags.session,
+          threadId: "one",
+          backgroundCommands,
+        }))
       : read;
     const pids = flags.fail
       ? null
@@ -217,6 +228,8 @@ async function setup() {
   };
   return {
     id,
+    backgroundCommands,
+    order,
     api,
     names,
     source,
@@ -448,6 +461,61 @@ describe.skipIf(NodeOS.platform() !== "win32")("Windows program source", () => {
       expect(result).toEqual({ kind: "closed" });
       expect(calls).toBe(1);
       expect(f.jobs()[0]?.pids).not.toContain(host);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("stops only after revalidation and resamples the tree before ending survivors", async () => {
+    const f = await setup();
+    try {
+      f.flags.agent = "claude";
+      f.names.set(f.id, "claude.exe");
+      const pid = await f.send("claude-shell");
+      const cmd = (await f.sample()).find((row) => row.id.pid === pid)!;
+      f.backgroundCommands.bind(
+        (thread) =>
+          thread === "provider"
+            ? [{ kind: "command", taskId: "server", command: "echo ready" }]
+            : [],
+        (id) =>
+          Effect.sync(() => {
+            f.order.push(id);
+          }).pipe(Effect.andThen(Effect.fail(Error("failed")))),
+      );
+      expect((await run(f.source.end(cmd.id, Effect.succeed(false), "user"))).kind).toBe(
+        "incomplete",
+      );
+      expect(f.order).toEqual([]);
+      const check = Effect.sync(() => {
+        f.order.push("authorized");
+        return true;
+      });
+      expect(await run(f.source.end(cmd.id, check, "user"))).toEqual({ kind: "closed" });
+      expect(f.order).toEqual(["authorized", "server", "end"]);
+      expect(
+        f.backgroundCommands.take(
+          "provider",
+          "<task-notification><task-id>server</task-id><status>failed</status>",
+        ),
+      ).toContain("user");
+
+      const other = await f.send("claude-shell");
+      const second = (await f.sample()).find((row) => row.id.pid === other)!;
+      f.backgroundCommands.bind(
+        () => [{ kind: "command", taskId: "second", command: "echo ready" }],
+        () =>
+          Effect.sync(() => {
+            f.order.push("native");
+            const h = f.api.acquire(other, true)!;
+            try {
+              h.end();
+            } finally {
+              h.close();
+            }
+          }),
+      );
+      expect(await run(f.source.end(second.id, check, "agent"))).toEqual({ kind: "closed" });
+      expect(f.order.slice(3)).toEqual(["authorized", "native", "end"]);
     } finally {
       f.cleanup();
     }
