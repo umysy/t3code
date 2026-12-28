@@ -110,19 +110,38 @@ export function isForkUpdateAvailable(current: string, latest: ForkRelease | und
   return latest !== undefined && compareForkVersions(latest.version, current) > 0;
 }
 
+/** Newest production release that carries an APK. A release can hold Windows files only. */
+export function latestReleaseFromGithub(value: unknown): ForkRelease | undefined {
+  if (!Array.isArray(value)) return undefined;
+  let latest: ForkRelease | undefined;
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const { draft, prerelease } = entry as { draft?: unknown; prerelease?: unknown };
+    if (draft === true || prerelease === true) continue;
+    const release = releaseFromGithub(entry);
+    if (release && (!latest || compareForkVersions(release.version, latest.version) > 0)) {
+      latest = release;
+    }
+  }
+  return latest;
+}
+
 export async function fetchForkRelease(
   repository: string,
   previewTag?: string,
 ): Promise<ForkRelease | undefined> {
   try {
     const response = await fetch(
-      `https://api.github.com/repos/${repository}/releases/${previewTag === undefined ? "latest" : `tags/${previewTag}`}`,
+      `https://api.github.com/repos/${repository}/releases${previewTag === undefined ? "?per_page=100" : `/tags/${previewTag}`}`,
       {
         headers: { Accept: "application/vnd.github+json" },
       },
     );
     if (!response.ok) return undefined;
-    return releaseFromGithub(await response.json(), previewTag);
+    const body: unknown = await response.json();
+    return previewTag === undefined
+      ? latestReleaseFromGithub(body)
+      : releaseFromGithub(body, previewTag);
   } catch {
     return undefined;
   }

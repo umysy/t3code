@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   compareForkVersions,
   downloadProgressRatio,
+  fetchForkRelease,
   formatMegabytes,
   formatTransferSpeed,
   isForkUpdateAvailable,
@@ -60,6 +61,35 @@ it("selects an APK release asset along with size, digest, and sha256 sidecar", (
       "fork-preview-x86_64-latest",
     )?.version,
   ).toBe("0.1.15-fork.4");
+});
+
+it("offers the newest APK when a later release holds only Windows files", async () => {
+  const release = (version: string, file: string, state = {}) => ({
+    tag_name: `v${version}`,
+    draft: false,
+    prerelease: false,
+    assets: [{ name: file, browser_download_url: `https://example.test/${version}/${file}` }],
+    ...state,
+  });
+  using fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      Response.json(
+        String(url).includes("/tags/")
+          ? { ...release("0", "T3.apk"), tag_name: "p", name: "T3 Fork Preview 0.1.20-fork.1" }
+          : [
+              release("0.1.18-fork.11", "T3.exe"),
+              release("0.1.18-fork.12", "T3.apk", { draft: true }),
+              release("0.1.18-fork.13", "T3.apk", { prerelease: true }),
+              release("0.1.18-fork.9", "T3.apk"),
+              release("0.1.18-fork.10", "T3.apk"),
+            ],
+      ),
+    );
+  expect((await fetchForkRelease("o/r"))?.version).toBe("0.1.18-fork.10");
+  expect((await fetchForkRelease("o/r", "p"))?.version).toBe("0.1.20-fork.1");
+  fetch.mockResolvedValue(Response.json([release("0.1.18-fork.11", "T3.exe")]));
+  expect(await fetchForkRelease("o/r")).toBeUndefined();
 });
 
 it("parses SHA-256 digests from sha256sum files and GitHub asset digests", () => {

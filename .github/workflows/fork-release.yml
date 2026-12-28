@@ -7,6 +7,10 @@ on:
         description: Fork release version, for example 0.1.12-fork.1
         required: true
         type: string
+      windows_only:
+        description: Skip Android. Phones keep the newest release that has an APK.
+        default: false
+        type: boolean
 
 concurrency:
   group: fork-release
@@ -22,7 +26,7 @@ jobs:
       - name: Checkout dispatched ref
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -71,7 +75,7 @@ jobs:
             fork-release/latest.yml
 
   android:
-    if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
+    if: ${{ !inputs.windows_only && github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -85,7 +89,7 @@ jobs:
       - name: Checkout dispatched ref
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
       - name: Validate version
@@ -172,7 +176,11 @@ jobs:
             T3-Code-Fork-${{ inputs.version }}.apk.sha256
 
   release:
-    if: github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
+    # A failed or cancelled Android build stops the release. Only a requested skip passes.
+    if: >-
+      ${{ !cancelled() && github.repository == 'umysy/t3code' && github.ref == 'refs/heads/fork/main'
+      && needs.windows.result == 'success'
+      && needs.android.result == (inputs.windows_only && 'skipped' || 'success') }}
     needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:
@@ -186,6 +194,7 @@ jobs:
           name: fork-release-windows
           path: fork-release
       - name: Download Android release file
+        if: ${{ !inputs.windows_only }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fork-release-android
@@ -195,6 +204,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
@@ -206,10 +216,17 @@ jobs:
             echo "Release $tag already exists." >&2
             exit 1
           fi
+          files=(fork-release/*.exe fork-release/*.exe.blockmap fork-release/latest.yml)
+          notes="Fork builds based on upstream T3 Code. Windows SmartScreen will warn."
+          if [[ "$WINDOWS_ONLY" == true ]]; then
+            notes+=" Windows only: the Android app stays on its previous release."
+          else
+            files+=(fork-release/*.apk fork-release/*.apk.sha256)
+          fi
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --target "$GITHUB_SHA" \
             --title "T3 Code Fork $VERSION" \
-            --notes "Fork builds based on upstream T3 Code. Windows SmartScreen will warn." \
-            fork-release/*.exe fork-release/*.exe.blockmap fork-release/latest.yml fork-release/*.apk fork-release/*.apk.sha256
+            --notes "$notes" \
+            "${files[@]}"
