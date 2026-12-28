@@ -444,18 +444,19 @@ export function windowsSource<E>(
           return previous.has(id.pid)
             ? incomplete(null)
             : { kind: authorized ? "closed" : "already-ended" };
-        if (
-          !group.valid ||
-          !same(group.cmd, expected) ||
-          (authorized && (yield* Clock.currentTimeMillis) >= deadline)
-        )
+        const late = authorized && (yield* Clock.currentTimeMillis) >= deadline;
+        if (!same(group.cmd, expected) || late || (!group.valid && !authorized))
           return incomplete(group.members.length);
         const targets = new Map<Member, Handle>();
+        // A program that is ending loses processes while they are read. Look again until the
+        // deadline, with every proof made anew, before calling that a failure.
+        const unproven = (left: number | null) => (authorized ? undefined : incomplete(left));
         const outcome = yield* Effect.gen(function* (): Effect.gen.Return<EndResult | undefined> {
+          if (!group.valid) return undefined;
           for (const row of group.members) {
             if (/^conhost\.exe$/i.test(row.name)) continue;
             const h = native.acquire(row.pid, true);
-            if (!h) return incomplete(group.members.length);
+            if (!h) return unproven(group.members.length);
             targets.set(row, h);
           }
           if (!targets.size) {
@@ -479,11 +480,11 @@ export function windowsSource<E>(
             }
             return true;
           }
-          if (!checked()) return incomplete(group.members.length);
+          if (!checked()) return unproven(group.members.length);
           if (!authorized && !(yield* revalidate)) return incomplete(group.members.length);
           const latest = groups.get(k);
           if (!latest?.valid || !same(latest.cmd, expected) || !checked())
-            return incomplete(latest?.members.length ?? null);
+            return unproven(latest?.members.length ?? null);
           if (!authorized) {
             authorized = true;
             const root = group.members.find(
@@ -501,20 +502,13 @@ export function windowsSource<E>(
             // Native stop can remove any subset of the pinned tree. Reacquire survivors.
             if (stop) return undefined;
           }
-          let skipped = 0;
           for (const [row, h] of targets) {
             // Closing a console host can affect clients that attached from outside the job.
             if (!h.alive() || /^conhost\.exe$/i.test(row.name)) continue;
-            if (h.times()?.created !== row.created || !h.mark(expected) || !h.end()) skipped++;
-            else if (notify) {
-              notify();
+            if (h.times()?.created === row.created && h.mark(expected) && h.end()) {
+              notify?.();
               notify = undefined;
             }
-          }
-          if (skipped) {
-            yield* Effect.sleep("25 millis");
-            if ((yield* sample).coverage !== "ready") return incomplete(null);
-            return incomplete(groups.get(k)?.members.length ?? skipped);
           }
           return undefined;
         }).pipe(
