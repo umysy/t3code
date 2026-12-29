@@ -136,6 +136,33 @@ it("opens a worker by pointer and another by keyboard", async () => {
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/thread-2"));
 });
+it("shows only the chosen state, groups by state and keeps both after the page is left", async () => {
+  const rooms = () =>
+    page
+      .getByRole("heading", { level: 4 })
+      .elements()
+      .map((h) => h.textContent);
+  const cards = () => page.getByRole("button", { name: /Atlas|Paper Trail/ }).elements();
+  localStorage.removeItem("t3code:factory:view");
+  try {
+    await using screen = await render(view(7));
+    expect(rooms()).toEqual(["Atlas", "Paper Trail"]);
+    expect(button("Computer").elements()).toHaveLength(0);
+    await button("Status").click();
+    expect(rooms()).toEqual(["Needs you", "Failed", "Working", "Finished", "Idle"]);
+    expect(cards()).toHaveLength(7);
+    await button("Working 3").click();
+    expect(rooms()).toEqual(["Working"]);
+    expect(cards()).toHaveLength(3);
+    await screen.rerender(<div />);
+    await screen.rerender(view(7));
+    expect(rooms()).toEqual(["Working"]);
+    await screen.rerender(view(1));
+    await expect.element(page.getByText("Nobody here right now.")).toBeVisible();
+  } finally {
+    localStorage.removeItem("t3code:factory:view");
+  }
+});
 it("shows a bounded remote name as plain text in requests and history despite a local thread match", async () => {
   const remote = {
     link: "laptop",

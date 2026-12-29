@@ -7,6 +7,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { progress, noProgress } from "./progress";
 import "./factory.css";
 import { T, useGT } from "gt-react";
+import * as Schema from "effect/Schema";
 import {
   memo,
   useEffect,
@@ -23,14 +24,23 @@ import {
 import { WorkspacePageContainer } from "../../components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { SidebarInset } from "../../components/ui/sidebar";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { isElectron } from "../../env";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { liveShellEnvironmentIdsAtom } from "../../state/shell";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
-import { offices, toWorker, type Group, type Worker } from "@t3tools/client-runtime/state/factory";
+import {
+  offices,
+  POSES,
+  rearrange,
+  toWorker,
+  type Group,
+  type Worker,
+} from "@t3tools/client-runtime/state/factory";
 import { paint } from "./sprites";
 import { Computers, waitingRequests } from "./Programs";
 import { subscribeVisibility, visible } from "./visibility";
@@ -94,6 +104,7 @@ const WorkerButton = memo(function WorkerButton({
   pose,
   label,
   helper,
+  project,
   machine,
   initial,
   live,
@@ -101,6 +112,7 @@ const WorkerButton = memo(function WorkerButton({
   workerKey: string;
   label: string;
   helper: boolean;
+  project: string | undefined;
   machine: string | undefined;
   initial: string | null;
   live: boolean;
@@ -133,10 +145,19 @@ const WorkerButton = memo(function WorkerButton({
         {label}
         {count && " · " + count}
       </span>
+      {project && <span className="block w-full truncate text-muted-foreground">{project}</span>}
       {machine && <span className="block truncate text-muted-foreground">{machine}</span>}
     </button>
   );
 });
+
+const ViewSchema = Schema.Struct({
+  by: Schema.Literals(["project", "status", "computer"]),
+  show: Schema.Literals(["all", ...POSES]),
+});
+const isBy = Schema.is(ViewSchema.fields.by);
+const isShow = Schema.is(ViewSchema.fields.show);
+const defaultView: typeof ViewSchema.Type = { by: "project", show: "all" };
 
 export function FactoryView({
   groups,
@@ -161,7 +182,14 @@ export function FactoryView({
   const gt = useGT();
 
   const shown = useSyncExternalStore(subscribeMotion, motionEnabled);
-  const { active, quiet } = offices(groups, workers);
+  const [view, setView] = useLocalStorage("t3code:factory:view", defaultView, ViewSchema);
+  const { show } = view;
+  // With one computer left there is nothing to group by.
+  const by = view.by === "computer" && machines.size < 2 ? "project" : view.by;
+  const projects = offices(
+    groups,
+    show === "all" ? workers : workers.filter((w) => w.pose === show),
+  );
   const floor = useRef<HTMLDivElement>(null);
   const moving = workers.some((w) => w.pose === "work" || w.pose === "ask");
   // A continuously running transform wakes the compositor on every display frame,
@@ -187,8 +215,17 @@ export function FactoryView({
     done: gt`Finished`,
     sleep: gt`Idle`,
   };
-  const working = workers.filter((w) => w.pose === "work").length;
-  const waiting = workers.filter((w) => w.pose === "ask").length + requests;
+  const count = (pose: Worker["pose"]) => workers.filter((w) => w.pose === pose).length;
+  const working = count("work");
+  const waiting = count("ask") + requests;
+  const rooms =
+    by === "project"
+      ? projects.active
+      : rearrange(projects.active, (w) =>
+          by === "status"
+            ? { key: w.pose, name: labels[w.pose] }
+            : { key: w.environmentId, name: machines.get(w.environmentId) ?? w.environmentId },
+        );
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
@@ -215,19 +252,64 @@ export function FactoryView({
           </div>
           <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(330px,36%)]">
             <section className="min-w-0 space-y-3">
-              <h3 className="font-medium">
-                <T>Offices</T>
-              </h3>
-              {showCounts && !active.length && !notice && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">
+                  <T>Offices</T>
+                </h3>
+                <ToggleGroup
+                  aria-label={gt`Group by`}
+                  value={[by]}
+                  onValueChange={([next]) => {
+                    if (isBy(next)) setView({ ...view, by: next });
+                  }}
+                >
+                  <Toggle value="project">{gt({
+                    context: "how the workers are grouped",
+                  })`Project`}</Toggle>
+                  <Toggle value="status">{gt({
+                    context: "how the workers are grouped",
+                  })`Status`}</Toggle>
+                  {machines.size > 1 && (
+                    <Toggle value="computer">{gt({
+                      context: "how the workers are grouped",
+                    })`Computer`}</Toggle>
+                  )}
+                </ToggleGroup>
+              </div>
+              {workers.length > 0 && (
+                <ToggleGroup
+                  aria-label={gt({ context: "verb, which workers to show" })`Show`}
+                  variant="default"
+                  className="flex-wrap"
+                  value={[show]}
+                  onValueChange={([next]) => {
+                    if (isShow(next)) setView({ ...view, show: next });
+                  }}
+                >
+                  <Toggle value="all">
+                    {gt({ context: "all workers" })`All`} {workers.length}
+                  </Toggle>
+                  {POSES.map((pose) => (
+                    <Toggle key={pose} value={pose}>
+                      {labels[pose]} {count(pose)}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              )}
+              {showCounts && !rooms.length && !notice && (
                 <p className="text-muted-foreground">
-                  <T>No activity today.</T>
+                  {workers.length ? (
+                    gt({ context: "no worker in the chosen state" })`Nobody here right now.`
+                  ) : (
+                    <T>No activity today.</T>
+                  )}
                 </p>
               )}
               <div
                 ref={floor}
                 className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-3"
               >
-                {active.map((room) => (
+                {rooms.map((room) => (
                   <article
                     key={room.key}
                     className={
@@ -251,7 +333,12 @@ export function FactoryView({
                           pose={w.pose}
                           label={labels[w.pose]}
                           helper={!!w.parent}
-                          machine={machines.size > 1 ? machines.get(w.environmentId) : undefined}
+                          project={by === "project" ? undefined : w.project}
+                          machine={
+                            by !== "computer" && machines.size > 1
+                              ? machines.get(w.environmentId)
+                              : undefined
+                          }
                           initial={w.progress}
                           live={liveProgress}
                         />
@@ -260,10 +347,10 @@ export function FactoryView({
                   </article>
                 ))}
               </div>
-              {quiet.length > 0 && (
+              {show === "all" && projects.quiet.length > 0 && (
                 <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer py-1">{gt`Projects without activity today (${quiet.length})`}</summary>
-                  {quiet.join(" · ")}
+                  <summary className="cursor-pointer py-1">{gt`Projects without activity today (${projects.quiet.length})`}</summary>
+                  {projects.quiet.join(" · ")}
                 </details>
               )}
             </section>

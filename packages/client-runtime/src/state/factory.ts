@@ -19,7 +19,9 @@ export type Group = {
   displayName: string;
   memberProjectRefs: readonly { environmentId: EnvironmentId; projectId: ProjectId }[];
 };
-export type Office = { key: string; name: string; workers: Worker[] };
+export type Office = { key: string; name: string; workers: (Worker & { project: string })[] };
+/** What needs the user comes first. */
+export const POSES = ["ask", "bad", "work", "done", "sleep"] as const satisfies readonly Pose[];
 export function toWorker(
   thread: EnvironmentThreadShell,
   lastVisitedAt: string | undefined,
@@ -83,6 +85,11 @@ export function toWorker(
   };
 }
 
+const byUrgency = (a: Worker, b: Worker) => POSES.indexOf(a.pose) - POSES.indexOf(b.pose);
+const urgentFirst = (rooms: Office[]) => {
+  const priority = (room: Office) => Math.min(...room.workers.map((w) => POSES.indexOf(w.pose)));
+  return rooms.sort((a, b) => priority(a) - priority(b));
+};
 const projectKey = (env: EnvironmentId, id: ProjectId) => JSON.stringify([env, id]);
 export function offices(groups: readonly Group[], workers: readonly Worker[]) {
   const rooms = new Map<string, Office>();
@@ -107,11 +114,10 @@ export function offices(groups: readonly Group[], workers: readonly Worker[]) {
   function add(w: Worker, room: Office) {
     if (seen.has(w.key)) return;
     seen.add(w.key);
-    room.workers.push(w);
+    room.workers.push({ ...w, project: room.name });
     for (const child of children.get(w.key) ?? []) add(child, room);
   }
-  const rank = { ask: 0, bad: 1, work: 2, done: 3, sleep: 4 };
-  for (const w of [...roots.sort((a, b) => rank[a.pose] - rank[b.pose]), ...workers]) {
+  for (const w of [...roots.sort(byUrgency), ...workers]) {
     if (seen.has(w.key)) continue;
     const key = projectKey(w.environmentId, w.projectId);
     const room = byProject.get(key) ?? { key, name: w.projectId, workers: [] };
@@ -125,9 +131,22 @@ export function offices(groups: readonly Group[], workers: readonly Worker[]) {
     if (room.workers.length) active.push(room);
     else quiet.push(room.name);
   }
-  const priority = (room: Office) => Math.min(...room.workers.map((w) => rank[w.pose]));
-  active.sort((a, b) => priority(a) - priority(b));
-  return { active, quiet };
+  return { active: urgentFirst(active), quiet };
+}
+
+/** Puts the workers of project offices into other rooms, such as one for each state or computer. */
+export function rearrange(
+  projects: readonly Office[],
+  roomOf: (worker: Worker) => Pick<Office, "key" | "name">,
+) {
+  const rooms = new Map<string, Office>();
+  for (const w of projects.flatMap((room) => room.workers)) {
+    const { key, name } = roomOf(w);
+    const room = rooms.get(key) ?? { key, name, workers: [] };
+    rooms.set(key, room);
+    room.workers.push(w);
+  }
+  return urgentFirst([...rooms.values()]);
 }
 
 export function usageRows(snapshot: ProgramSnapshot, projects: ReadonlyMap<ProjectId, string>) {
