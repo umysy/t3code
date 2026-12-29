@@ -437,14 +437,18 @@ export function windowsSource<E>(
       let deadline = 0;
       for (let pass = 0; pass <= 24; pass++) {
         const result = yield* sample;
-        if (result.coverage !== "ready" || !expected || result.unread?.has(expected.session))
-          return incomplete(null);
+        const late = authorized && (yield* Clock.currentTimeMillis) >= deadline;
+        if (result.coverage !== "ready" || !expected || result.unread?.has(expected.session)) {
+          if (!authorized || late) return incomplete(null);
+          // The processes just ended here stay in the job for a moment, but cannot be read.
+          yield* Effect.sleep("100 millis");
+          continue;
+        }
         const group = groups.get(k);
         if (!group)
           return previous.has(id.pid)
             ? incomplete(null)
             : { kind: authorized ? "closed" : "already-ended" };
-        const late = authorized && (yield* Clock.currentTimeMillis) >= deadline;
         if (!same(group.cmd, expected) || late || (!group.valid && !authorized))
           return incomplete(group.members.length);
         const targets = new Map<Member, Handle>();
