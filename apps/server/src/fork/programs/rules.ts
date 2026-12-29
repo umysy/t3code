@@ -10,6 +10,8 @@ import type {
 
 /** How long a program whose time is over stays, so that its thread can take it up again. */
 export const GRACE_MS = 10 * 60_000;
+/** A command that runs this long gets a log entry. */
+export const LASTING_MS = 60_000;
 
 export interface ProgramFacts {
   readonly owner: ProgramOwner;

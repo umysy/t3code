@@ -11,6 +11,10 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProgramService } from "./ProgramService.ts";
 import { factoryState, probation } from "./factoryState.ts";
 import { failure, iso } from "./operations.ts";
+import { LASTING_MS } from "./rules.ts";
+
+/** How old the shown state may be while somebody looks. */
+const WATCHED_MS = 5_000;
 
 type Service = ProgramService["Service"];
 type Running = { scope: Scope.Closeable; service: Service; factory: P.FactoryState };
@@ -54,6 +58,15 @@ export const supervise = Effect.fn("Factory.supervise")(function* <R, E>(
   const current = yield* SubscriptionRef.make<Running | Stopped>(stopped());
   const get = SubscriptionRef.get(current);
   const changes = SubscriptionRef.changes(current);
+  const viewers = yield* SubscriptionRef.make(0);
+  const watch = Effect.acquireRelease(
+    SubscriptionRef.update(viewers, (count) => count + 1),
+    () => SubscriptionRef.update(viewers, (count) => count - 1),
+  );
+  const watched = SubscriptionRef.changes(viewers).pipe(
+    Stream.filter((count) => count > 0),
+    Stream.runHead,
+  );
   const stop = Effect.fnUntraced(function* (state: P.FactoryState) {
     const old = yield* get;
     yield* SubscriptionRef.set(current, stopped(state));
@@ -101,7 +114,13 @@ export const supervise = Effect.fn("Factory.supervise")(function* <R, E>(
         }
       });
       yield* sample.pipe(
-        Effect.andThen(Effect.sleep("5 seconds")),
+        Effect.andThen(Effect.sleep(WATCHED_MS)),
+        // Without a viewer only the log and agreed closes need a sample. A viewer ends the wait.
+        Effect.andThen(
+          Effect.suspend(() =>
+            failures ? Effect.void : Effect.timeoutOption(watched, LASTING_MS - WATCHED_MS),
+          ),
+        ),
         Effect.forever,
         Effect.forkIn(scope),
       );
@@ -174,7 +193,13 @@ export const supervise = Effect.fn("Factory.supervise")(function* <R, E>(
         ),
     snapshot: Effect.flatMap(get, (active) =>
       "scope" in active
-        ? Effect.map(active.service.snapshot, (s) => ({ ...s, factory: active.factory }))
+        ? Effect.gen(function* () {
+            const age =
+              (yield* Clock.currentTimeMillis) -
+              Date.parse((yield* active.service.snapshot).sampledAt);
+            if (age > WATCHED_MS) yield* result.refresh();
+            return { ...(yield* active.service.snapshot), factory: active.factory };
+          })
         : Effect.succeed(active.snapshot),
     ),
     subscribe: changes.pipe(
@@ -182,7 +207,7 @@ export const supervise = Effect.fn("Factory.supervise")(function* <R, E>(
         "scope" in active
           ? during(
               active.scope,
-              active.service.subscribe.pipe(
+              Stream.unwrap(Effect.as(watch, active.service.subscribe)).pipe(
                 Stream.map((s) => ({ ...s, factory: active.factory })),
                 Stream.catchCause(() =>
                   Stream.succeed({

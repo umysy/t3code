@@ -15,7 +15,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Projects from "../../orchestration-v2/ProjectStore.ts";
 import { makeTitles } from "./titles.ts";
 import * as Projection from "../../orchestration-v2/ProjectionStore.ts";
-import { closesAt, programState, finished, type ProgramFacts } from "./rules.ts";
+import { closesAt, programState, finished, LASTING_MS, type ProgramFacts } from "./rules.ts";
 import { failure, bounded, details, iso, t3, type Caller } from "./operations.ts";
 import { sampling as createSampling, projectTotals } from "./sampling.ts";
 import { history } from "./history.ts";
@@ -140,7 +140,7 @@ export const make = Effect.fn("ProgramService.make")(function* (
           restored &&
           p.owner.kind === "command" &&
           !next.has(id) &&
-          (transition || now - p.id.startTimeMs >= 60_000)
+          (transition || now - p.id.startTimeMs >= LASTING_MS)
         ) {
           changes.push(observed(p, now));
           next.set(id, p);

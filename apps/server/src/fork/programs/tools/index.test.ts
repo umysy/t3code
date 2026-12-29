@@ -406,7 +406,8 @@ it.effect("distinguishes missing Factory, policy and offline links from empty re
       yield* Ref.set(peer.asleep, true);
       const offlineCli = yield* cli({ kind: "snapshot" }).pipe(Effect.forkScoped);
       yield* Queue.take(peer.unanswered);
-      yield* TestClock.adjust("15 seconds");
+      // Only the first probe may run out here, or the second ends before it reaches the peer.
+      yield* TestClock.adjust("3 seconds");
       yield* Queue.take(peer.unanswered);
       yield* TestClock.adjust("15 seconds");
       expect(yield* Fiber.join(offlineCli)).toMatchObject({

@@ -5,7 +5,9 @@ import { expect, it } from "@effect/vitest";
 import { commandFixture } from "@t3tools/contracts/fork/programFixtures";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -236,6 +238,7 @@ it.effect("counts failed rounds, resets on a good sample and stays off", () =>
         },
       }),
     );
+    yield* service.subscribe.pipe(Stream.runDrain, Effect.forkScoped);
     yield* settled(service);
     yield* TestClock.adjust("45 seconds");
     good = true;
@@ -255,6 +258,45 @@ it.effect("counts failed rounds, resets on a good sample and stays off", () =>
     yield* service.switchFactory(user, true);
     yield* TestClock.adjust("5 seconds");
     expect((yield* service.snapshot).coverage).toBe("ready");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+it.effect("samples once a minute unwatched and at once for a viewer or a reader", () =>
+  Effect.gen(function* () {
+    const { dir, deps } = yield* setup;
+    let samples = 0;
+    const sample = Effect.suspend(() => {
+      samples++;
+      return deps.source.sample;
+    });
+    const service = yield* supervise(dir, make({ ...deps, source: { ...deps.source, sample } }));
+    yield* settled(service);
+    const during = Effect.fnUntraced(function* (time: Duration.Input) {
+      const before = samples;
+      yield* TestClock.adjust(time);
+      return samples - before;
+    });
+    yield* during("1 minute");
+    expect(yield* during("5 minutes")).toBe(5);
+    yield* during("30 seconds");
+    const opened = yield* Clock.currentTimeMillis;
+    const shown = yield* Deferred.make<void>();
+    // The clock stands still, so only a sample made at once can show this time.
+    const viewer = yield* service.subscribe.pipe(
+      Stream.runForEach((s) =>
+        Date.parse(s.sampledAt) === opened ? Deferred.succeed(shown, undefined) : Effect.void,
+      ),
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(shown);
+    expect(yield* during("30 seconds")).toBe(6);
+    yield* Fiber.interrupt(viewer);
+    yield* during("1 minute");
+    expect(yield* during("5 minutes")).toBe(5);
+    yield* during("30 seconds");
+    const before = samples;
+    yield* service.snapshot;
+    yield* service.snapshot;
+    expect(samples - before).toBe(1);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 it.effect("reopens the same SQLite records with fresh idle grace after a keep expired", () =>
