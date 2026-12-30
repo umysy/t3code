@@ -105,6 +105,7 @@ export function paint(canvas: HTMLCanvasElement, key: string, pose: Pose, helper
       box(9, 6, 2, 2, "#7ee0a1");
       box(19, 15, 1, 1, "#8a3a34");
       box(24, 15, 1, 1, "#8a3a34");
+      box(20, 15, 4, 1, "#fff");
       box(20, 16, 4, 1, "#8a3a34");
       armDown(15);
       armDown(27);
