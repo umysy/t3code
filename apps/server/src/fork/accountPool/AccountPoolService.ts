@@ -34,6 +34,7 @@ interface TryFailoverInput extends PoolModelInput {
   readonly currentAccountKey?: AccountPoolEntry["key"];
   readonly failureRunId?: RunId;
   readonly continuationOfRunId?: RunId;
+  readonly failedAt?: number;
 }
 
 type FailoverResult =
@@ -66,6 +67,7 @@ interface Pool {
   flight?: PoolFlight;
   activeInstanceId?: ProviderInstanceId;
   activeCmaAccountKey?: AccountPoolEntry["key"];
+  readonly cmaLeftAt: Map<AccountPoolEntry["key"], number>;
 }
 
 const emptyCycle = (): PoolCycle => ({
@@ -82,6 +84,15 @@ const failedForModel = (cycle: PoolCycle, modelSlug: string): Set<AccountPoolEnt
   const created = new Set<AccountPoolEntry["key"]>();
   cycle.failedByModel.set(modelSlug, created);
   return created;
+};
+
+/** All threads share one current CMA account, which may have changed since a run failed. */
+const cmaAccountAt = (pool: Pool, failedAt: number) => {
+  let found: { readonly key: AccountPoolEntry["key"]; readonly leftAt: number } | undefined;
+  for (const [key, leftAt] of pool.cmaLeftAt) {
+    if (leftAt >= failedAt && (!found || leftAt < found.leftAt)) found = { key, leftAt };
+  }
+  return found?.key;
 };
 
 export class AccountPoolService extends Context.Service<
@@ -169,7 +180,11 @@ const make = Effect.gen(function* () {
   const getPool = (driverKind: ProviderDriverKind): Pool => {
     const existing = pools.get(driverKind);
     if (existing) return existing;
-    const pool: Pool = { lock: Semaphore.makeUnsafe(1), cycle: emptyCycle() };
+    const pool: Pool = {
+      lock: Semaphore.makeUnsafe(1),
+      cycle: emptyCycle(),
+      cmaLeftAt: new Map(),
+    };
     pools.set(driverKind, pool);
     return pool;
   };
@@ -229,6 +244,17 @@ const make = Effect.gen(function* () {
     yield* PubSub.publish(changes, undefined);
   });
 
+  const recordCmaSwitch = Effect.fn("AccountPoolService.recordCmaSwitch")(function* (
+    pool: Pool,
+    from: AccountPoolEntry["key"] | undefined,
+    to: AccountPoolEntry["key"],
+  ) {
+    if (from?.startsWith("cma:") && from !== to) {
+      pool.cmaLeftAt.set(from, yield* Clock.currentTimeMillis);
+    }
+    pool.activeCmaAccountKey = to;
+  });
+
   const attempt = Effect.fn("AccountPoolService.attempt")(function* (
     pool: Pool,
     flight: PoolFlight,
@@ -248,10 +274,14 @@ const make = Effect.gen(function* () {
       input.failureRunId === undefined
         ? undefined
         : pool.cycle.failureAccounts.get(input.failureRunId);
+    const replaced =
+      input.failedAt !== undefined && input.currentAccountKey?.startsWith("cma:")
+        ? cmaAccountAt(pool, input.failedAt)
+        : undefined;
     const current =
       input.currentAccountKey === undefined
         ? undefined
-        : (priorFailure ?? previousCmaAccount ?? input.currentAccountKey);
+        : (priorFailure ?? previousCmaAccount ?? replaced ?? input.currentAccountKey);
     const failed = failedForModel(pool.cycle, input.modelSlug);
     const cmaSwitchKey = `${current?.length ?? 0}:${current ?? ""}`;
     const switchKey = `${cmaSwitchKey}\0${input.modelSlug}`;
@@ -271,7 +301,9 @@ const make = Effect.gen(function* () {
     const previous =
       input.failureRunId === undefined
         ? undefined
-        : (pool.cycle.switches.get(switchKey) ?? pool.cycle.switches.get(cmaSwitchKey));
+        : replaced !== undefined && current !== input.currentAccountKey
+          ? input.currentAccountKey
+          : (pool.cycle.switches.get(switchKey) ?? pool.cycle.switches.get(cmaSwitchKey));
     const target = input.accounts.find(({ key }) => key === previous);
     const selection = { ...selectionInput, failedAccountKeys: failed };
     if (
@@ -309,7 +341,7 @@ const make = Effect.gen(function* () {
             : Effect.void,
         ),
       );
-      pool.activeCmaAccountKey = account.key;
+      yield* recordCmaSwitch(pool, input.currentAccountKey, account.key);
     }
     yield* recordActiveInstance(pool, account);
     if (input.failureRunId !== undefined) {
@@ -417,7 +449,9 @@ const make = Effect.gen(function* () {
               ? cma.unpinAccount()
               : Effect.void;
         yield* setPin.pipe(Effect.tapError(() => preferences.update(driverKind, () => before)));
-        if (account.kind === "cma") pool.activeCmaAccountKey = account.key;
+        if (account.kind === "cma") {
+          yield* recordCmaSwitch(pool, pool.activeCmaAccountKey, account.key);
+        }
         yield* PubSub.publish(availability, { driverKind });
         yield* PubSub.publish(changes, undefined);
       }).pipe(Effect.uninterruptible),
@@ -524,7 +558,7 @@ const make = Effect.gen(function* () {
           const { account, reason } = decision;
           if (account.kind === "cma") {
             yield* cma.switchAccount(account.accountRef);
-            pool.activeCmaAccountKey = account.key;
+            yield* recordCmaSwitch(pool, input.currentAccountKey, account.key);
             yield* PubSub.publish(changes, undefined);
           } else {
             yield* recordActiveInstance(pool, account);
@@ -543,6 +577,7 @@ const make = Effect.gen(function* () {
             Effect.sync(() => {
               pool.cycle = emptyCycle();
               delete pool.activeCmaAccountKey;
+              pool.cmaLeftAt.clear();
             }),
           );
     }),

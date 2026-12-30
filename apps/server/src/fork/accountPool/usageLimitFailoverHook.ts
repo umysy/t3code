@@ -519,6 +519,7 @@ const make = Effect.gen(function* () {
             ...input,
             ...(currentRecovered ? {} : { currentAccountKey }),
             failureRunId: latestRunId,
+            failedAt: completedAt,
             ...(thread.continuationOfRunId === undefined
               ? {}
               : { continuationOfRunId: thread.continuationOfRunId }),

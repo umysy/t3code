@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -228,6 +229,48 @@ it.layer(NodeServices.layer)("account pool service", (it) => {
 
           yield* TestClock.adjust(10_000);
           expect(yield* fail(primary)).toEqual({ action: "switched", account: second });
+        }),
+      );
+    }),
+  );
+
+  it.effect("blames an account only for failures from before it was replaced", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const accounts = [
+        account("1", now + 40_000),
+        account("2", now + 20_000),
+        account("3", now + 30_000),
+      ] as const;
+      const [a, b, c] = accounts;
+      const switches: string[] = [];
+      yield* withPool(
+        ({ args }) =>
+          Effect.sync(() => {
+            if (args[0] === "switch") switches.push(args.join(" "));
+            return success;
+          }),
+        Effect.gen(function* () {
+          const pool = yield* AccountPool.AccountPoolService;
+          const fail = (run: string, current: AccountPoolEntry, failedAt: number) =>
+            pool.tryFailover({
+              driverKind: codex,
+              accounts,
+              modelSlug: "requested",
+              currentAccountKey: current.key,
+              failureRunId: RunId.make(run),
+              failedAt,
+            });
+          yield* TestClock.adjust(5_000);
+          expect(yield* fail("first", a, now + 1_000)).toEqual({ action: "switched", account: b });
+          // The second thread also failed on A, but B is current by the time it is handled.
+          expect(yield* fail("second", b, now + 2_000)).toEqual({ action: "switched", account: b });
+          expect(switches).toEqual(["switch 2"]);
+
+          yield* TestClock.adjust(5_000);
+          expect(yield* fail("third", b, now + 8_000)).toEqual({ action: "switched", account: c });
+          expect(yield* fail("late", c, now + 3_000)).toEqual({ action: "switched", account: c });
+          expect(switches).toEqual(["switch 2", "switch 3"]);
         }),
       );
     }),
